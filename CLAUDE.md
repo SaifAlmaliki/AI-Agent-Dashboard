@@ -1,0 +1,336 @@
+# CLAUDE.md — XBoard.ai (AI Agentic Dashboard)
+
+@AGENTS.md
+
+> **Read this first. Do NOT scan the whole repo.** This file is the source of truth for structure,
+> stack and progress. Only open the specific files a task needs. Never read `components/ui/*` in bulk —
+> they are stock shadcn components; open one only when editing or debugging it.
+>
+> **Keep it current:** after any change that adds/removes files, routes, tables, env vars or deps,
+> update the relevant section below and add a line to the Progress Log. Keep entries terse.
+
+## Stack
+- **Next.js 16.2** (App Router, RSC) + **React 19.2** + **TypeScript 5** (strict). Next 16 has breaking
+  changes — check `node_modules/next/dist/docs/` (`01-app/`, `03-architecture/`) before using unfamiliar APIs.
+- **Tailwind CSS 4.2** (CSS-first config in `app/globals.css`, no tailwind.config) + `tw-animate-css`
+- **shadcn/ui** style `base-nova`, built on **@base-ui/react** (not Radix), icons: `lucide-react`
+- **Drizzle ORM 0.45** + `postgres` driver → PostgreSQL; `drizzle-kit` for migrations
+- **CloudHike.dev** — hosted Postgres + Auth (HTTP API: email/password, Google, GitHub). Project
+  `ai-agentic-dashboard` (id ac95f51a-55d4-447d-af54-3da554f19571), env `production`. MCP server `cloudhike`.
+- **OpenAI Agents SDK** (`@openai/agents`, `openai`, `zod`): agent runtime. Every agent runs on the platform's model, picked by
+  `AI_PROVIDER` (openai → `OPENAI_MODEL_NAME` gpt-5.4, anthropic → `ANTHROPIC_MODEL_NAME` claude-opus-5-5, in lib/agent-runtime/model.ts);
+  no user-supplied models or keys. Claude runs through **`@anthropic-ai/sdk`** via a custom Agents SDK Model (agent-runtime/anthropic-model.ts).
+  `undici` (connection-time address checks), `parse5` (webpage text)
+- **Browserbase** cloud browser: `@browserbasehq/sdk` + `@browserbasehq/stagehand` pinned to 3.7.3 (v4 needs Node 22.18+ and an uploaded extension).
+- **Composio** (`@composio/core`): users' connections to 26 apps (incl. social: LinkedIn, Reddit, Instagram, Facebook, YouTube, Pinterest); agents reach them over Composio's hosted MCP (session per run). Connection state lives in Composio, not our DB.
+- **CloudHike Jobs** runs long agent tasks and cron schedules by calling signed public routes.
+- **react-grid-layout 2.x**: the dashboard's drag/resize grid (12 cols, corner handles, collision + compaction). Its CSS isn't imported; the look is in globals.css.
+- Others: `recharts` (charts), `shiki` (syntax highlight), `next-themes`, `date-fns`, `cmdk`,
+  `embla-carousel-react`, `react-day-picker`, `react-resizable-panels`, `input-otp`
+- Path alias: `@/*` → project root
+
+## Scripts
+`npm run dev` · `build` · `start` · `lint` · `db:generate` · `db:push` · `db:studio`
+
+## Env vars (`.env`, template in `.env.example`)
+`.env`: `NEXT_PUBLIC_APP_URL` · `.env.local` (secrets, from CloudHike `get_environment`): `DATABASE_URL` (pooled, app),
+`DIRECT_URL` (drizzle-kit), `AUTH_URL`, `AUTH_PUBLISHABLE_KEY`, `AUTH_SECRET_KEY` (server only),
+`AI_PROVIDER` (`openai` default | `anthropic`), `OPENAI_API_KEY` (gpt-5.4 agents/search; always needed for the browser), `ANTHROPIC_API_KEY` (when AI_PROVIDER=anthropic), `AGENT_SECRETS_KEY` (seals approval-card tokens;
+32 bytes base64), `BROWSERBASE_API_KEY`,
+`COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `CLOUDHIKE_CLIENT_ID`/`CLOUDHIKE_CLIENT_SECRET` (optional, setup's one-click connect), `JOBS_API_URL`, `JOBS_API_KEY`, `JOBS_TIMEOUT_SECONDS` (optional; 300 on Free, up to 1800 on Pro: Vercel Pro caps functions at 1800s), `JOBS_TARGET_URL` (optional public URL; jobs are off on localhost without it)
+
+## File Map
+```
+app/
+  layout.tsx                         Root layout; fonts Plus Jakarta Sans (--font-jakarta → font-sans/heading)
+                                     + Geist Mono (--font-geist-mono → font-mono); title template
+  page.tsx                           Not configured (no DATABASE_URL/AUTH_*) → <SetupScreen>; else landing page (XBoard.ai): sticky nav, hero, <ProductPreview>, app marquee, features bento,
+                                     how it works, templates, safety, FAQ (<details>), CTA, footer; CTA → /dashboard if signed in
+  globals.css                        Tailwind v4 imports, @theme tokens, BLUE theme light/dark vars (primary #2563eb),
+                                     radius .875rem, `bg-dots` utility, `animate-float` / `animate-marquee` (landing)
+  setup/page.tsx                     /setup: first-time setup again (dev + localhost only; 404 elsewhere once configured)
+  setup/actions.ts                   Setup Server Actions (all dev + localhost only): connect with a workspace key, list/create CloudHike project,
+                                     deploy postgres+auth(+jobs), poll status, merge the project's .env into .env.local, drizzle-kit push, save API keys
+  api/setup/cloudhike/start, callback  "Connect to CloudHike" OAuth: start sets a state cookie → cloudhike.dev/connect; callback checks state,
+                                     exchanges the code, keeps the token in an httpOnly cookie (2h), back to /setup?setup=…
+  (auth)/actions.ts                  Server Actions: signInAction, signUpAction, completeSocialSignIn(token), signOutAction
+  (auth)/layout.tsx                  Split screen: form left, blue showcase panel right (lg+); redirects if signed in, or to / if not configured
+  (auth)/sign-in, (auth)/sign-up     Pages → <AuthForm mode> (Google, GitHub, email/password)
+  auth/callback/page.tsx             OAuth return URL; <SocialCallback> reads #token from fragment
+  dashboard/(workspace)/layout.tsx   App shell (requireUser; no dashboard → /dashboard/create): SidebarProvider
+                                     (sidebar_state cookie) + <AppSidebar agents> + <DashboardHeader>
+  dashboard/(workspace)/page.tsx     /dashboard: <DashboardCanvas> (background, title, Customize, <WidgetGrid>)
+  dashboard/(workspace)/apps/page.tsx  Apps page: all apps, status, search/filter, details dialog with connect/disconnect
+  dashboard/apps/connected/page.tsx  Where an app's sign-in returns to; closes itself (outside the shell)
+  dashboard/(workspace)/agents/[agentId]/page.tsx  Agent page: chat + config panel (sheet below lg); 404 if not the user's agent
+  dashboard/(workspace)/settings/    layout (heading), page → redirects to usage (the only section)
+    usage/page.tsx                   ?range=7|30|90: token usage report → <UsageView>
+    plan/page.tsx                    Plan & pricing: current plan's meters (agents, widgets, tokens this month) + pricing table → TubeGuruji
+  dashboard/actions.ts               selectDashboardAction(id) → sets active_dashboard cookie (ownership checked);
+                                     createAgentAction(input) → validate, insert (no model choice), revalidatePath /dashboard layout;
+                                     updateAgentAction(id, {name?,avatar?,instructions?}) → same, owner-scoped update
+  api/agents/[agentId]/chat/route.ts POST {content,attachments,display,useBrowser} → saves the message, runs the agent on the saved history, streams NDJSON events, saves the reply (own auth check, not under proxy)
+  api/agents/[agentId]/messages/route.ts  GET a page of saved messages (10); ?before=<seq> for older; DELETE clears the chat (New chat)
+  api/agents/[agentId]/browser/route.ts  GET status + live view URL (owner only); DELETE signs out of all sites
+  api/agents/[agentId]/browser/login/route.ts  POST holds a sign-in session open as a stream; DELETE finishes it (saves the login)
+  api/agents/[agentId]/apps/approve/route.ts  POST answers a card from a sealed token: runs the approved action without the model (once only), or declines
+  api/apps/route.ts                  GET the user's connections
+  api/apps/[app]/route.ts            GET status (polled while connecting), POST start connecting (returns sign-in URL), DELETE disconnect
+  api/agents/[agentId]/tasks/route.ts    GET latest background tasks (also marks tasks whose job died as failed)
+  api/jobs/agent-tasks/route.ts      POST from CloudHike Jobs (HMAC signature checked): runs a queued task or a widget update, saves the result
+  api/jobs/widget-refresh/route.ts   POST from a widget's cron schedule in Jobs (signature checked): runs its update; a widget that's gone or paused, or a run delivered twice, is skipped
+  api/jobs/scheduled-task/route.ts   POST from a scheduled task's cron schedule in Jobs (signature checked): same skips, plus proposed and finished ones
+  api/agents/[agentId]/schedules/route.ts  GET the panel's Scheduling data (?runs= for more history); also clears dead runs and, without Jobs, starts what's due
+  api/schedules/[scheduleId]/route.ts  PATCH {enabled} or the full edit; DELETE (also removes it from Jobs; runs stay in the history)
+  api/schedules/[scheduleId]/confirm/route.ts  POST answers the chat's card: confirm (with the user's edits) or decline; the only way a schedule starts (single-use)
+  api/schedules/[scheduleId]/run/route.ts  POST "Run now"
+  api/widgets/[widgetId]/schedule/route.ts  PATCH {rule,timezone,enabled,announce}: change or pause a widget's updates
+  api/widgets/route.ts               GET ?agentId= or ?dashboardId=: live widgets (polled); also catches up overdue ones
+  api/widgets/[widgetId]/route.ts    PATCH {size?, appearance? (null resets), locked?}; DELETE (also removes its Jobs schedule)
+  api/widgets/[widgetId]/duplicate/route.ts  POST {layout}: copies a live widget (own Jobs schedule; counts toward the per-agent cap)
+  api/dashboards/[dashboardId]/layout/route.ts  PUT {items:[{id,box}]}: saves moved/resized boxes (+ size bucket), owner + dashboard scoped
+  api/dashboards/[dashboardId]/appearance/route.ts  PATCH {appearance|null}: dashboard background, pattern, auto-arrange
+  api/widgets/[widgetId]/refresh/route.ts  POST "Update now"
+  api/widgets/[widgetId]/select/route.ts   POST {design}: activates at Medium on the active dashboard, starts the schedule; or applies an edit proposal to its widget (single-use)
+  dashboard/create/page.tsx          Wizard host; onboarding (sign-out) or "Back to dashboard" if user has one
+  dashboard/create/actions.ts        createDashboardAction({name,icon,color,template}) → insert, make active, redirect
+proxy.ts                             Next 16 proxy: not configured (no AUTH_URL) → / (setup); /dashboard/* without session cookie → /sign-in (optimistic)
+db/
+  index.ts                           `db` = drizzle(postgres-js, schema), created on first use (so setup's new DATABASE_URL works without a restart); re-exports schema
+  schema.ts                          public.users(id text = CloudHike user id, name, email unique, image,
+                                     plan free|pro (default free), emailVerified, createdAt, updatedAt, lastSignInAt),
+                                     dashboards(id uuid, userId→users.id, name, icon, color, template='blank', appearance?,
+                                     createdAt, updatedAt),
+                                     agents(id uuid, userId→users.id, name, avatar, color, instructions?, createdAt, updatedAt),
+                                     ai_usage(id, userId, agentId (no FK), runId, source chat|task|widget|schedule, kind agent|browser|web_search, model, requests, input/output/cached/reasoningTokens, createdAt),
+                                     agent_browsers(agentId pk, userId, contextId, signedInHosts[], sessionId lease, sessionKind, liveViewUrl,
+                                     currentUrl, leaseExpiresAt, lastSessionEndedAt),
+                                     widgets(id, userId, agentId, dashboardId?, status proposed|active|applied, editsWidgetId?, editFields[], title, subtitle, data, proposedDesigns, chosenDesign, design, size, layout? {x,y,w,h}, appearance?, locked, schedule (ScheduleRule), scheduleEnabled,
+                                     refreshBrief, timezone, privateBrief, privateData, jobScheduleIds[], dataUpdatedAt, lastRunAt, syncError, createdAt),
+                                     agent_schedules(id, userId, agentId, status proposed|active|declined|finished, enabled, title, brief, rule, timezone, useBrowser, privateBrief, permissions, widgetId? (refreshed after each run), replacesScheduleId?, jobScheduleIds[], dueSince, createdAt),
+                                     agent_tasks(id, agentId, userId, title, prompt, status, result, error, jobRunId, source chat|widget|schedule, widgetId?, scheduleId?, usedBrowser, actionsTaken, createdAt, finishedAt; one active run per widget and per schedule),
+                                     agent_messages(id, seq = order + cursor, agentId, userId, role, content, display, attachments[], steps[], logins, cards, workLog, failed, touchedPrivateData, createdAt),
+                                     agent_approvals(id = card id, agentId, userId, decision, ok, message, createdAt). Pushed to DB.
+                                     CloudHike Auth owns the `auth` schema (drizzle schemaFilter = public)
+lib/
+  setup/status.ts                    isAppConfigured, readSetupStatus (booleans only, never values), canRunSetup (dev + loopback host), requestOrigin
+  setup/env-file.ts                  parseDotenv, updateEnvLocal (replaces keys in place, keeps the rest, blank = keep), generatedDefaults (AGENT_SECRETS_KEY, APP_URL, AI_PROVIDER)
+  setup/cloudhike-api.ts             CloudHike workspace API (/api/v1 projects, services, env) + Connect OAuth (BUNDLED_CONNECT_APP, or CLOUDHIKE_CLIENT_ID/SECRET), setup token cookie
+  plans.ts                           Client-safe: PLANS (free: 2 agents, 5 widgets, 500K tokens/mo; pro $19: 20, 100, 10M), PRICING_URL (tubeguruji.com/#pricing), planFor
+  plan-limits.ts                     getUserPlan, getPlanUsage, agentLimitError (createAgentAction), widgetLimitError (select/duplicate routes, propose_widget_designs),
+                                     tokenLimitError (checked at the start of every streamAgentReply; tokens = input+output since the 1st, UTC)                     createUsageMeter: per-run token totals (SDK Usage, Stagehand metrics, web search response.usage)
+  usage/store.ts                     recordUsage (end of every run), getUsageReport (totals, daily UTC, by agent/model/source/kind, activity)
+  usage/format.ts                    formatTokens
+  apps/catalog.ts                    Client-safe: APPS (26, all Composio-managed sign-in), categories, findApp, appForAction, actionLabel, status types. Add apps here
+  apps/composio.ts                   Server: getAppsSetupIssue, getAppConnections/getAppConnection, startAppConnection, disconnectApp, AppsError
+  cloudhike-auth.ts                  CloudHike Auth API: signUpEmail, signInEmail, getAuthSession, signOutToken, socialSignInUrl
+  session.ts                         HTTP-only `session_token` cookie: set/clear, getSession() (cached), requireUser()
+  auth-constants.ts                  SESSION_COOKIE (edge-safe, used by proxy)
+  dashboards.ts                      getUserDashboards / getUserDashboard (first) / getActiveDashboard (cookie
+                                     `active_dashboard`, falls back to first) — cached; setActiveDashboardCookie
+  dashboard-options.ts               DASHBOARD_ICONS / DASHBOARD_COLORS (literal Tailwind classes) / DASHBOARD_TEMPLATES
+                                     (blank, creator, daily, business, developer, marketing) + key guards
+  agents.ts                          getUserAgents(userId) — newest first, cached per request, omits legacy model columns; getUserAgent(userId, id)
+  agent-tasks.ts                     startAgentTask, claimTask, finishTask (also adds the result to the chat), getAgentTasks (background tasks on CloudHike Jobs)
+  agent-messages.ts                  Saved conversation: saveUserMessage, saveAgentReply, saveTaskMessage, getMessagePage (10 at a time; strips tokens and work logs),
+                                     getModelHistory (latest 50 messages / 200k chars), claimApproval, recordApprovalResult, clearConversation
+  jobs.ts                            CloudHike Jobs client: areJobsAvailable, startJobRun, getJobRun, createJobSchedule, setJobScheduleEnabled, deleteJobSchedule, verifyJobSignature
+  schedules/rule.ts                  Client-safe: ScheduleRule (once, interval, daily, weekly, monthly), scheduleRuleSchema, cronsFor, nextRunAfter, ruleProblem, describeRule, defaultWidgetRule (twice a day around 8 and 18), view types
+  schedules/input.ts                 scheduleEditsSchema (what the form sends; never the brief's privacy)
+  schedules/permissions.ts           Client-safe: what a run may send or change without asking. narrowPermissions (the form can't add), checkScheduledAction (enforced in app_run_action: confirmed action only, destination forced, stray recipients refused, no repeats, cap per run), cleanFixedArguments
+  schedules/model-input.ts           modelScheduleSchema (flat, for tool schemas), ruleFromModel
+  schedules/store.ts                 Queries: createScheduleProposal, getOwnedSchedule, listConfirmedSchedules, hasRoomForSchedule, getScheduleOutcomes
+  schedules/sync.ts                  Keeps Jobs in step: replaceJobSchedules (a rule can need several cron lines), switchJobSchedules (pause/resume), deleteJobSchedules
+  schedules/service.ts               confirmSchedule, declineSchedule, editSchedule, setScheduleEnabled, deleteSchedule, claimScheduleRun, runScheduledTask, startScheduleRun, fireScheduleFromJobs, getSchedulingView
+  widgets/spec.ts                    Client-safe: design + data types (data only, no markup or remote images), curated keys, WIDGET_FORMS (26) + FORM_FAMILY (offered designs must differ in family), items' value/delta/status/done/trend/logo, goals[], formFits (what the data can fill; a chart needs 3+ real points), resolveWidgetForm (saved form, or fallback; reads old layouts as a hint), FORM_FIELDS, cleanWidgetData, mergeWidgetData
+  widgets/themes.tsx                 Client-safe: theme classes (contrast checked), widgetSkin(style, theme; styles incl. clean), chipClasses, deltaPillClass, icon map, part swatches (validated palette). Add themes/styles/icons in spec.ts and here
+  widgets/store.ts                   Queries: listWidgets, createWidgetProposal, activateWidget, setWidgetSize, saveWidgetLayouts, setWidgetCustomization, duplicateWidgetRow, setDashboardAppearance, deleteWidgetRow, writeWidgetData, getWidgetRuns, getProposalOutcomes
+  widgets/layout.ts                  Client-safe: 12-col grid constants, SIZE_BOX/BOX_PRESETS, sizeForBox (box → small/medium/large forms), boxSchema, placeWidgets (no overlaps; locked first; unplaced take the first free spot), findFreeSpot
+  widgets/appearance.ts              Client-safe: user restyling (zod, every field defaulted): background theme|solid|gradient|image(https), ink auto-contrast, radius, shadow, border, padding, fonts/scale, title style, header toggles; dashboard appearance (background, pattern, compact); widgetFrameStyle
+  widgets/edit.ts                    applyWidgetEdit: changes only the fields an accepted edit set out to change, redoes the schedule if it changed
+  widgets/edit-request.ts            Client-safe: widgetEditMessage, dashboard → chat handoff in sessionStorage (never the URL, so a link can't send a message)
+  widgets/refresh.ts                 Scheduled updates: register/removeWidgetSchedule, changeWidgetSchedule, claimWidgetUpdate, runWidgetUpdate, startWidgetUpdate, catchUpWidgets (overdue on view). Without Jobs runs via after()
+  agent-options.ts                   AGENT_AVATARS (+ limits, key guard); agent colors reuse DASHBOARD_COLORS
+  agent-runtime/                     Server-only except protocol.ts
+    run.ts                           streamAgentReply(agent, messages, signal, {mode,useBrowser,source}): streams text/tool events; always closes the browser; records usage in finally; tracing off
+    limits.ts                        getRunLimits(chat|background): maxTurns, browser steps, working time, session length
+    wrap-up.ts                       writeWrapUp: final no-tools answer from a plain transcript when maxTurns runs out; saveWidgetDataFromRun: one more turn to save a widget update that ended without saving
+    work-log.ts                      createWorkLog: public tool results sent back with the history, so a reply resuming after a card doesn't redo work; never holds private data
+    browser/lease.ts                 openSession/closeSession (one session per agent context, DB lease), signed-in hosts, sign out
+    browser/run.ts                   createBrowserRun (opens on first step, serial steps, close), createBrowserGuard (private-data limits)
+    browser/stagehand.ts             connectStagehand, browser model, strict-schema middleware (required for act() on OpenAI)
+    browser/hosts.ts                 registrableHost, hostsMentionedIn
+    model.ts                         getAiProvider (AI_PROVIDER), resolveAgentModel (OpenAI Responses or Claude), OPENAI_MODEL_NAME, ANTHROPIC_MODEL_NAME, getAnthropicClient, BUILTIN_MODEL_LABEL
+    anthropic-model.ts               AnthropicAgentModel: Agents SDK Model on the Anthropic Messages API (streamed; function tools; thinking blocks replayed within a run; effort; fallbacks "default"; auto prompt caching)
+    instructions.ts                  buildAgentInstructions: core rules + name/date + available tools + owner's instructions
+    apps/mcp.ts                      createAppsMcp(userId): Composio session over MCP, opened on first use; only search + execute are called; readActionOutcome
+    apps/action-policy.ts            isReadOnlyAction: by name ("post" right after a read verb is a noun), anything unclear counts as a change and needs approval
+    apps/approval.ts                 sealApproval/openApproval (encrypted, 30 min, bound to user + agent), describeArguments
+    tools/index.ts                   createAgentToolset(context, options) per run, describeToolCall. Add integrations here
+    tools/apps.ts                    check_app_connection (shows Connect card), app_find_actions, app_run_action (reads run; changes go to an approval card)
+    tools/show-result.ts             show_result: model-built result card (list, fields, table, text) as data only
+    tools/widgets.ts                 offer_widget (call before the answer, since text ends a turn), propose_widget_designs (2 to 4, each its own form and style; refuses repeats of the user's other widgets unless the data leaves no choice), propose_widget_edit (card; only Apply changes it), update_widget_data (chat: merges fields); createWidgetUpdateTool (background: bound to one widget)
+    tools/browser.ts                 browser_open, _act, _read_page, _scroll, _extract, _find_actions, _request_login
+    tools/background-task.ts         start_background_task (chat runs, when jobs are available)
+    tools/schedules.ts               propose_schedule: form card for a new task, a replacement, or a widget's update times; only the user's Confirm acts on it
+    tools/web-search.ts              web_search: OpenAI hosted search or Claude's web_search_20260209 (follows AI_PROVIDER), wrapped as a function tool
+    tools/read-webpage.ts            read_webpage: public pages only (all envs), GET, standard ports, size/time limits, redirects re-checked
+    tools/calculator.ts              calculator: own parser, no eval. tools/current-time.ts: current_time (IANA zones)
+    tools/budget.ts                  Per-run limits on searches, pages, browser steps and working time (values in limits.ts)
+    secrets.ts                       encryptSecret/decryptSecret (AES-256-GCM, AGENT_SECRETS_KEY)
+    endpoint.ts                      assertPublicHost, publicOnlyFetch (checks addresses at connect time); normalizeBaseUrl/assertPublicEndpoint/guardedFetch now unused
+    errors.ts                        AgentRunError, describeRunError (user-safe messages; never forwards provider error text)
+    protocol.ts                      AgentChatMessage, AgentStreamEvent, ChatCard, MessagePage, applyRunEvent (shared with the browser)
+  users.ts                           syncUser(authUser) — upsert into public.users on every sign-in/up
+  social-urls.ts                     Google/GitHub start URLs returning to {NEXT_PUBLIC_APP_URL}/auth/callback
+  utils.ts                           `cn()` (clsx + tailwind-merge)
+  highlighter.tsx                    Shiki core highlighter: loadHighlighter(lang), highlightCode(code, lang)
+hooks/
+  use-mobile.ts                      useIsMobile() (<768px)
+  use-highlighted-code.ts            useHighlightedCode(value, lang) — streaming-aware shiki highlighting
+components/auth/                     auth-form.tsx (client, useActionState), social-callback.tsx
+components/dashboard/                create-dashboard-wizard.tsx (client, 2 steps: details → template),
+                                     template-preview.tsx (placeholder wireframes per template),
+                                     app-sidebar.tsx (client; collapsible="icon": logo, dashboard switcher, Dashboard nav,
+                                     Create AI Agent, agents list/empty state, Settings, user menu),
+                                     create-agent-dialog.tsx (client; name, avatar, color, model, instructions),
+                                     agent-avatar.tsx (<AgentAvatar avatar color>, full-bleed inline SVG character portraits; currentColor tints + fixed ink/gold/pink accents),
+                                     agent-chat.tsx (client; top bar with New chat (confirm, clears saved messages) + mobile details slot; saved history with Load more on scroll up, streams replies and tool steps from the chat route, links URLs; composer: attach, browser toggle, schedule, send),
+                                     agent-config-panel.tsx (sections with dividers: identity, AI model, instructions, browser, schedule history),
+                                     agent-config-editors.tsx (client; inline edit of avatar, name, instructions), agent-panel-section.tsx,
+                                     cloud-browser-preview.tsx (client; always-visible card: live view or "Computer sleeping…", signed-in sites, sign in/out),
+                                     browser-login-dialog.tsx (client; user signs in through interactive live view),
+                                     background-tasks.tsx (client; polled task list + result dialog), agent-details-sheet.tsx,
+                                     dashboard-header.tsx (sidebar trigger, page/agent title, notifications bell, avatar menu),
+                                     user-menu.tsx (UserAvatar, UserMenuContent w/ sign-out), widgets-empty-state.tsx
+components/widgets/                  widget-face.tsx (a widget's frame at any size, with the user's appearance; used everywhere), widget-forms.tsx (13 original forms + dispatcher), widget-forms-rich.tsx (13 composed forms: overview, rows, checklist, inbox, headlines, activity, agenda, forecast, rings, dials, meters, donut, digest; add one here and in spec.ts), widget-parts.tsx (BigValue, DeltaPill, Sparkline, StatChip, ItemLead…), widget-art.tsx (20 fixed SVG illustrations), widget-edit-dialog.tsx ("Edit with AI"), widget-chart.tsx (recharts, one series), widget-card.tsx (face + size/update/delete menu),
+                                     widget-grid.tsx (dashboard: react-grid-layout drag/corner-resize, saves on stop; stacks under 860px), widget-strip.tsx (above the chat, scrolls sideways, folds), widget-chat-cards.tsx (offer + design picker), use-widgets.ts (polling + changes)
+components/widgets/customize/        controls.tsx (sliders, segmented, color + background pickers), widget-customize-drawer.tsx (Layout/Style/Text/Header/Updates tabs,
+                                     live draft preview, Duplicate/Lock/Reset), dashboard-customize-drawer.tsx, dashboard-canvas.tsx (background + header + grid)
+components/schedules/                schedule-fields.tsx (the form), schedule-card.tsx (chat card), schedule-dialog.tsx (edit a task or widget schedule), scheduling-panel.tsx (Widget Scheduling, Regular Scheduling, History tabs, toggles), api.ts
+components/setup/                    setup-screen.tsx (server: wizard, or manual steps when setup can't run), setup-wizard.tsx (client: 1 connect, 2 project + services
+                                     + env + tables, 3 API keys, 4 create account)
+components/settings/                settings-nav.tsx (Usage / Plan & pricing tabs), plan-view.tsx (meters + pricing table), usage-view.tsx (stats, breakdown tables, activity), usage-chart.tsx (daily token bars, one series)
+components/apps/                     apps-directory.tsx (Apps page UI + details dialog), app-logo.tsx, connect-button.tsx, use-app-connect.ts (popup + polling),
+                                     app-connected-notice.tsx
+components/dashboard/chat-cards.tsx  AppConnectCard, PastConnectCard, AppApprovalCard, ResultCardView (generative UI in chat)
+components/brand/logo.tsx            <Logo href> / <LogoMark> (blue tile, 2×2 board forming an X) / <LogoText> "XBoard.ai", APP_NAME
+components/landing/product-preview.tsx  Static decorative dashboard mock for the hero (widgets, sidebar, floating chat + approval cards)
+components/ui/                       shadcn components (do not bulk-read):
+  accordion alert alert-dialog aspect-ratio attachment avatar badge breadcrumb bubble button
+  button-group calendar card carousel chart checkbox code-block collapsible combobox command
+  context-menu dialog direction drawer dropdown-menu empty field hover-card input input-group
+  input-otp item kbd label marker menubar message message-scroller native-select navigation-menu
+  pagination popover progress questionnaire radio-group resizable scroll-area select separator
+  sheet sidebar skeleton slider spinner switch table tabs textarea toast toggle toggle-group
+  tooltip trace
+  (AI/chat-oriented: attachment, bubble, message, message-scroller, code-block, marker,
+   questionnaire, trace)
+README.md, PROJECT_SETUP.md            Overview + quick start; full setup guide (wizard, manual, env vars, deploy, troubleshooting)
+PROMPTS.md                           Numbered build prompts (34 steps, rebuilt from the Progress Log) with what each builds
+drizzle.config.ts                    loads .env.local via @next/env; uses DIRECT_URL; schemaFilter public
+components.json                      shadcn config (aliases @/components, @/lib, @/hooks, @/components/ui)
+next.config.ts                       reactStrictMode; serverExternalPackages: stagehand
+```
+
+## Conventions
+- Server Components by default; add `"use client"` only where hooks/events are needed.
+- Style with Tailwind classes + `cn()`; use theme tokens (`bg-background`, `text-muted-foreground`…), not inline styles.
+- Add shadcn components with `npx shadcn@latest add <name>` (do not hand-write them).
+- DB access only via `import { db } from "@/db"`; schema changes → `npm run db:generate` / `db:push`.
+
+## Known Issues / TODO
+- [ ] CloudHike dashboard → Auth: add `http://localhost:3000` (+ prod URL) to "Sites users can return to";
+      choose Shared/own OAuth creds for Google & GitHub.
+- [ ] No ThemeProvider yet (dark tokens exist, no toggle).
+- [ ] `npm run lint` broken: `next lint` removed in Next 16 → switch script to `eslint .`.
+- [ ] UI-only (no handlers yet): Settings, Profile, agent items.
+- [ ] Chat UI isn't verified in a browser yet; runtime and tools tested directly against OpenAI and a fake provider.
+- [ ] Chat: attachments send file names only; no Markdown rendering (agents are told to write plain text).
+- [ ] Scheduled runs only report unless the user confirmed an action on the form. App actions are enforced on the server (schedules/permissions.ts), with destinations recognized by field name, so a destination field with an unusual name isn't caught unless it's fixed. A message's content is still the model's, and page text can influence it. Browser actions (`permissions.browser`) are only instructions to the model, because browser_act can't be limited: same gap as below. Send actions were tested with the real model against a fake Composio, since the key here is `ck_`. On localhost a due sending task can fire late, whenever the page is next open.
+- [ ] A schedule's result reaches the open chat only on reload (the History tab shows it live).
+- [ ] Schedules not yet seen firing from Jobs at a deployed URL. Tested: the live Jobs API (create, pause, resume, edit, delete), signed deliveries to local routes, real model and Browserbase runs, and the panel and form in Chrome with a mocked API. The agent page wasn't driven signed in.
+- [ ] Accepted edit proposals stay as `applied` rows, each with a copy of the data, until their widget is deleted, so a card can keep showing it was applied.
+- [ ] No per-user limit on scheduled runs: each widget update and scheduled task is a paid agent run until it's paused or deleted, on the platform's OpenAI key for built-in agents (24 widgets and 20 scheduled tasks per agent are the only caps). Twice-a-day widgets by default make this bigger. Add limits before launch. Jobs Free also caps a project at 50 schedules (a rule with times on different minutes uses more than one) and 5-minute runs; past 50, widgets only update when viewed and a new task's Confirm is refused.
+- [ ] Without JOBS_TARGET_URL on localhost there are no cron schedules: widgets and tasks run when the panel or dashboard is open and they're due, or via Update now / Run now. Set it to a public URL (a tunnel works) to test real firing.
+- [ ] Widget flow tested against the built-in OpenAI model only, and the UI with a mocked API; not yet with a connected provider, a private-data app, or a live cron firing at a deployed URL.
+- [ ] No per-user usage limits: every agent run spends the platform's OpenAI or Anthropic key.
+- [ ] Claude provider tested only against a fake Anthropic client (no ANTHROPIC_API_KEY here yet); not yet run live. The browser (Stagehand) stays on OpenAI either way. Add rate limits before launch.
+- [ ] Browser guard gap: after a signed-in site, search/read tools turn off and browser_open is limited, but a click or form on a hostile page
+      (browser_act) can still send data elsewhere. Consider an approval step for act on signed-in sites. New private-data tools must use the guard.
+- [ ] Each browser session gets a new IP (same city and network), so sites that tie a login to one IP can still ask again. Only a fixed external proxy would fix that. `signedInHosts` also lists sites merely opened in the sign-in dialog, not confirmed logins.
+- [ ] No per-user limits on Browserbase time either. Live view and sign-in dialogs aren't verified in a real browser yet.
+- [ ] Stagehand 3.7.3 asks for Node ≥20.19 (local is 20.18; tested working). Long routes need a host that allows 10 to 60 minute requests.
+- [ ] PENDING DB PUSH: schema dropped `ai_connections`, `ai_usage.billed_to/provider` and `agents.provider/model_*`, but the DB still has them
+      (needs a confirmed `npm run db:push`). billed_to/provider were made nullable (2026-11-09) so usage saves again, which token limits rely on.
+- [ ] Plans: no payment integration. Paying on TubeGuruji doesn't change `users.plan` yet; set it to `pro` by hand (or add a webhook). Limits aren't
+      applied to existing items over the limit (they keep working); the token check is per run, so the run that crosses the line finishes.
+      `users.plan` was added with a direct ALTER, like the customization columns.
+- [ ] Bring-your-own AI was removed: plan logins (Claude Pro/Max, Cursor) can't be used by third-party apps, and ChatGPT's official
+      "Sign in with ChatGPT" needs OpenAI approval for hosted apps. Revisit if OpenAI grants a client ID.
+- [ ] Usage: browser model tokens are counted but not requests. Days are UTC. No limits enforced from usage yet.
+- [ ] `COMPOSIO_API_KEY` in .env.local is a `ck_` consumer key, so Apps show "not set up". Needs a project key (`ak_`). The flow was tested against a local fake MCP server, not yet against live Composio sessions or a real app sign-in.
+- [ ] Private-data guard resets each message: data read in an earlier reply is back in the history while web tools are on again, now for as long as it stays in the latest 50 messages. Same for the browser. Replies now record `touchedPrivateData`, which widgets use; the general fix can use it too.
+- [ ] Saved conversations hold app data shown in result cards and approval fields in plain text (New chat deletes them). A run also still stops when the tab closes (its work so far is saved).
+- [ ] No per-user limit on Composio usage either.
+- [ ] X/Twitter, TikTok and Threads have no Composio-managed sign-in, so they'd need our own developer app + auth config in Composio. Instagram works only for Business/Creator accounts; Facebook is Pages only.
+- [ ] First-time setup: BUNDLED_CONNECT_APP in lib/setup/cloudhike-api.ts is empty, so one-click "Connect CloudHike.dev" is hidden and setup asks
+      for a workspace API key until a developer app is registered (callback http://localhost:3000/api/setup/cloudhike/callback). A client secret
+      shipped in the source is public to anyone with the code. Tested in Chrome on a copy with no env files: setup screen, guards, bad key, key
+      validation and .env.local writes. Not yet run against live CloudHike (no workspace key here): OAuth, create/deploy/poll/env and db push.
+      The v1 project-status response shape is assumed to match MCP get_project (`services[]`).
+- [ ] Not committed to git yet (everything untracked).
+- [ ] Dashboard drag/resize and the Customize drawers aren't verified in a real browser yet (types, Tailwind output, layout logic and routes checked). Image backgrounds load from whatever https host the user pastes; no upload yet.
+- [ ] The 4 customization columns were added with direct `ALTER TABLE … ADD COLUMN IF NOT EXISTS` (not db:push, which would also drop the pending legacy columns).
+
+## Progress Log
+<!-- newest first; one line per change: YYYY-MM-DD — what changed -->
+- 2026-11-06 — Project scaffolded (Next 16, Tailwind 4, shadcn base-nova, Drizzle, better-auth). CLAUDE.md created.
+- 2026-11-06 — CloudHike Postgres + Auth provisioned; sign-in/sign-up (Google, GitHub, email), /auth/callback,
+  protected /dashboard, proxy.ts guard, users synced to public.users. better-auth superseded.
+- 2026-11-06 — UI refresh: blue theme tokens, Plus Jakarta Sans + Geist Mono, landing page, split auth layout,
+  dashboard shell (sidebar, KPIs, chart, recent runs). Added components/brand, components/dashboard.
+- 2026-11-06 — Dashboard stripped to header (user + sign-out) with empty main; removed components/dashboard.
+- 2026-11-06 — Onboarding: `dashboards` table, /dashboard/create 2-step wizard (name/icon/color → template),
+  /dashboard redirects there until the user has a dashboard. Template previews are placeholders.
+- 2026-11-06 — Dashboard shell: `(workspace)` route group layout with collapsible sidebar (dashboard switcher w/
+  multi-dashboard support via `active_dashboard` cookie, agents empty state, user menu) + header (bell, avatar);
+  /dashboard shows "No widgets added yet" empty state. /dashboard/create now allows additional dashboards.
+- 2026-11-08 — Create AI Agent: `agents` table, dialog (name, SVG avatar, color, provider, instructions), sidebar
+  lists saved agents and updates in place after creating. Provider choice is stored only; no connections yet.
+- 2026-11-08 — Agent avatars redrawn as character portraits (robot, astronaut, sun, cat, bear, bunny, owl, ghost,
+  cloud, alien). Stored keys unchanged; only labels and art changed.
+- 2026-11-08 — Agent chat page `/dashboard/agents/[agentId]`: chat + composer, config panel (instructions, cloud browser
+  preview with large view, schedule history). Sidebar agents link to it. Uses sample data throughout.
+- 2026-11-08 — Agent panel: avatar, name and instructions editable inline (`updateAgentAction`); dividers between sections.
+- 2026-11-08 — Agent runtime: OpenAI Agents SDK in `lib/agent-runtime`, streaming chat route, built-in OpenAI model, per-agent
+  base URL + model + encrypted API key for any OpenAI-compatible API, tool registry for later integrations.
+- 2026-11-08 — Default agent tools for all models: web_search, read_webpage, calculator, current_time. Chat shows tool steps and
+  clickable links; panel lists tools. Connection-time address checks close the DNS rebinding gap.
+- 2026-11-08 — Cloud Browser: Browserbase + Stagehand tools, session per run that opens on first use and always closes, per-agent login context with
+  user sign-in through live view, private-data guard, live panel. maxTurns 40 chat / 150 background with wrap-up answer. CloudHike Jobs deployed for background tasks.
+- 2026-11-08 — Connected apps via Composio: 20-app catalog, Apps page, per-run MCP session, Connect/approval/result cards in chat. Reads run directly; changes need the user's approval and run from a sealed token. Reading an app trips the private-data guard.
+- 2026-11-08 — Agents no longer redo work after Connect/approval/sign-in: `work_log` event carries public tool results into the next run. Agents check the app connection before anything else, then finish the request in one reply.
+- 2026-11-08 — Saved browser logins: tested live that a context keeps logins through close, dropped connection and timeout. Agents now get the saved sites list, and browser_request_login is refused for a saved site until the run has opened it. No proxy: a country-level proxy changed city, ISP and timezone every session.
+- 2026-11-08 — Chat history: `agent_messages` table, server builds the model's history from it, chat loads the latest 10 and 10 more on scroll up. `agent_approvals` makes each approval single-use and keeps its result across reloads. Task results join the chat. Panel: Tools section removed, browser card always shows ("Computer sleeping…").
+- 2026-11-09 — Widgets: agents offer one in chat, show 2 designs with real data, build Small/Medium/Large on pick, add at Medium to the dashboard and a strip above the chat; size switch, delete, Update now. Each widget has a real Jobs cron schedule running a read-only update that only replaces its data, with catch-up on view. Panel's sample Schedule History is now real Scheduled Updates; composer's schedule menu asks for a widget.
+- 2026-11-09 — Widget updates: a run that fetched data but didn't save gets one more turn with only the save tool. Updates now merge (a field the source lacks keeps its value) instead of pushing the model to fill every field, which had padded a chart with made-up points. One-point charts are stored and drawn from two points.
+- 2026-11-09 — Widget styles and editing: 6 styles (classic, illustrated, pop, glass, neon, editorial), 7 new color themes and 20 colorful SVG illustrations. Agents offer up to 4 designs, each a different style. "Edit with AI" on a widget, or asking in chat, gets a review card from `propose_widget_edit`, and only Apply changes the widget, including its title, data and schedule.
+- 2026-11-09 — Scheduling: `agent_schedules` table and `propose_schedule`, a form card in chat with date, time, frequency and timezone; only Confirm creates the Jobs schedule. Widgets moved from `cadence`/`time_of_day` to the same rule (data migrated, existing widgets keep their times) and default to twice a day around 8 AM and 6 PM, with a card after adding one and "Update schedule" in their menu. Panel's Scheduling section has Widget Scheduling, Regular Scheduling and History tabs with pause toggles. Runs record whether they used the browser, wait for a busy agent browser, skip duplicate deliveries, and can refresh a linked widget.
+- 2026-11-09 — Scheduled tasks can send or post when asked: the agent lists the exact action on the form, the user confirms it, and each run does only that, to the destination on the form. History shows exactly what each run sent.
+- 2026-11-09 — Widget forms: designs now pick one of 13 visual forms (number, trend, bars, heat, gauge, waffle, ranking, split, tiles, feed, podium, timeline, scene) instead of block layouts, each drawn at all three sizes, so sizes.ts and its model call are gone. The data decides which forms are possible, and new designs can't repeat a form and style already on the user's dashboard. Cards dropped the footer, note and subtitle. Existing widgets draw in the closest form to their old layout with no data change.
+- 2026-11-09 — Settings: AI Models (connect ChatGPT/Claude/Gemini/Grok/DeepSeek/Kimi/OpenRouter/custom with an API key, checked with one request before saving; one active connection runs all agents, or the built-in model) and Usage (tokens per day by who pays, by model/agent/activity/kind, activity counts). Per-agent model settings removed from the agent panel and Create agent. `ai_connections`, `ai_usage` tables; every run records its tokens.
+- 2026-11-09 — Built-in model fixed to gpt-5.4 (`BUILTIN_MODEL_NAME`) for agents, web search and the browser; `OPENAI_DEFAULT_MODEL` and `BROWSER_MODEL` removed.
+- 2026-11-09 — Removed bring-your-own AI (API keys, AI Models settings, per-agent model columns): all agents run on the built-in model. Settings now has only Usage, with a single-series daily chart. DB push for the dropped columns is pending.
+- 2026-11-09 — Social media apps: LinkedIn, Reddit, Instagram, Facebook, YouTube, Pinterest in a new "Social media" category. Read policy knows "post" as a noun, LOAD and *_DETAILS; scheduled posts can't change subreddit, page, board, account, reply target or audience unless set on the form.
+- 2026-11-09 — Dashboard customization: drag widgets anywhere on a 12-column snapping grid and resize from any corner (react-grid-layout; others move aside, optional auto-arrange). Customize drawer per widget (layout, background solid/gradient/image, radius, shadow, border, padding, text color/size/font/title style, header toggles, update schedule) with live preview; Duplicate, Lock, Reset design. Dashboard background/pattern drawer. `widgets.layout/appearance/locked`, `dashboards.appearance` columns.
+- 2026-11-09 — Gallery-style widgets: 13 composed forms modeled on app widgets (KPI strip over chart, rows with logos/sparklines/change pills, checklist, inbox chips, news tiles, agent activity, agenda, forecast strip, rings, dials, meters, donut, briefing cards); trend/bars/heat/number/scene gained change pills and stat chips. New `clean` style. Data gained item value/delta/status/done/trend/logo, figure icon and `goals` (all optional, old rows read fine). Designs in one proposal must come from different layout families when the data allows.
+- 2026-11-09 — Widget Customize drawer redesigned: the tab bar no longer overflows (Tabs' fixed h-8 overridden), the preview measures the drawer instead of a fixed 392px, the toolbar shows the size name, the lock state shows as a banner on Layout with disabled controls, and the sections in each tab are split by rules. SliderField takes `disabled`.
+- 2026-11-09 — Renamed the app XBoard.ai (logo, sidebar, metadata, agent instructions, built-in model label, fetch user agent). New professional landing page with a product mock, app marquee, features bento, steps, templates, safety, FAQ.
+- 2026-11-09 — New chat: button in a bar at the top of the agent chat deletes all saved messages with that agent (after a confirm), so the next reply starts with no history. Approval records, widgets, schedules and tasks stay.
+- 2026-11-09 — Plans: Free (2 agents, 5 widgets, 500K tokens/month) and Pro ($19: 20 agents, 100 widgets, 10M tokens). `users.plan`; limits enforced on agent create, widget pick/duplicate/proposal and every agent run. Settings → Plan & pricing (meters + pricing table linking to TubeGuruji), sidebar "Upgrade to Pro" for Free users.
+- 2026-11-09 — Claude as platform model: `AI_PROVIDER=anthropic` runs agents on claude-opus-5-5 (medium effort, server-side refusal fallbacks) through `AnthropicAgentModel`, and web search on Claude's search tool. OpenAI stays the default; browser stays on OpenAI. `BUILTIN_MODEL_NAME` → `OPENAI_MODEL_NAME`. Added `@anthropic-ai/sdk`.
+- 2026-11-09 — First-time setup: an unconfigured copy shows a setup wizard on / (and /setup in dev): connect CloudHike.dev (OAuth developer app or workspace API key), pick or create a project, deploy Postgres/Auth/Jobs, write .env.local, create tables, then enter OpenAI/Anthropic/Browserbase/Composio keys. Dev + localhost only. `db` is now created lazily.
+- 2026-11-09 — Docs: README.md, PROJECT_SETUP.md and PROMPTS.md (numbered build prompts reconstructed from this log).
+- 2026-11-09 — Removed legacy better-auth (lib/auth.ts, lib/auth-client.ts, app/api/auth, package): fixes the BETTER_AUTH_SECRET warning on deploy.
+- 2026-11-09 — Vercel Pro deploy fix: jobs routes maxDuration 3600 → 1800 (Pro limit); JOBS_TIMEOUT_SECONDS clamped to 1800.

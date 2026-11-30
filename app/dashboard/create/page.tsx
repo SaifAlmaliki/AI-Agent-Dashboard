@@ -1,0 +1,46 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ArrowLeft, LogOut } from "lucide-react";
+import { signOutAction } from "@/app/(auth)/actions";
+import { Logo } from "@/components/brand/logo";
+import { CreateDashboardWizard } from "@/components/dashboard/create-dashboard-wizard";
+import { Button } from "@/components/ui/button";
+import { getUserDashboard } from "@/lib/dashboards";
+import { requireUser } from "@/lib/session";
+
+export const metadata: Metadata = { title: "Create dashboard" };
+
+export default async function CreateDashboardPage() {
+  const user = await requireUser();
+  // First-time users are onboarding; everyone else is adding another dashboard.
+  const hasDashboard = Boolean(await getUserDashboard(user.id));
+
+  return (
+    <div className="flex min-h-svh flex-col bg-background bg-dots">
+      <header className="flex h-16 items-center justify-between gap-4 px-6">
+        <Logo href={hasDashboard ? "/dashboard" : "/"} />
+        {hasDashboard ? (
+          <Button
+            variant="ghost"
+            className="h-10 rounded-xl px-4 text-muted-foreground"
+            render={<Link href="/dashboard" />}
+            nativeButton={false}
+          >
+            <ArrowLeft />
+            Back to dashboard
+          </Button>
+        ) : (
+          <form action={signOutAction}>
+            <Button type="submit" variant="ghost" className="h-10 rounded-xl px-4 text-muted-foreground">
+              <LogOut />
+              Sign out
+            </Button>
+          </form>
+        )}
+      </header>
+      <main className="flex flex-1 items-start justify-center px-4 pt-6 pb-16 sm:pt-10">
+        <CreateDashboardWizard />
+      </main>
+    </div>
+  );
+}

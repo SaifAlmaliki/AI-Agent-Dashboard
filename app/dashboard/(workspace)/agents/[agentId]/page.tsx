@@ -1,0 +1,64 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { AgentChat } from "@/components/dashboard/agent-chat";
+import { AgentConfigPanel } from "@/components/dashboard/agent-config-panel";
+import { AgentDetailsSheet } from "@/components/dashboard/agent-details-sheet";
+import { getMessagePage } from "@/lib/agent-messages";
+import { BUILTIN_MODEL_LABEL } from "@/lib/agent-runtime/model";
+import { getUserAgent } from "@/lib/agents";
+import { requireUser } from "@/lib/session";
+import { listWidgets } from "@/lib/widgets/store";
+
+type Props = { params: Promise<{ agentId: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const [{ agentId }, user] = await Promise.all([params, requireUser()]);
+  const agent = await getUserAgent(user.id, agentId);
+  return { title: agent?.name ?? "Agent not found" };
+}
+
+export default async function AgentPage({ params }: Props) {
+  const [{ agentId }, user] = await Promise.all([params, requireUser()]);
+  const agent = await getUserAgent(user.id, agentId);
+  if (!agent) notFound();
+
+  const [history, widgets] = await Promise.all([getMessagePage(user.id, agent.id), listWidgets(user.id, { agentId: agent.id })]);
+  const identity = { name: agent.name, avatar: agent.avatar, color: agent.color };
+  const modelName = BUILTIN_MODEL_LABEL;
+  const panel = (
+    <AgentConfigPanel
+      agent={{
+        ...identity,
+        id: agent.id,
+        instructions: agent.instructions,
+      }}
+      modelName={modelName}
+    />
+  );
+
+  return (
+    // Fills the viewport under the 3.5rem header, so the chat and the panel scroll independently.
+    <div className="flex h-[calc(100svh-3.5rem)] min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <AgentChat
+          key={agent.id}
+          agent={{ ...identity, id: agent.id }}
+          modelName={modelName}
+          history={history}
+          widgets={widgets}
+          toolbar={
+            <div className="lg:hidden">
+              <AgentDetailsSheet>{panel}</AgentDetailsSheet>
+            </div>
+          }
+        />
+      </div>
+      <aside
+        aria-label="Agent details"
+        className="hidden w-[340px] shrink-0 overflow-y-auto border-l bg-card/40 lg:block xl:w-[380px]"
+      >
+        {panel}
+      </aside>
+    </div>
+  );
+}
