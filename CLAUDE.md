@@ -333,4 +333,5 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-11-09 — Docs: README.md, PROJECT_SETUP.md and PROMPTS.md (numbered build prompts reconstructed from this log).
 - 2026-11-09 — Removed legacy better-auth (lib/auth.ts, lib/auth-client.ts, app/api/auth, package): fixes the BETTER_AUTH_SECRET warning on deploy.
 - 2026-11-09 — Vercel Pro deploy fix: jobs routes maxDuration 3600 → 1800 (Pro limit); JOBS_TIMEOUT_SECONDS clamped to 1800.
+- 2026-11-30 — Sign-in and sign-up render per request, so a Vercel build without `AUTH_URL` no longer dies while prerendering `/sign-up`.
 - 2026-11-30 — Agents, web search and the cloud browser run through OpenRouter (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, default openai/gpt-5.4). Removed direct OpenAI and Anthropic keys and `anthropic-model.ts`.

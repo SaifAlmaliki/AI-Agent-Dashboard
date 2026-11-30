@@ -4,6 +4,10 @@ import { Logo } from "@/components/brand/logo";
 import { getSession } from "@/lib/session";
 import { isAppConfigured } from "@/lib/setup/status";
 
+// Auth env is read per request. Prerendering these pages at build time throws when
+// AUTH_URL is not on the build machine (Vercel injects it for the running app).
+export const dynamic = "force-dynamic";
+
 export default async function AuthLayout({ children }: { children: React.ReactNode }) {
   if (!isAppConfigured()) redirect("/");
   // Already signed in → straight to the dashboard.
