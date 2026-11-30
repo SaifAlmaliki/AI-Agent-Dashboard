@@ -1,54 +1,79 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { OpenAIProvider, gpt5ReasoningSettingsRequired, type Model, type ModelSettings } from "@openai/agents";
-import { AnthropicAgentModel } from "@/lib/agent-runtime/anthropic-model";
+import OpenAI from "openai";
 import { AgentRunError } from "@/lib/agent-runtime/errors";
 
 /** `name` is the model's id, for usage records. */
 export type ResolvedModel = { model: Model; modelSettings: ModelSettings; name: string };
 
-/** Which company's model the platform's agents run on, set with `AI_PROVIDER`. */
-export type AiProvider = "openai" | "anthropic";
+/** OpenRouter's OpenAI-compatible API. Agents, web search and the browser all use it. */
+export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
-/** OpenAI's model: agents when the provider is OpenAI, and always the cloud browser. */
-export const OPENAI_MODEL_NAME = "gpt-5.4";
+/** Used when `OPENROUTER_MODEL` is unset. Any OpenRouter slug works, for example `anthropic/claude-sonnet-4.6`. */
+export const DEFAULT_OPENROUTER_MODEL = "openai/gpt-5.4";
 
-/** Claude's model: agents and web search when the provider is Anthropic. */
-export const ANTHROPIC_MODEL_NAME = "claude-opus-5-5";
+const MODEL_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:@+-]*$/;
 
 /** Shown wherever the UI names the model agents run on. */
 export const BUILTIN_MODEL_LABEL = "XBoard AI";
 
-/** `AI_PROVIDER=anthropic` switches agents to Claude; anything else, or unset, keeps OpenAI. */
-export function getAiProvider(): AiProvider {
-  return process.env.AI_PROVIDER?.trim().toLowerCase() === "anthropic" ? "anthropic" : "openai";
+/** OpenRouter attributes the app on their rankings. The referer is this app's public URL. */
+export function openRouterHeaders(): Record<string, string> {
+  return {
+    "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000",
+    "X-OpenRouter-Title": "XBoard.ai",
+  };
 }
 
-let anthropicClient: Anthropic | undefined;
+export function getOpenRouterApiKey(): string | undefined {
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  return apiKey || undefined;
+}
 
-/** One client for the server, on the platform's own Anthropic key. */
-export function getAnthropicClient(): Anthropic | undefined {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+/** The OpenRouter model slug agents, search and the browser share. */
+export function getOpenRouterModel(): string {
+  const raw = process.env.OPENROUTER_MODEL?.trim();
+  if (!raw) return DEFAULT_OPENROUTER_MODEL;
+  if (!MODEL_SLUG.test(raw)) {
+    throw new Error("OPENROUTER_MODEL must be an OpenRouter slug such as openai/gpt-5.4.");
+  }
+  return raw;
+}
+
+let openRouterClient: OpenAI | undefined;
+let openRouterClientKey: string | undefined;
+
+/** One client for the server, on the platform's OpenRouter key. */
+export function getOpenRouterClient(): OpenAI | undefined {
+  const apiKey = getOpenRouterApiKey();
   if (!apiKey) return undefined;
-  anthropicClient ??= new Anthropic({ apiKey });
-  return anthropicClient;
+  if (!openRouterClient || openRouterClientKey !== apiKey) {
+    openRouterClient = new OpenAI({ apiKey, baseURL: OPENROUTER_BASE_URL, defaultHeaders: openRouterHeaders() });
+    openRouterClientKey = apiKey;
+  }
+  return openRouterClient;
 }
 
-/** Every agent runs on the platform's own account with the provider picked in `AI_PROVIDER`. */
+/**
+ * Every agent runs through OpenRouter on the platform's key.
+ * `store` stays off: OpenRouter's Responses API rejects stored responses.
+ */
 export async function resolveAgentModel(): Promise<ResolvedModel> {
-  if (getAiProvider() === "anthropic") {
-    const client = getAnthropicClient();
-    if (!client) throw new AgentRunError("The built-in model isn't set up on this server yet.");
-    // Medium effort matches the OpenAI side; refusals retry on Anthropic's fallback model.
-    const model = new AnthropicAgentModel(client, ANTHROPIC_MODEL_NAME, { effort: "medium", fallbacks: true });
-    return { model, modelSettings: {}, name: ANTHROPIC_MODEL_NAME };
+  const client = getOpenRouterClient();
+  if (!client) throw new AgentRunError("The built-in model isn't set up on this server yet.");
+
+  let name: string;
+  try {
+    name = getOpenRouterModel();
+  } catch (err) {
+    throw new AgentRunError(err instanceof Error ? err.message : "OPENROUTER_MODEL is invalid.");
   }
 
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new AgentRunError("The built-in model isn't set up on this server yet.");
-
-  const name = OPENAI_MODEL_NAME;
-  const model = await new OpenAIProvider({ apiKey, useResponses: true }).getModel(name);
-  // The SDK defaults newer GPT-5 models to no reasoning; agents should think before they answer.
-  const modelSettings: ModelSettings = gpt5ReasoningSettingsRequired(name) ? { reasoning: { effort: "medium" } } : {};
+  const model = await new OpenAIProvider({ openAIClient: client, useResponses: true }).getModel(name);
+  // `openai/gpt-5.4` → `gpt-5.4`. The SDK's check only recognizes the bare name.
+  const bare = name.slice(name.indexOf("/") + 1);
+  const modelSettings: ModelSettings = {
+    store: false,
+    ...(gpt5ReasoningSettingsRequired(bare) ? { reasoning: { effort: "medium" } } : {}),
+  };
   return { model, modelSettings, name };
 }

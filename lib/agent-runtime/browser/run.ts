@@ -1,7 +1,7 @@
 import type { Stagehand } from "@browserbasehq/stagehand";
 import { BrowserBusyError, closeSession, openSession, saveCurrentUrl, type BrowserOwner } from "@/lib/agent-runtime/browser/lease";
 import { registrableHost } from "@/lib/agent-runtime/browser/hosts";
-import { activePage, BROWSER_MODEL_NAME, connectStagehand } from "@/lib/agent-runtime/browser/stagehand";
+import { activePage, browserModelName, connectStagehand } from "@/lib/agent-runtime/browser/stagehand";
 import { usageCount, type UsageMeter } from "@/lib/usage/meter";
 
 const CLOSE_TIMEOUT_MS = 5_000;
@@ -150,7 +150,7 @@ async function reportBrowserUsage(stagehand: Stagehand, usage: UsageMeter) {
     const metrics = await stagehand.metrics;
     usage.add({
       kind: "browser",
-      model: BROWSER_MODEL_NAME,
+      model: browserModelName(),
       requests: 0,
       inputTokens: usageCount(metrics.totalPromptTokens),
       outputTokens: usageCount(metrics.totalCompletionTokens),

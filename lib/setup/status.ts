@@ -6,8 +6,8 @@ import { headers } from "next/headers";
 const CORE_KEYS = ["DATABASE_URL", "AUTH_URL", "AUTH_PUBLISHABLE_KEY", "AUTH_SECRET_KEY"] as const;
 
 export const API_KEY_FIELDS = [
-  "OPENAI_API_KEY",
-  "ANTHROPIC_API_KEY",
+  "OPENROUTER_API_KEY",
+  "OPENROUTER_MODEL",
   "BROWSERBASE_API_KEY",
   "COMPOSIO_API_KEY",
   "JOBS_TARGET_URL",
@@ -22,7 +22,6 @@ export function isAppConfigured() {
 export type SetupStatus = {
   backend: { database: boolean; auth: boolean; jobs: boolean };
   keys: Record<ApiKeyField | "AGENT_SECRETS_KEY", boolean>;
-  aiProvider: "openai" | "anthropic";
   connectAvailable: boolean;
   connected: boolean;
 };
@@ -36,14 +35,13 @@ export function readSetupStatus(connected: boolean, connectAvailable: boolean): 
       jobs: has("JOBS_API_URL") && has("JOBS_API_KEY"),
     },
     keys: {
-      OPENAI_API_KEY: has("OPENAI_API_KEY"),
-      ANTHROPIC_API_KEY: has("ANTHROPIC_API_KEY"),
+      OPENROUTER_API_KEY: has("OPENROUTER_API_KEY"),
+      OPENROUTER_MODEL: has("OPENROUTER_MODEL"),
       BROWSERBASE_API_KEY: has("BROWSERBASE_API_KEY"),
       COMPOSIO_API_KEY: has("COMPOSIO_API_KEY"),
       JOBS_TARGET_URL: has("JOBS_TARGET_URL"),
       AGENT_SECRETS_KEY: has("AGENT_SECRETS_KEY"),
     },
-    aiProvider: process.env.AI_PROVIDER === "anthropic" ? "anthropic" : "openai",
     connectAvailable,
     connected,
   };

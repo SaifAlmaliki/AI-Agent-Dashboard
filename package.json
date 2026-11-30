@@ -12,7 +12,6 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.7.0",
     "@base-ui/react": "^1.7.0",
     "@browserbasehq/sdk": "^2.25.0",
     "@browserbasehq/stagehand": "3.7.3",

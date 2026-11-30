@@ -18,8 +18,7 @@ Accounts you'll need:
 | Service | Needed for | Required? |
 |---------|-----------|-----------|
 | [CloudHike.dev](https://cloudhike.dev) | Postgres database, sign-in, background jobs | **Yes** |
-| [OpenAI](https://platform.openai.com) | Agents (default), web search, cloud browser | **Yes** |
-| [Anthropic](https://platform.claude.com) | Agents on Claude (`AI_PROVIDER=anthropic`) | Optional |
+| [OpenRouter](https://openrouter.ai) | Agents, web search, cloud browser | **Yes** |
 | [Browserbase](https://browserbase.com) | Cloud browser tools | Optional |
 | [Composio](https://composio.dev) | Connected apps (Gmail, Slack, …) | Optional |
 
@@ -50,7 +49,7 @@ works in development on localhost. You can reopen it later at `/setup`.
    connect also works if a developer app is configured (see `CLOUDHIKE_CLIENT_ID` below).
 2. **Project and services.** Pick or create a project. The wizard deploys Postgres, Auth and (optionally)
    Jobs, waits until they're ready, writes their values into `.env.local` and creates the database tables.
-3. **API keys.** Enter your OpenAI key (required) and, if you have them, Anthropic, Browserbase and Composio keys.
+3. **API keys.** Enter your OpenRouter key (required) and, if you have them, Browserbase and Composio keys. The model defaults to `openai/gpt-5.4`; set another OpenRouter slug if you want a different one.
 4. **Create your account.** Sign up, then create your first dashboard.
 
 When it finishes, restart `npm run dev` so every part of the app picks up the new `.env.local`.
@@ -84,7 +83,7 @@ Both files are git-ignored. Never commit them.
 openssl rand -base64 32
 ```
 
-Put it in `AGENT_SECRETS_KEY`, then add `OPENAI_API_KEY` and any optional keys.
+Put it in `AGENT_SECRETS_KEY`, then add `OPENROUTER_API_KEY` and any optional keys.
 
 ### 4.4 Create the database tables
 
@@ -116,9 +115,8 @@ Open http://localhost:3000, sign up and create your first dashboard.
 | `AUTH_PUBLISHABLE_KEY` | ✅ | CloudHike Auth publishable key |
 | `AUTH_SECRET_KEY` | ✅ | CloudHike Auth secret (server only) |
 | `AGENT_SECRETS_KEY` | ✅ | 32 bytes, base64. Seals approval-card tokens |
-| `AI_PROVIDER` | — | `openai` (default, gpt-5.4) or `anthropic` (claude-opus-5-5) |
-| `OPENAI_API_KEY` | ✅ | Agents, web search and the cloud browser (always needed for the browser) |
-| `ANTHROPIC_API_KEY` | — | Needed when `AI_PROVIDER=anthropic` |
+| `OPENROUTER_API_KEY` | ✅ | Agents, web search and the cloud browser |
+| `OPENROUTER_MODEL` | — | OpenRouter model slug. Defaults to `openai/gpt-5.4` |
 | `BROWSERBASE_API_KEY` | — | Turns on the cloud browser tools |
 | `COMPOSIO_API_KEY` | — | Turns on connected apps. Must be a **project key (`ak_…`)**, not a consumer key (`ck_…`) |
 | `JOBS_API_URL`, `JOBS_API_KEY` | — | CloudHike Jobs for background tasks and cron schedules |
@@ -147,8 +145,8 @@ Jobs has to reach your app at a public HTTPS URL.
 - **Without Jobs:** widgets and tasks still run when you open the dashboard or panel and they're due, or when
   you use **Update now** / **Run now**.
 
-### Claude instead of OpenAI
-Set `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. Keep `OPENAI_API_KEY`, because the cloud browser still runs on OpenAI.
+### A different model
+Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `anthropic/claude-sonnet-4.6`. Agents, web search and the cloud browser all use that model.
 
 ---
 
@@ -178,7 +176,7 @@ and 10M tokens. Payments aren't connected yet, so to upgrade a user, set `users.
 | Home page keeps showing the setup screen | `DATABASE_URL` or `AUTH_*` is missing from `.env.local`. Restart `npm run dev` after editing it |
 | Sign-in with Google/GitHub returns an error | Add your URL to CloudHike **Auth → Sites users can return to** |
 | Apps page says "not set up" | `COMPOSIO_API_KEY` is missing or is a `ck_` consumer key. Use an `ak_` project key |
-| No browser tools in chat | `BROWSERBASE_API_KEY` isn't set, or `OPENAI_API_KEY` is missing |
+| No browser tools in chat | `BROWSERBASE_API_KEY` isn't set, or `OPENROUTER_API_KEY` is missing |
 | Widgets don't update on their own locally | Jobs needs `JOBS_TARGET_URL` (a public tunnel). Otherwise they update when viewed |
 | "Token limit reached" | The monthly plan limit was hit. Raise the user's plan or wait until the 1st (UTC) |
 | `npm run lint` fails | Next 16 removed `next lint`. Run `npx eslint .` instead |

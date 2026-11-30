@@ -171,13 +171,13 @@ export async function pushDatabaseAction(): Promise<Result<{ output: string }> |
   });
 }
 
-export type ApiKeyInput = Partial<Record<(typeof API_KEY_FIELDS)[number], string>> & {
-  AI_PROVIDER?: "openai" | "anthropic";
-};
+export type ApiKeyInput = Partial<Record<(typeof API_KEY_FIELDS)[number], string>>;
+
+const MODEL_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:@+-]*$/;
 
 const KEY_RULES: Record<(typeof API_KEY_FIELDS)[number], (v: string) => string | null> = {
-  OPENAI_API_KEY: (v) => (v.startsWith("sk-") ? null : "An OpenAI key starts with sk-."),
-  ANTHROPIC_API_KEY: (v) => (v.startsWith("sk-ant-") ? null : "An Anthropic key starts with sk-ant-."),
+  OPENROUTER_API_KEY: (v) => (v.startsWith("sk-or-") ? null : "An OpenRouter key starts with sk-or-."),
+  OPENROUTER_MODEL: (v) => (MODEL_SLUG.test(v) ? null : "Use an OpenRouter model slug, such as openai/gpt-5.4."),
   BROWSERBASE_API_KEY: (v) => (v.startsWith("bb_") ? null : "A Browserbase key starts with bb_."),
   COMPOSIO_API_KEY: (v) => (v.startsWith("ak_") ? null : "Use a Composio project key (ak_…), not a consumer key."),
   JOBS_TARGET_URL: (v) => (/^https:\/\/[^\s/]+/.test(v) ? null : "Use a public https URL, such as a tunnel."),
@@ -194,9 +194,6 @@ export async function saveApiKeysAction(input: ApiKeyInput): Promise<Result<{ sa
       const problem = KEY_RULES[field](value);
       if (problem) return { ok: false, error: `${field}: ${problem}` };
       values[field] = field === "JOBS_TARGET_URL" ? value.replace(/\/+$/, "") : value;
-    }
-    if (input.AI_PROVIDER === "openai" || input.AI_PROVIDER === "anthropic") {
-      if (input.AI_PROVIDER !== process.env.AI_PROVIDER) values.AI_PROVIDER = input.AI_PROVIDER;
     }
     const saved = await updateEnvLocal(
       { ...generatedDefaults(await requestOrigin()), ...values },

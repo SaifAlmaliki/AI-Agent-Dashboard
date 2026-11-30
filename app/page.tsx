@@ -59,7 +59,7 @@ const faqs = [
     a: "A dashboard run by AI agents. You chat with agents that can search the web, use a cloud browser and work in your connected apps, and you pin their answers as widgets that refresh on a schedule.",
   },
   {
-    q: "Do I need my own OpenAI or Anthropic key?",
+    q: "Do I need my own AI key?",
     a: "No. Every agent runs on our built-in model, so you can start without setting anything up.",
   },
   {

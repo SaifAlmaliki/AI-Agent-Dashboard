@@ -17,9 +17,9 @@
 - **Drizzle ORM 0.45** + `postgres` driver → PostgreSQL; `drizzle-kit` for migrations
 - **CloudHike.dev** — hosted Postgres + Auth (HTTP API: email/password, Google, GitHub). Project
   `ai-agentic-dashboard` (id ac95f51a-55d4-447d-af54-3da554f19571), env `production`. MCP server `cloudhike`.
-- **OpenAI Agents SDK** (`@openai/agents`, `openai`, `zod`): agent runtime. Every agent runs on the platform's model, picked by
-  `AI_PROVIDER` (openai → `OPENAI_MODEL_NAME` gpt-5.4, anthropic → `ANTHROPIC_MODEL_NAME` claude-opus-5-5, in lib/agent-runtime/model.ts);
-  no user-supplied models or keys. Claude runs through **`@anthropic-ai/sdk`** via a custom Agents SDK Model (agent-runtime/anthropic-model.ts).
+- **OpenAI Agents SDK** (`@openai/agents`, `openai`, `zod`): agent runtime. Every agent runs through **OpenRouter**
+  (`OPENROUTER_API_KEY`, model `OPENROUTER_MODEL`, default `openai/gpt-5.4`) on OpenRouter's Responses API (`lib/agent-runtime/model.ts`).
+  No user-supplied models or keys. Web search uses OpenRouter's `openrouter:web_search` tool. The cloud browser uses the same key and model.
   `undici` (connection-time address checks), `parse5` (webpage text)
 - **Browserbase** cloud browser: `@browserbasehq/sdk` + `@browserbasehq/stagehand` pinned to 3.7.3 (v4 needs Node 22.18+ and an uploaded extension).
 - **Composio** (`@composio/core`): users' connections to 26 apps (incl. social: LinkedIn, Reddit, Instagram, Facebook, YouTube, Pinterest); agents reach them over Composio's hosted MCP (session per run). Connection state lives in Composio, not our DB.
@@ -35,7 +35,7 @@
 ## Env vars (`.env`, template in `.env.example`)
 `.env`: `NEXT_PUBLIC_APP_URL` · `.env.local` (secrets, from CloudHike `get_environment`): `DATABASE_URL` (pooled, app),
 `DIRECT_URL` (drizzle-kit), `AUTH_URL`, `AUTH_PUBLISHABLE_KEY`, `AUTH_SECRET_KEY` (server only),
-`AI_PROVIDER` (`openai` default | `anthropic`), `OPENAI_API_KEY` (gpt-5.4 agents/search; always needed for the browser), `ANTHROPIC_API_KEY` (when AI_PROVIDER=anthropic), `AGENT_SECRETS_KEY` (seals approval-card tokens;
+`OPENROUTER_API_KEY` (agents, web search, cloud browser), `OPENROUTER_MODEL` (default `openai/gpt-5.4`), `AGENT_SECRETS_KEY` (seals approval-card tokens;
 32 bytes base64), `BROWSERBASE_API_KEY`,
 `COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `CLOUDHIKE_CLIENT_ID`/`CLOUDHIKE_CLIENT_SECRET` (optional, setup's one-click connect), `JOBS_API_URL`, `JOBS_API_KEY`, `JOBS_TIMEOUT_SECONDS` (optional; 300 on Free, up to 1800 on Pro: Vercel Pro caps functions at 1800s), `JOBS_TARGET_URL` (optional public URL; jobs are off on localhost without it)
 
@@ -114,7 +114,7 @@ db/
                                      CloudHike Auth owns the `auth` schema (drizzle schemaFilter = public)
 lib/
   setup/status.ts                    isAppConfigured, readSetupStatus (booleans only, never values), canRunSetup (dev + loopback host), requestOrigin
-  setup/env-file.ts                  parseDotenv, updateEnvLocal (replaces keys in place, keeps the rest, blank = keep), generatedDefaults (AGENT_SECRETS_KEY, APP_URL, AI_PROVIDER)
+  setup/env-file.ts                  parseDotenv, updateEnvLocal (replaces keys in place, keeps the rest, blank = keep), generatedDefaults (AGENT_SECRETS_KEY, APP_URL, OPENROUTER_MODEL)
   setup/cloudhike-api.ts             CloudHike workspace API (/api/v1 projects, services, env) + Connect OAuth (BUNDLED_CONNECT_APP, or CLOUDHIKE_CLIENT_ID/SECRET), setup token cookie
   plans.ts                           Client-safe: PLANS (free: 2 agents, 5 widgets, 500K tokens/mo; pro $19: 20, 100, 10M), PRICING_URL (tubeguruji.com/#pricing), planFor
   plan-limits.ts                     getUserPlan, getPlanUsage, agentLimitError (createAgentAction), widgetLimitError (select/duplicate routes, propose_widget_designs),
@@ -158,10 +158,9 @@ lib/
     work-log.ts                      createWorkLog: public tool results sent back with the history, so a reply resuming after a card doesn't redo work; never holds private data
     browser/lease.ts                 openSession/closeSession (one session per agent context, DB lease), signed-in hosts, sign out
     browser/run.ts                   createBrowserRun (opens on first step, serial steps, close), createBrowserGuard (private-data limits)
-    browser/stagehand.ts             connectStagehand, browser model, strict-schema middleware (required for act() on OpenAI)
+    browser/stagehand.ts             connectStagehand, OpenRouter browser model (chat completions), strict-schema middleware (required for act() on OpenAI)
     browser/hosts.ts                 registrableHost, hostsMentionedIn
-    model.ts                         getAiProvider (AI_PROVIDER), resolveAgentModel (OpenAI Responses or Claude), OPENAI_MODEL_NAME, ANTHROPIC_MODEL_NAME, getAnthropicClient, BUILTIN_MODEL_LABEL
-    anthropic-model.ts               AnthropicAgentModel: Agents SDK Model on the Anthropic Messages API (streamed; function tools; thinking blocks replayed within a run; effort; fallbacks "default"; auto prompt caching)
+    model.ts                         resolveAgentModel (OpenRouter Responses), getOpenRouterClient, getOpenRouterModel, OPENROUTER_BASE_URL, BUILTIN_MODEL_LABEL
     instructions.ts                  buildAgentInstructions: core rules + name/date + available tools + owner's instructions
     apps/mcp.ts                      createAppsMcp(userId): Composio session over MCP, opened on first use; only search + execute are called; readActionOutcome
     apps/action-policy.ts            isReadOnlyAction: by name ("post" right after a read verb is a noun), anything unclear counts as a change and needs approval
@@ -173,7 +172,7 @@ lib/
     tools/browser.ts                 browser_open, _act, _read_page, _scroll, _extract, _find_actions, _request_login
     tools/background-task.ts         start_background_task (chat runs, when jobs are available)
     tools/schedules.ts               propose_schedule: form card for a new task, a replacement, or a widget's update times; only the user's Confirm acts on it
-    tools/web-search.ts              web_search: OpenAI hosted search or Claude's web_search_20260209 (follows AI_PROVIDER), wrapped as a function tool
+    tools/web-search.ts              web_search: OpenRouter's openrouter:web_search server tool, wrapped as a function tool
     tools/read-webpage.ts            read_webpage: public pages only (all envs), GET, standard ports, size/time limits, redirects re-checked
     tools/calculator.ts              calculator: own parser, no eval. tools/current-time.ts: current_time (IANA zones)
     tools/budget.ts                  Per-run limits on searches, pages, browser steps and working time (values in limits.ts)
@@ -254,8 +253,8 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - [ ] No per-user limit on scheduled runs: each widget update and scheduled task is a paid agent run until it's paused or deleted, on the platform's OpenAI key for built-in agents (24 widgets and 20 scheduled tasks per agent are the only caps). Twice-a-day widgets by default make this bigger. Add limits before launch. Jobs Free also caps a project at 50 schedules (a rule with times on different minutes uses more than one) and 5-minute runs; past 50, widgets only update when viewed and a new task's Confirm is refused.
 - [ ] Without JOBS_TARGET_URL on localhost there are no cron schedules: widgets and tasks run when the panel or dashboard is open and they're due, or via Update now / Run now. Set it to a public URL (a tunnel works) to test real firing.
 - [ ] Widget flow tested against the built-in OpenAI model only, and the UI with a mocked API; not yet with a connected provider, a private-data app, or a live cron firing at a deployed URL.
-- [ ] No per-user usage limits: every agent run spends the platform's OpenAI or Anthropic key.
-- [ ] Claude provider tested only against a fake Anthropic client (no ANTHROPIC_API_KEY here yet); not yet run live. The browser (Stagehand) stays on OpenAI either way. Add rate limits before launch.
+- [ ] No per-user usage limits: every agent run spends the platform's OpenRouter key.
+- [ ] OpenRouter path (agents, search, browser) isn't verified live yet. Add rate limits before launch.
 - [ ] Browser guard gap: after a signed-in site, search/read tools turn off and browser_open is limited, but a click or form on a hostile page
       (browser_act) can still send data elsewhere. Consider an approval step for act on signed-in sites. New private-data tools must use the guard.
 - [ ] Each browser session gets a new IP (same city and network), so sites that tie a login to one IP can still ask again. Only a fixed external proxy would fix that. `signedInHosts` also lists sites merely opened in the sign-in dialog, not confirmed logins.
@@ -334,3 +333,4 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-11-09 — Docs: README.md, PROJECT_SETUP.md and PROMPTS.md (numbered build prompts reconstructed from this log).
 - 2026-11-09 — Removed legacy better-auth (lib/auth.ts, lib/auth-client.ts, app/api/auth, package): fixes the BETTER_AUTH_SECRET warning on deploy.
 - 2026-11-09 — Vercel Pro deploy fix: jobs routes maxDuration 3600 → 1800 (Pro limit); JOBS_TIMEOUT_SECONDS clamped to 1800.
+- 2026-11-30 — Agents, web search and the cloud browser run through OpenRouter (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, default openai/gpt-5.4). Removed direct OpenAI and Anthropic keys and `anthropic-model.ts`.

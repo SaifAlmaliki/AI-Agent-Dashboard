@@ -1,9 +1,20 @@
 import { Stagehand, type ModelConfiguration } from "@browserbasehq/stagehand";
 import { BrowserError } from "@/lib/agent-runtime/browser/lease";
-import { OPENAI_MODEL_NAME } from "@/lib/agent-runtime/model";
+import { getOpenRouterApiKey, getOpenRouterModel, OPENROUTER_BASE_URL, openRouterHeaders } from "@/lib/agent-runtime/model";
 
-/** Model that picks page elements: the same one agents run on. Also the name in usage records. */
-export const BROWSER_MODEL_NAME = `openai/${OPENAI_MODEL_NAME}`;
+/** Model that picks page elements: the same OpenRouter slug agents run on. Also the name in usage records. */
+export function browserModelName(): string {
+  return getOpenRouterModel();
+}
+
+/**
+ * Stagehand picks its client from the text before the first slash. Prefixing the OpenRouter slug
+ * with `openai/` keeps that client on the OpenAI-compatible API and sends the full slug
+ * (`openai/gpt-5.4`) as the model id.
+ */
+function stagehandModelName(slug: string): string {
+  return `openai/${slug}`;
+}
 
 type Middleware = NonNullable<Extract<ModelConfiguration, { modelName: string }>["middleware"]>;
 
@@ -30,11 +41,28 @@ const strictSchemaMiddleware: Middleware = {
   },
 };
 
-/** The platform's own OpenAI account drives the browser's model. */
+/**
+ * The platform's OpenRouter account drives the browser's model.
+ * Chat Completions, not Responses: the AI SDK's Responses client sends `store: true` unless told
+ * otherwise, and OpenRouter rejects that.
+ */
 function resolveBrowserModel(): ModelConfiguration {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = getOpenRouterApiKey();
   if (!apiKey) throw new BrowserError("The browser's model isn't set up on this server.");
-  return { modelName: BROWSER_MODEL_NAME, apiKey, middleware: strictSchemaMiddleware };
+  let slug: string;
+  try {
+    slug = getOpenRouterModel();
+  } catch (err) {
+    throw new BrowserError(err instanceof Error ? err.message : "OPENROUTER_MODEL is invalid.");
+  }
+  return {
+    modelName: stagehandModelName(slug),
+    apiKey,
+    baseURL: OPENROUTER_BASE_URL,
+    headers: openRouterHeaders(),
+    openaiEndpointFormat: "chat",
+    middleware: strictSchemaMiddleware,
+  };
 }
 
 /**

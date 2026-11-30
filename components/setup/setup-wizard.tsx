@@ -477,21 +477,22 @@ const KEY_FIELDS: {
   placeholder: string;
   help: string;
   href: string;
-  type?: "url";
+  type?: "url" | "text";
 }[] = [
   {
-    name: "OPENAI_API_KEY",
-    label: "OpenAI API key",
-    placeholder: "sk-…",
-    help: "Runs the agents (gpt-5.4) and the cloud browser. Needed even with Claude, for the browser.",
-    href: "https://platform.openai.com/api-keys",
+    name: "OPENROUTER_API_KEY",
+    label: "OpenRouter API key",
+    placeholder: "sk-or-v1-…",
+    help: "Runs the agents, web search and the cloud browser.",
+    href: "https://openrouter.ai/keys",
   },
   {
-    name: "ANTHROPIC_API_KEY",
-    label: "Anthropic API key",
-    placeholder: "sk-ant-…",
-    help: "Only when agents run on Claude.",
-    href: "https://platform.claude.com/settings/keys",
+    name: "OPENROUTER_MODEL",
+    label: "OpenRouter model",
+    placeholder: "openai/gpt-5.4",
+    help: "Optional. Any model slug from OpenRouter. Leave blank to keep openai/gpt-5.4.",
+    href: "https://openrouter.ai/models",
+    type: "text",
   },
   {
     name: "BROWSERBASE_API_KEY",
@@ -519,24 +520,18 @@ const KEY_FIELDS: {
 
 function ApiKeysStep({ status, onChange }: { status: SetupStatus; onChange: () => Promise<void> }) {
   const [values, setValues] = useState<ApiKeyInput>({});
-  const [provider, setProvider] = useState<"openai" | "anthropic">(status.aiProvider);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  const aiKeyMissing =
-    !status.keys.OPENAI_API_KEY && !values.OPENAI_API_KEY?.trim()
-      ? "OPENAI_API_KEY"
-      : provider === "anthropic" && !status.keys.ANTHROPIC_API_KEY && !values.ANTHROPIC_API_KEY?.trim()
-        ? "ANTHROPIC_API_KEY"
-        : null;
+  const aiKeyMissing = !status.keys.OPENROUTER_API_KEY && !values.OPENROUTER_API_KEY?.trim() ? "OPENROUTER_API_KEY" : null;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     start(async () => {
       setError(null);
       setSaved(null);
-      const res = await saveApiKeysAction({ ...values, AI_PROVIDER: provider });
+      const res = await saveApiKeysAction(values);
       if (!res.ok) return setError(res.error);
       setValues({});
       setSaved(res.saved.length ? `Saved ${res.saved.length} value${res.saved.length === 1 ? "" : "s"} to .env.local.` : "Nothing new to save.");
@@ -549,23 +544,10 @@ function ApiKeysStep({ status, onChange }: { status: SetupStatus; onChange: () =
       number={3}
       title="Add your API keys"
       description="Saved to .env.local on this machine. Leave a field blank to keep what's there."
-      done={!aiKeyMissing && status.keys.OPENAI_API_KEY}
+      done={!aiKeyMissing && status.keys.OPENROUTER_API_KEY}
     >
       <form onSubmit={submit} className="grid gap-4">
-        <div className="grid gap-2">
-          <Label htmlFor="ai-provider">Agents run on</Label>
-          <select
-            id="ai-provider"
-            value={provider}
-            onChange={(e) => setProvider(e.target.value as "openai" | "anthropic")}
-            className="h-10 w-full rounded-xl border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-          >
-            <option value="openai">OpenAI (gpt-5.4)</option>
-            <option value="anthropic">Anthropic (Claude Opus 5.5)</option>
-          </select>
-        </div>
-
-        {KEY_FIELDS.filter((f) => f.name !== "ANTHROPIC_API_KEY" || provider === "anthropic").map((field) => {
+        {KEY_FIELDS.map((field) => {
           const isSet = status.keys[field.name];
           return (
             <div key={field.name} className="grid gap-1.5">
@@ -582,13 +564,13 @@ function ApiKeysStep({ status, onChange }: { status: SetupStatus; onChange: () =
                     rel="noreferrer"
                     className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline"
                   >
-                    Get one <ExternalLink className="size-3" />
+                    {field.type === "text" ? "Browse" : "Get one"} <ExternalLink className="size-3" />
                   </a>
                 )}
               </div>
               <Input
                 id={field.name}
-                type={field.type === "url" ? "url" : "password"}
+                type={field.type === "url" ? "url" : field.type === "text" ? "text" : "password"}
                 autoComplete="off"
                 placeholder={isSet ? "Saved. Leave blank to keep it" : field.placeholder}
                 value={values[field.name] ?? ""}
@@ -632,7 +614,7 @@ function FinishStep({ ready, status, origin }: { ready: boolean; status: SetupSt
           • For Google or GitHub sign-in, add <code className="font-mono text-xs">{origin}</code>{" "}
           under your project&apos;s Auth → “Sites users can return to” on cloudhike.dev. Email sign-up works right away.
         </li>
-        {!status.keys.OPENAI_API_KEY && <li>• Agents won&apos;t reply until you add an OpenAI key in step 3.</li>}
+        {!status.keys.OPENROUTER_API_KEY && <li>• Agents won&apos;t reply until you add an OpenRouter key in step 3.</li>}
         <li>• You can come back to this page any time at /setup while running npm run dev.</li>
       </ul>
       <a href="/sign-up" className={cn(buttonVariants(), "h-11 rounded-xl px-6 text-sm font-semibold")}>

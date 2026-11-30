@@ -80,11 +80,11 @@ export async function updateEnvLocal(values: Record<string, string>, section: st
   return entries.map(([key]) => key);
 }
 
-/** AGENT_SECRETS_KEY and NEXT_PUBLIC_APP_URL, if not set yet. */
+/** AGENT_SECRETS_KEY, NEXT_PUBLIC_APP_URL and the default OpenRouter model, if not set yet. */
 export function generatedDefaults(origin: string): Record<string, string> {
   const out: Record<string, string> = {};
   if (!process.env.AGENT_SECRETS_KEY) out.AGENT_SECRETS_KEY = randomBytes(32).toString("base64");
   if (!process.env.NEXT_PUBLIC_APP_URL) out.NEXT_PUBLIC_APP_URL = origin;
-  if (!process.env.AI_PROVIDER) out.AI_PROVIDER = "openai";
+  if (!process.env.OPENROUTER_MODEL) out.OPENROUTER_MODEL = "openai/gpt-5.4";
   return out;
 }
