@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowUp, CalendarClock, ChevronDown, FileText, Globe, LoaderCircle, LogIn, Paperclip, SquarePen, Wrench, X } from "lucide-react";
 import { AgentAvatar } from "@/components/dashboard/agent-avatar";
+import { DeleteAgentButton } from "@/components/dashboard/delete-agent-button";
 import { fetchAgentTasks, isTaskActive } from "@/components/dashboard/background-tasks";
 import { BrowserLoginDialog } from "@/components/dashboard/browser-login-dialog";
 import { AppApprovalCard, AppConnectCard, PastConnectCard, ResultCardView } from "@/components/dashboard/chat-cards";
@@ -334,6 +335,7 @@ function AgentChatBody({ agent, modelName, history, initialWidgets, toolbar }: O
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b px-2 sm:px-3">
         <div className="flex min-w-0 flex-1 items-center">{toolbar}</div>
+        <DeleteAgentButton agent={agent} placement="toolbar" />
         <Button
           variant="ghost"
           size="sm"

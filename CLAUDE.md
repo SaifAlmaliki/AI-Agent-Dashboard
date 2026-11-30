@@ -69,6 +69,7 @@ app/
   dashboard/actions.ts               selectDashboardAction(id) → sets active_dashboard cookie (ownership checked);
                                      createAgentAction(input) → validate, insert (no model choice), revalidatePath /dashboard layout;
                                      updateAgentAction(id, {name?,avatar?,instructions?}) → same, owner-scoped update
+                                     deleteAgentAction(id) → owner-scoped delete (lib/agents-delete.ts); usage rows stay
   api/agents/[agentId]/chat/route.ts POST {content,attachments,display,useBrowser} → saves the message, runs the agent on the saved history, streams NDJSON events, saves the reply (own auth check, not under proxy)
   api/agents/[agentId]/messages/route.ts  GET a page of saved messages (10); ?before=<seq> for older; DELETE clears the chat (New chat)
   api/agents/[agentId]/browser/route.ts  GET status + live view URL (owner only); DELETE signs out of all sites
@@ -131,6 +132,7 @@ lib/
   dashboard-options.ts               DASHBOARD_ICONS / DASHBOARD_COLORS (literal Tailwind classes) / DASHBOARD_TEMPLATES
                                      (blank, creator, daily, business, developer, marketing) + key guards
   agents.ts                          getUserAgents(userId) — newest first, cached per request, omits legacy model columns; getUserAgent(userId, id)
+  agents-delete.ts                   deleteOwnedAgent: cascades chat, widgets, schedules, tasks, approvals, browser row; then removes Jobs schedules and the Browserbase context. Usage rows stay
   agent-tasks.ts                     startAgentTask, claimTask, finishTask (also adds the result to the chat), getAgentTasks (background tasks on CloudHike Jobs)
   agent-messages.ts                  Saved conversation: saveUserMessage, saveAgentReply, saveTaskMessage, getMessagePage (10 at a time; strips tokens and work logs),
                                      getModelHistory (latest 50 messages / 200k chars), claimApproval, recordApprovalResult, clearConversation
@@ -193,6 +195,7 @@ components/dashboard/                create-dashboard-wizard.tsx (client, 2 step
                                      app-sidebar.tsx (client; collapsible="icon": logo, dashboard switcher, Dashboard nav,
                                      Create AI Agent, agents list/empty state, Settings, user menu),
                                      create-agent-dialog.tsx (client; name, avatar, color, model, instructions),
+                                     delete-agent-button.tsx (client; confirm, then delete from the sidebar row, chat bar, and agent panel),
                                      agent-avatar.tsx (<AgentAvatar avatar color>, full-bleed inline SVG character portraits; currentColor tints + fixed ink/gold/pink accents),
                                      agent-chat.tsx (client; top bar with New chat (confirm, clears saved messages) + mobile details slot; saved history with Load more on scroll up, streams replies and tool steps from the chat route, links URLs; composer: attach, browser toggle, schedule, send),
                                      agent-config-panel.tsx (sections with dividers: identity, AI model, instructions, browser, schedule history),
@@ -243,7 +246,7 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
       choose Shared/own OAuth creds for Google & GitHub.
 - [ ] No ThemeProvider yet (dark tokens exist, no toggle).
 - [ ] `npm run lint` broken: `next lint` removed in Next 16 → switch script to `eslint .`.
-- [ ] UI-only (no handlers yet): Settings, Profile, agent items.
+- [ ] UI-only (no handlers yet): Settings, Profile.
 - [ ] Chat UI isn't verified in a browser yet; runtime and tools tested directly against OpenAI and a fake provider.
 - [ ] Chat: attachments send file names only; no Markdown rendering (agents are told to write plain text).
 - [ ] Scheduled runs only report unless the user confirmed an action on the form. App actions are enforced on the server (schedules/permissions.ts), with destinations recognized by field name, so a destination field with an unusual name isn't caught unless it's fixed. A message's content is still the model's, and page text can influence it. Browser actions (`permissions.browser`) are only instructions to the model, because browser_act can't be limited: same gap as below. Send actions were tested with the real model against a fake Composio, since the key here is `ck_`. On localhost a due sending task can fire late, whenever the page is next open.
@@ -335,3 +338,4 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-11-09 — Vercel Pro deploy fix: jobs routes maxDuration 3600 → 1800 (Pro limit); JOBS_TIMEOUT_SECONDS clamped to 1800.
 - 2026-11-30 — Sign-in and sign-up render per request, so a Vercel build without `AUTH_URL` no longer dies while prerendering `/sign-up`.
 - 2026-11-30 — Agents, web search and the cloud browser run through OpenRouter (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, default openai/gpt-5.4). Removed direct OpenAI and Anthropic keys and `anthropic-model.ts`.
+- 2026-11-30 — Delete an agent from the sidebar, the chat bar and the agent panel. The row cascades; Jobs schedules and the browser context are removed; token usage stays.

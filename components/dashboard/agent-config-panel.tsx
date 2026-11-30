@@ -1,4 +1,5 @@
 import { AgentIdentityEditor, AgentInstructionsEditor } from "@/components/dashboard/agent-config-editors";
+import { DeleteAgentButton } from "@/components/dashboard/delete-agent-button";
 import { AgentPanelSection } from "@/components/dashboard/agent-panel-section";
 import { BackgroundTasks } from "@/components/dashboard/background-tasks";
 import { CloudBrowserPreview } from "@/components/dashboard/cloud-browser-preview";
@@ -30,6 +31,8 @@ export function AgentConfigPanel({
       <AgentPanelSection title="Scheduling">
         <SchedulingPanel agentId={agent.id} />
       </AgentPanelSection>
+      <Separator />
+      <DeleteAgentButton agent={{ id: agent.id, name: agent.name }} placement="panel" />
     </div>
   );
 }

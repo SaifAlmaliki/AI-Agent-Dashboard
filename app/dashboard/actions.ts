@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { agents, db } from "@/db";
 import { AGENT_INSTRUCTIONS_MAX, AGENT_NAME_MAX, isAgentAvatarKey } from "@/lib/agent-options";
+import { deleteOwnedAgent } from "@/lib/agents-delete";
 import { getUserAgent } from "@/lib/agents";
 import { isColorKey } from "@/lib/dashboard-options";
 import { getUserDashboards, setActiveDashboardCookie } from "@/lib/dashboards";
@@ -100,4 +101,21 @@ export async function updateAgentAction(agentId: string, input: UpdateAgentInput
     console.error(err);
     return { error: "Could not save your changes. Please try again." };
   }
+}
+
+/** Removes one of the user's agents and everything that belongs to it. Usage rows stay. */
+export async function deleteAgentAction(agentId: string): Promise<{ error?: string }> {
+  const user = await requireUser();
+  if (!(await getUserAgent(user.id, agentId))) return { error: "This agent no longer exists." };
+
+  try {
+    const deleted = await deleteOwnedAgent(user.id, agentId);
+    if (!deleted) return { error: "This agent no longer exists." };
+  } catch (err) {
+    console.error(err);
+    return { error: "Could not delete this agent. Please try again." };
+  }
+
+  revalidatePath("/dashboard", "layout");
+  return {};
 }

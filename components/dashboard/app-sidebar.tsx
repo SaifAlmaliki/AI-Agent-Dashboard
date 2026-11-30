@@ -8,6 +8,7 @@ import { selectDashboardAction } from "@/app/dashboard/actions";
 import { LogoMark } from "@/components/brand/logo";
 import { AgentAvatar } from "@/components/dashboard/agent-avatar";
 import { CreateAgentDialog } from "@/components/dashboard/create-agent-dialog";
+import { DeleteAgentButton } from "@/components/dashboard/delete-agent-button";
 import { UserAvatar, UserMenuContent, type WorkspaceUser } from "@/components/dashboard/user-menu";
 import {
   DropdownMenu,
@@ -153,6 +154,7 @@ export function AppSidebar({
                         />
                         <span>{agent.name}</span>
                       </SidebarMenuButton>
+                      <DeleteAgentButton agent={agent} placement="sidebar" />
                     </SidebarMenuItem>
                   ))}
                 </SidebarMenu>
