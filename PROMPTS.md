@@ -1,6 +1,6 @@
-# XBoard.ai — Build Prompts
+# blyzk — Build Prompts
 
-This file lists the prompts used to build XBoard.ai (the AI Agentic Dashboard), in the order they were
+This file lists the prompts used to build blyzk (the AI Agentic Dashboard; formerly XBoard.ai), in the order they were
 given. Each step has:
 
 - **What we're building**: the feature and why it exists

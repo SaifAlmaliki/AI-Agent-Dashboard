@@ -1,6 +1,6 @@
-# XBoard.ai — AI Agentic Dashboard
+# blyzk — the intelligence behind industry
 
-XBoard.ai lets you create AI agents that search the web, use a cloud browser and work with your apps
+blyzk lets you create AI agents that search the web, use a cloud browser and work with your apps
 (Gmail, Slack, Notion, LinkedIn and more). The agents turn their answers into **live dashboard widgets**
 that update on a schedule.
 

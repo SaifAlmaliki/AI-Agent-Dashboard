@@ -4,8 +4,8 @@ import { cookies } from "next/headers";
 
 const CLOUDHIKE = "https://cloudhike.dev";
 const API = `${CLOUDHIKE}/api/v1`;
-export const SETUP_TOKEN_COOKIE = "xboard_setup_cloudhike";
-export const SETUP_STATE_COOKIE = "xboard_setup_state";
+export const SETUP_TOKEN_COOKIE = "blyzk_setup_cloudhike";
+export const SETUP_STATE_COOKIE = "blyzk_setup_state";
 
 /**
  * "Connect to CloudHike" developer app (CloudHike → Settings → API & apps → Developer apps).

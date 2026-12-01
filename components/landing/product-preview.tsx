@@ -1,6 +1,6 @@
 import { ArrowUpRight, Check, Globe, LayoutDashboard, Mail, Plus, Send, Sparkles } from "lucide-react";
 import { AgentAvatar } from "@/components/dashboard/agent-avatar";
-import { LogoMark } from "@/components/brand/logo";
+import { APP_DOMAIN, LogoMark, LogoText } from "@/components/brand/logo";
 import { cn } from "@/lib/utils";
 
 const agents = [
@@ -23,7 +23,7 @@ export function ProductPreview() {
           <span className="size-3 rounded-full bg-amber-400/80" />
           <span className="size-3 rounded-full bg-emerald-400/80" />
           <div className="mx-auto hidden w-64 items-center justify-center gap-1.5 rounded-md bg-background/80 py-1 text-[11px] text-muted-foreground sm:flex">
-            <Globe className="size-3" /> app.xboard.ai/dashboard
+            <Globe className="size-3" /> {APP_DOMAIN}/dashboard
           </div>
         </div>
 
@@ -32,9 +32,7 @@ export function ProductPreview() {
           <aside className="hidden flex-col gap-1 border-r bg-muted/20 p-3 md:flex">
             <div className="mb-3 flex items-center gap-2 px-1">
               <LogoMark className="size-7 rounded-lg" />
-              <span className="text-sm font-bold">
-                XBoard<span className="text-primary">.ai</span>
-              </span>
+              <LogoText className="[&>span:first-child]:text-sm" taglineClassName="max-w-36 text-[9px] leading-tight" />
             </div>
             <div className="flex items-center gap-2 rounded-lg bg-primary/10 px-2 py-1.5 text-xs font-semibold text-primary">
               <LayoutDashboard className="size-3.5" /> Business

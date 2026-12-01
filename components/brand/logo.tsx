@@ -1,14 +1,17 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-export const APP_NAME = "XBoard.ai";
+export const APP_NAME = "blyzk";
+export const APP_TAGLINE = "the intelligence behind industry";
+export const APP_DOMAIN = "blyzk.com";
+export const APP_URL = `https://${APP_DOMAIN}`;
 
 /** Brand tile: a 2×2 board whose diagonal tiles form an X. */
 export function LogoMark({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        "flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 text-white shadow-lg shadow-blue-600/30",
+        "flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 text-white shadow-lg shadow-blue-600/30",
         className,
       )}
     >
@@ -22,19 +25,31 @@ export function LogoMark({ className }: { className?: string }) {
   );
 }
 
-export function LogoText({ className }: { className?: string }) {
+/** Wordmark with the slogan directly underneath. */
+export function LogoText({ className, taglineClassName }: { className?: string; taglineClassName?: string }) {
   return (
-    <span className={cn("text-[15px] font-bold tracking-tight", className)}>
-      XBoard<span className="text-primary">.ai</span>
+    <span className={cn("flex min-w-0 flex-col leading-none", className)}>
+      <span className="text-[15px] font-bold tracking-tight">{APP_NAME}</span>
+      <span className={cn("mt-1 text-[10px] font-medium leading-snug text-muted-foreground", taglineClassName)}>
+        {APP_TAGLINE}
+      </span>
     </span>
   );
 }
 
-export function Logo({ href = "/", className }: { href?: string; className?: string }) {
+export function Logo({
+  href = "/",
+  className,
+  taglineClassName,
+}: {
+  href?: string;
+  className?: string;
+  taglineClassName?: string;
+}) {
   return (
-    <Link href={href} className={cn("flex items-center gap-2.5", className)} aria-label={`${APP_NAME} home`}>
+    <Link href={href} className={cn("flex items-center gap-2.5", className)} aria-label={`${APP_NAME}, ${APP_TAGLINE}`}>
       <LogoMark />
-      <LogoText />
+      <LogoText taglineClassName={taglineClassName} />
     </Link>
   );
 }

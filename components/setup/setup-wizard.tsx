@@ -26,6 +26,7 @@ import {
   saveCloudhikeEnvAction,
   type ApiKeyInput,
 } from "@/app/setup/actions";
+import { APP_NAME } from "@/components/brand/logo";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -63,9 +64,9 @@ export function SetupWizard({ initial, notice, origin }: { initial: SetupStatus;
         <span className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1 text-xs font-semibold text-primary">
           <Rocket className="size-3.5" /> First-time setup
         </span>
-        <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">Let&apos;s get XBoard.ai running</h1>
+        <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">Let&apos;s get {APP_NAME} running</h1>
         <p className="mx-auto mt-3 max-w-lg text-muted-foreground">
-          XBoard.ai keeps its database, sign-in and background jobs on CloudHike.dev. Connect your account and we&apos;ll
+          {APP_NAME} keeps its database, sign-in and background jobs on CloudHike.dev. Connect your account and we&apos;ll
           create the project and fill in <code className="font-mono text-sm">.env.local</code> for you.
         </p>
       </div>
@@ -176,7 +177,7 @@ function ConnectStep({ status, onChange }: { status: SetupStatus; onChange: () =
     <StepCard
       number={1}
       title="Connect CloudHike.dev"
-      description="Sign in (or sign up free) and allow XBoard.ai to create a project in your workspace."
+      description={`Sign in (or sign up free) and allow ${APP_NAME} to create a project in your workspace.`}
       done={status.connected}
     >
       {status.connected ? (
@@ -256,7 +257,7 @@ function BackendStep({ status, onChange }: { status: SetupStatus; onChange: () =
   const configured = status.backend.database && status.backend.auth;
   const [projects, setProjects] = useState<CloudHikeProject[] | null>(null);
   const [choice, setChoice] = useState(NEW_PROJECT);
-  const [name, setName] = useState("xboard-ai");
+  const [name, setName] = useState("blyzk");
   const [withJobs, setWithJobs] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [steps, setSteps] = useState<PipelineStep[]>([]);
@@ -274,7 +275,7 @@ function BackendStep({ status, onChange }: { status: SetupStatus; onChange: () =
         return;
       }
       setProjects(res.projects);
-      const match = res.projects.find((p) => /xboard/i.test(p.name));
+      const match = res.projects.find((p) => /blyzk|xboard/i.test(p.name));
       if (match) setChoice(match.id);
     });
     return () => {
@@ -604,7 +605,7 @@ function FinishStep({ ready, status, origin }: { ready: boolean; status: SetupSt
   return (
     <StepCard
       number={4}
-      title="Open XBoard.ai"
+      title={`Open ${APP_NAME}`}
       description="Create your account and your first dashboard."
       done={false}
       disabled={!ready}

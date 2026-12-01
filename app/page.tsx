@@ -17,7 +17,7 @@ import {
   Sparkles,
   Wand2,
 } from "lucide-react";
-import { Logo } from "@/components/brand/logo";
+import { APP_NAME, Logo } from "@/components/brand/logo";
 import { AppLogo } from "@/components/apps/app-logo";
 import { ProductPreview } from "@/components/landing/product-preview";
 import { buttonVariants } from "@/components/ui/button";
@@ -55,7 +55,7 @@ const trust = [
 
 const faqs = [
   {
-    q: "What is XBoard.ai?",
+    q: `What is ${APP_NAME}?`,
     a: "A dashboard run by AI agents. You chat with agents that can search the web, use a cloud browser and work in your connected apps, and you pin their answers as widgets that refresh on a schedule.",
   },
   {
@@ -94,8 +94,8 @@ export default async function Home() {
 
       {/* Nav */}
       <header className="sticky top-0 z-40 border-b border-transparent bg-background/70 backdrop-blur-xl supports-[backdrop-filter]:bg-background/60">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Logo />
+        <div className="mx-auto flex min-h-16 max-w-6xl items-center justify-between px-4 py-2 sm:px-6">
+          <Logo taglineClassName="max-sm:max-w-40" />
           <nav className="hidden items-center gap-8 text-sm font-medium text-muted-foreground md:flex">
             <a href="#features" className="transition-colors hover:text-foreground">Features</a>
             <a href="#how" className="transition-colors hover:text-foreground">How it works</a>
@@ -129,7 +129,7 @@ export default async function Home() {
           keep up to date
         </h1>
         <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-pretty text-muted-foreground">
-          XBoard.ai puts your numbers, inbox and to-dos on one board. Agents read your apps, browse the web and do the
+          {APP_NAME} puts your numbers, inbox and to-dos on one board. Agents read your apps, browse the web and do the
           busywork, and nothing gets sent without your OK.
         </p>
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
@@ -372,7 +372,7 @@ export default async function Home() {
         </div>
         <div className="border-t">
           <p className="mx-auto max-w-6xl px-4 py-6 text-xs text-muted-foreground sm:px-6">
-            © {new Date().getFullYear()} XBoard.ai. All rights reserved.
+            © {new Date().getFullYear()} {APP_NAME}. All rights reserved.
           </p>
         </div>
       </footer>

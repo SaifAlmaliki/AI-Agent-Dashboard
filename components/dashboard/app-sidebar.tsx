@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 import { Blocks, Bot, Check, ChevronsUpDown, LayoutDashboard, Plus, Settings, Sparkles } from "lucide-react";
 import { selectDashboardAction } from "@/app/dashboard/actions";
-import { LogoMark } from "@/components/brand/logo";
+import { LogoMark, LogoText } from "@/components/brand/logo";
 import { AgentAvatar } from "@/components/dashboard/agent-avatar";
 import { CreateAgentDialog } from "@/components/dashboard/create-agent-dialog";
 import { DeleteAgentButton } from "@/components/dashboard/delete-agent-button";
@@ -72,13 +72,13 @@ export function AppSidebar({
             <SidebarMenuItem>
               <SidebarMenuButton
                 size="lg"
-                className="hover:bg-transparent active:bg-transparent"
+                className="h-auto overflow-visible py-2 hover:bg-transparent active:bg-transparent"
                 render={<Link href="/dashboard" />}
               >
                 <LogoMark className="size-8 shrink-0 rounded-lg shadow-md" />
-                <span className="text-[15px] font-bold tracking-tight group-data-[collapsible=icon]:hidden">
-                  XBoard<span className="text-primary">.ai</span>
-                </span>
+                <div className="min-w-0 group-data-[collapsible=icon]:hidden">
+                  <LogoText taglineClassName="max-w-44" />
+                </div>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>

@@ -1,6 +1,7 @@
 import "./globals.css";
 import type { Metadata } from "next";
 import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { APP_NAME, APP_TAGLINE, APP_URL } from "@/components/brand/logo";
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -15,8 +16,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "XBoard.ai: AI agents that run your dashboard", template: "%s · XBoard.ai" },
-  description: "Build, run and monitor AI agents from one calm, focused dashboard.",
+  metadataBase: new URL(APP_URL),
+  title: { default: `${APP_NAME} — ${APP_TAGLINE}`, template: `%s · ${APP_NAME}` },
+  description: `${APP_NAME}: ${APP_TAGLINE}. AI agents keep your numbers, inbox and to-dos on one board, and ask before they act.`,
+  openGraph: { siteName: APP_NAME, url: APP_URL },
 };
 
 export default function RootLayout({

@@ -1,6 +1,6 @@
-# Project Setup Guide — XBoard.ai
+# Project Setup Guide — blyzk
 
-This guide gets XBoard.ai running on your machine. You can use the **setup wizard** (easiest) or set it up
+This guide gets blyzk running on your machine. You can use the **setup wizard** (easiest) or set it up
 **manually**.
 
 ---
@@ -154,7 +154,7 @@ Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `anthropic/claude-son
 
 1. Deploy to a host that allows long requests (agent and job routes can run 5 to 60 minutes).
    Vercel works if your plan allows long function durations.
-2. Set every variable from section 5 in the host's settings. Set `NEXT_PUBLIC_APP_URL` to your domain.
+2. Set every variable from section 5 in the host's settings. Set `NEXT_PUBLIC_APP_URL` to `https://blyzk.com`.
 3. Add the production URL to CloudHike **Auth → Sites users can return to**.
 4. Run `npm run db:push` once against the production database (from your machine, with that `DIRECT_URL`).
 5. The setup wizard is off in production. Configure everything through env vars.

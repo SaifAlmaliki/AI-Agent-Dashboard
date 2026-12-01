@@ -1,6 +1,7 @@
 import { tool } from "@openai/agents";
 import { parse } from "parse5";
 import { z } from "zod";
+import { APP_NAME, APP_URL } from "@/components/brand/logo";
 import { EndpointError, publicOnlyFetch } from "@/lib/agent-runtime/endpoint";
 import type { ToolBudget } from "@/lib/agent-runtime/tools/budget";
 
@@ -28,7 +29,7 @@ async function fetchFollowingRedirects(start: URL, signal: AbortSignal): Promise
       redirect: "manual",
       signal,
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; XBoardAI/1.0)",
+        "User-Agent": `Mozilla/5.0 (compatible; ${APP_NAME}/1.0; +${APP_URL})`,
         Accept: "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5",
       },
     });

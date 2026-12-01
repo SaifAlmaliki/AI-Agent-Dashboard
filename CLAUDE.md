@@ -1,4 +1,4 @@
-# CLAUDE.md — XBoard.ai (AI Agentic Dashboard)
+# CLAUDE.md — blyzk (AI Agentic Dashboard)
 
 @AGENTS.md
 
@@ -44,7 +44,7 @@
 app/
   layout.tsx                         Root layout; fonts Plus Jakarta Sans (--font-jakarta → font-sans/heading)
                                      + Geist Mono (--font-geist-mono → font-mono); title template
-  page.tsx                           Not configured (no DATABASE_URL/AUTH_*) → <SetupScreen>; else landing page (XBoard.ai): sticky nav, hero, <ProductPreview>, app marquee, features bento,
+  page.tsx                           Not configured (no DATABASE_URL/AUTH_*) → <SetupScreen>; else landing page (blyzk): sticky nav, hero, <ProductPreview>, app marquee, features bento,
                                      how it works, templates, safety, FAQ (<details>), CTA, footer; CTA → /dashboard if signed in
   globals.css                        Tailwind v4 imports, @theme tokens, BLUE theme light/dark vars (primary #2563eb),
                                      radius .875rem, `bg-dots` utility, `animate-float` / `animate-marquee` (landing)
@@ -216,7 +216,7 @@ components/settings/                settings-nav.tsx (Usage / Plan & pricing tab
 components/apps/                     apps-directory.tsx (Apps page UI + details dialog), app-logo.tsx, connect-button.tsx, use-app-connect.ts (popup + polling),
                                      app-connected-notice.tsx
 components/dashboard/chat-cards.tsx  AppConnectCard, PastConnectCard, AppApprovalCard, ResultCardView (generative UI in chat)
-components/brand/logo.tsx            <Logo href> / <LogoMark> (blue tile, 2×2 board forming an X) / <LogoText> "XBoard.ai", APP_NAME
+components/brand/logo.tsx            <Logo href> / <LogoMark> (blue tile, 2×2 board forming an X) / <LogoText> "blyzk" + slogan "the intelligence behind industry", APP_NAME, APP_URL https://blyzk.com
 components/landing/product-preview.tsx  Static decorative dashboard mock for the hero (widgets, sidebar, floating chat + approval cards)
 components/ui/                       shadcn components (do not bulk-read):
   accordion alert alert-dialog aspect-ratio attachment avatar badge breadcrumb bubble button
@@ -339,3 +339,4 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-11-30 — Sign-in and sign-up render per request, so a Vercel build without `AUTH_URL` no longer dies while prerendering `/sign-up`.
 - 2026-11-30 — Agents, web search and the cloud browser run through OpenRouter (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, default openai/gpt-5.4). Removed direct OpenAI and Anthropic keys and `anthropic-model.ts`.
 - 2026-11-30 — Delete an agent from the sidebar, the chat bar and the agent panel. The row cascades; Jobs schedules and the browser context are removed; token usage stays.
+- 2026-12-01 — Renamed the product to blyzk. Slogan “the intelligence behind industry” sits under the wordmark. Public domain is blyzk.com.

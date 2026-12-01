@@ -1,5 +1,6 @@
 import { OpenAIProvider, gpt5ReasoningSettingsRequired, type Model, type ModelSettings } from "@openai/agents";
 import OpenAI from "openai";
+import { APP_NAME } from "@/components/brand/logo";
 import { AgentRunError } from "@/lib/agent-runtime/errors";
 
 /** `name` is the model's id, for usage records. */
@@ -14,13 +15,13 @@ export const DEFAULT_OPENROUTER_MODEL = "openai/gpt-5.4";
 const MODEL_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:@+-]*$/;
 
 /** Shown wherever the UI names the model agents run on. */
-export const BUILTIN_MODEL_LABEL = "XBoard AI";
+export const BUILTIN_MODEL_LABEL = APP_NAME;
 
 /** OpenRouter attributes the app on their rankings. The referer is this app's public URL. */
 export function openRouterHeaders(): Record<string, string> {
   return {
     "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000",
-    "X-OpenRouter-Title": "XBoard.ai",
+    "X-OpenRouter-Title": APP_NAME,
   };
 }
 

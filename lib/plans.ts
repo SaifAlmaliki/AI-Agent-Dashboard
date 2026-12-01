@@ -1,3 +1,5 @@
+import { APP_NAME } from "@/components/brand/logo";
+
 /**
  * Client-safe plan definitions: what each plan allows and what the pricing table shows.
  * Enforcement is server-side in lib/plan-limits.ts. Payments happen on TubeGuruji, and a paid
@@ -33,7 +35,7 @@ export const PLANS: Record<PlanKey, Plan> = {
     key: "free",
     name: "Free",
     price: 0,
-    tagline: "Try XBoard.ai with a couple of agents.",
+    tagline: `Try ${APP_NAME} with a couple of agents.`,
     maxAgents: 2,
     maxWidgets: 5,
     monthlyTokens: 500_000,

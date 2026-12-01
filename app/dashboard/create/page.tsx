@@ -17,7 +17,7 @@ export default async function CreateDashboardPage() {
 
   return (
     <div className="flex min-h-svh flex-col bg-background bg-dots">
-      <header className="flex h-16 items-center justify-between gap-4 px-6">
+      <header className="flex min-h-16 items-center justify-between gap-4 px-6 py-2">
         <Logo href={hasDashboard ? "/dashboard" : "/"} />
         {hasDashboard ? (
           <Button

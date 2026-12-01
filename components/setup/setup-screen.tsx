@@ -1,4 +1,4 @@
-import { Logo } from "@/components/brand/logo";
+import { APP_NAME, Logo } from "@/components/brand/logo";
 import { SetupWizard } from "@/components/setup/setup-wizard";
 import { connectApp, getSetupToken } from "@/lib/setup/cloudhike-api";
 import { canRunSetup, readSetupStatus, requestOrigin } from "@/lib/setup/status";
@@ -10,7 +10,7 @@ export async function SetupScreen({ notice }: { notice?: string }) {
   return (
     <div className="relative min-h-svh overflow-x-clip bg-background">
       <div className="pointer-events-none absolute -top-48 left-1/2 h-[520px] w-[900px] -translate-x-1/2 rounded-full bg-gradient-to-b from-blue-500/15 via-sky-400/10 to-transparent blur-3xl" />
-      <header className="relative z-10 mx-auto flex h-16 max-w-6xl items-center px-4 sm:px-6">
+      <header className="relative z-10 mx-auto flex min-h-16 max-w-6xl items-center px-4 py-2 sm:px-6">
         <Logo />
       </header>
       <main className="relative z-10">
@@ -32,7 +32,7 @@ export async function SetupScreen({ notice }: { notice?: string }) {
 function ManualSetup() {
   return (
     <div className="mx-auto max-w-xl px-4 py-16">
-      <h1 className="text-3xl font-bold tracking-tight">This copy of XBoard.ai isn&apos;t set up yet</h1>
+      <h1 className="text-3xl font-bold tracking-tight">This copy of {APP_NAME} isn&apos;t set up yet</h1>
       <p className="mt-3 text-muted-foreground">
         The database and sign-in keys are missing. Run the app locally with{" "}
         <code className="font-mono text-sm">npm run dev</code> and open{" "}
