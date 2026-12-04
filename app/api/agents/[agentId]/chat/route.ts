@@ -4,20 +4,26 @@ import { getUserAgent } from "@/lib/agents";
 import { describeRunError } from "@/lib/agent-runtime/errors";
 import { applyRunEvent, EMPTY_REPLY, type AgentStreamEvent } from "@/lib/agent-runtime/protocol";
 import { streamAgentReply } from "@/lib/agent-runtime/run";
+import { MAX_CHAT_FILES, prepareChatFiles } from "@/lib/chat-files";
 import { getSession } from "@/lib/session";
 import { isValidTimeZone } from "@/lib/widgets/format";
 
 const bodySchema = z
   .object({
     content: z.string().max(40_000),
-    attachments: z.array(z.string().max(255)).max(20).optional(),
+    attachments: z.array(z.string().max(255)).max(MAX_CHAT_FILES).optional(),
+    /** PDF or text file bytes for this turn only. The database keeps the name. */
+    files: z
+      .array(z.object({ name: z.string().min(1).max(255), data: z.string().min(1).max(2_800_000) }))
+      .max(MAX_CHAT_FILES)
+      .optional(),
     /** What the chat shows instead of `content`, such as "Approved: Gmail: Send email". */
     display: z.string().max(1_000).optional(),
     useBrowser: z.boolean().optional(),
     /** The browser's IANA timezone, so a widget's "every morning" means the user's morning. */
     timezone: z.string().max(64).optional(),
   })
-  .refine(({ content, attachments }) => content.trim() || attachments?.length);
+  .refine(({ content, attachments, files }) => content.trim() || !!attachments?.length || !!files?.length);
 
 /** On platforms that cap request time. Must cover the longest chat run, which browser steps can stretch out. */
 export const maxDuration = 600;
@@ -38,13 +44,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ age
   if (!body.success) return Response.json({ error: "That message couldn't be sent." }, { status: 400 });
 
   const owner = { agentId: agent.id, userId: session.user.id };
-  const { content, attachments, display, useBrowser, timezone } = body.data;
+  const { content, attachments, files, display, useBrowser, timezone } = body.data;
+  const prepared = prepareChatFiles(files ?? []);
+  if (!prepared.ok) return Response.json({ error: prepared.error }, { status: 400 });
+  const names = prepared.files.length > 0 ? prepared.files.map((file) => file.name) : attachments;
   const signal = request.signal;
 
   let history;
   let priorPrivateData = false;
   try {
-    await saveUserMessage(owner, { content, attachments, display });
+    await saveUserMessage(owner, { content, attachments: names, display });
     [history, priorPrivateData] = await Promise.all([getModelHistory(owner.userId, owner.agentId), historyHasPrivateData(owner.userId, owner.agentId)]);
   } catch (err) {
     console.error("Couldn't save a chat message", err);
@@ -59,7 +68,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ age
       let saved = EMPTY_REPLY;
       let failure: string | undefined;
       try {
-        const reply = streamAgentReply(agent, history, signal, {
+        const latestUser = history.findLastIndex((message) => message.role === "user");
+        const modelHistory =
+          prepared.files.length > 0 && latestUser >= 0
+            ? history.map((message, index) => (index === latestUser ? { ...message, files: prepared.files } : message))
+            : history;
+        const reply = streamAgentReply(agent, modelHistory, signal, {
           mode: "chat",
           source: "chat",
           useBrowser: useBrowser ?? true,

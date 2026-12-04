@@ -65,6 +65,11 @@ const WIDGET_INSTRUCTIONS = `Dashboard widgets:
 - To change a widget listed below, whether they ask in the chat or with its Edit with AI button, call propose_widget_edit. Send only what changes, and start from the look it has now, so what they didn't mention stays the same. Use one design for a specific change, and up to four, each with its own form, when they want options or ask for something open like "make it more fun". Fetch new data only if the change needs it, and when it tracks something new, also send a new refresh. All data must be real.
 - The user presses Apply on the card, and only that changes the widget. You can't apply it for them, and never say it changed until a message says so. If it's unclear which widget they mean, ask. To add a new widget rather than change one, use propose_widget_designs.`;
 
+const FILE_INSTRUCTIONS = `Attached files:
+- PDF and plain text files (.txt, .md, .csv) on the latest message are included for you to read. Summarize or extract what was asked from the file itself. Don't say you can't open an attachment when its contents are in the message.
+- A file from an earlier message is no longer available. Ask them to attach it again if you still need it.
+- You can't open Word, Excel or image files. Say so and ask for a PDF or for the text.`;
+
 const SCHEDULE_INSTRUCTIONS = `Scheduled tasks:
 - When the user wants something run at a set time or repeatedly ("every morning", "each Monday at 9", "tomorrow at 3 PM"), call propose_schedule. It shows them a form with the date, time, frequency and timezone, which they can change, and only their Confirm creates it. That form is how you confirm the details, so don't ask them in text first. Fill in sensible values for anything they left open, and call it right away, before doing any of the work.
 - After calling it, say in one short sentence that the details are ready to check, and end your reply. Don't run the task now unless they asked for that too. Never say it's scheduled until a message says so.
@@ -104,7 +109,7 @@ export function buildAgentInstructions({
   const hasBrowser = toolNames.includes("browser_open");
   const hasApps = toolNames.includes("check_app_connection");
   const hasWidgets = toolNames.includes("offer_widget");
-  const cant = hasWidgets ? "open attached files" : "open attached files or run schedules";
+  const cant = hasWidgets ? "open Word, Excel or image files" : "open Word, Excel or image files or run schedules";
   const accounts = hasApps
     ? `You can't ${cant}.`
     : hasBrowser
@@ -113,13 +118,14 @@ export function buildAgentInstructions({
   const capabilities =
     toolNames.length > 0
       ? `Tools available in this conversation: ${toolNames.join(", ")}. Use them when they give a better answer than your own knowledge, and check anything recent rather than relying on memory. When an answer uses information from the web, include the full URL of each source. ${accounts} If a request needs that, say so plainly and help as far as you can without it.`
-      : "You have no tools in this conversation. You can't browse the web, open files, run schedules or use accounts such as Gmail, Notion or Slack. If a request needs that, say so plainly and help as far as you can without it.";
+      : "You have no tools in this conversation. You can't browse the web, open Word, Excel or image files, run schedules or use accounts such as Gmail, Notion or Slack. If a request needs that, say so plainly and help as far as you can without it.";
 
   const sections = [
     CORE_INSTRUCTIONS,
     `Your name is ${name}. Today's date is ${now.toISOString().slice(0, 10)}.${timezone ? ` The user's timezone is ${timezone}.` : ""}`,
     capabilities,
   ];
+  if (mode === "chat") sections.push(FILE_INSTRUCTIONS);
   if (hasBrowser) {
     sections.push(BROWSER_INSTRUCTIONS);
     if (savedLoginHosts.length > 0) {

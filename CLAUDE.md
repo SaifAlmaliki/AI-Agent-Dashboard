@@ -163,6 +163,7 @@ lib/
   widgets/edit-request.ts            Client-safe: widgetEditMessage, dashboard → chat handoff in sessionStorage (never the URL, so a link can't send a message)
   widgets/refresh.ts                 Scheduled updates: register/removeWidgetSchedule, changeWidgetSchedule, claimWidgetUpdate, runWidgetUpdate, startWidgetUpdate, catchUpWidgets (overdue on view). Without Jobs runs via after()
   agent-options.ts                   AGENT_AVATARS (+ limits, key guard); agent colors reuse DASHBOARD_COLORS
+  chat-files.ts                      PDF and txt/md/csv attachments: size checks, decode for this turn only. Names stay in the database
   agent-runtime/                     Server-only except protocol.ts
     run.ts                           streamAgentReply(agent, messages, signal, {mode,useBrowser,source}): streams text/tool events; always closes the browser; records usage in finally; tracing off
     limits.ts                        getRunLimits(chat|background): maxTurns, browser steps, working time, session length
@@ -205,7 +206,7 @@ components/dashboard/                create-dashboard-wizard.tsx (client, 2 step
                                      create-agent-dialog.tsx (client; name, avatar, color, model, instructions),
                                      delete-agent-button.tsx (client; confirm, then delete from the sidebar row, chat bar, and agent panel),
                                      agent-avatar.tsx (<AgentAvatar avatar color>, full-bleed inline SVG character portraits; currentColor tints + fixed ink/gold/pink accents),
-                                     agent-chat.tsx (client; top bar with New chat (confirm, clears saved messages) + mobile details slot; saved history with Load more on scroll up, streams replies and tool steps from the chat route, links URLs; composer: attach, browser toggle, schedule, send),
+                                     agent-chat.tsx (client; top bar with New chat (confirm, clears saved messages) + mobile details slot; saved history with Load more on scroll up, streams replies and tool steps from the chat route, links URLs; composer: attach PDF/text, browser toggle, schedule, send),
                                      agent-config-panel.tsx (sections with dividers: identity, AI model, instructions, browser, schedule history),
                                      agent-config-editors.tsx (client; inline edit of avatar, name, instructions), agent-panel-section.tsx,
                                      cloud-browser-preview.tsx (client; always-visible card: live view or "Computer sleeping…", signed-in sites, sign in/out),
@@ -256,7 +257,7 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - [ ] `npm run lint` broken: `next lint` removed in Next 16 → switch script to `eslint .`.
 - [ ] UI-only (no handlers yet): Settings, Profile.
 - [ ] Chat UI isn't verified in a browser yet; runtime and tools tested directly against OpenAI and a fake provider.
-- [ ] Chat: attachments send file names only; no Markdown rendering (agents are told to write plain text).
+- [ ] Chat: PDF and plain text (.txt, .md, .csv) are sent with the current message only (up to 5 files, 2 MB each, 2.5 MB together). Names stay in the database, so a later message no longer has the file. Other types are refused. No Markdown rendering (agents are told to write plain text).
 - [ ] Scheduled runs only report unless the user confirmed an action on the form. App actions are enforced on the server (schedules/permissions.ts), with destinations recognized by field name, so a destination field with an unusual name isn't caught unless it's fixed. A message's content is still the model's, and page text can influence it. Browser actions (`permissions.browser`) are only instructions to the model, because browser_act can't be limited: same gap as below. Send actions were tested with the real model against a fake Composio, since the key here is `ck_`. On localhost a due sending task can fire late, whenever the page is next open.
 - [ ] A schedule's result reaches the open chat only on reload (the History tab shows it live).
 - [ ] Schedules not yet seen firing from Jobs at a deployed URL. Tested: the live Jobs API (create, pause, resume, edit, delete), signed deliveries to local routes, real model and Browserbase runs, and the panel and form in Chrome with a mocked API. The agent page wasn't driven signed in.
@@ -347,5 +348,6 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-11-30 — Delete an agent from the sidebar, the chat bar and the agent panel. The row cascades; Jobs schedules and the browser context are removed; token usage stays.
 - 2026-12-01 — Renamed the product to blyzk. Slogan “the intelligence behind industry” sits under the wordmark. Public domain is blyzk.com.
 - 2026-12-04 — Removed Free/Pro billing for B2B: plan page, Upgrade to Pro, TubeGuruji, and agent/widget/token caps. `users.plan` dropped. Usage stays. `/dashboard/settings/plan` redirects to usage.
+- 2026-12-04 — Chat attachments: PDFs go to the model as OpenRouter `input_file` data, and .txt/.md/.csv as text, on the current turn only.
 - 2026-12-04 — Default OpenRouter model is `anthropic/claude-sonnet-5.5` (agents, web search, cloud browser).
 - 2026-12-04 — In-app auth: email + password with admin-managed accounts (roles admin/member, no public sign-up), DB sessions (7-day sliding), forced password change on first sign-in or reset, Settings → Account and Users (add, reset password, role, disable, delete), `npm run create-admin` and a setup-wizard admin step. Disabled users' background work is skipped; deleting a user also removes their Composio connections, browser logins and Jobs schedules. CloudHike Auth, Google and GitHub sign-in removed (`AUTH_*` env vars gone).

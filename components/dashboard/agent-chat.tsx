@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useWidgets } from "@/components/widgets/use-widgets";
+import { CHAT_FILE_ACCEPT, chatFileProblem } from "@/lib/chat-files";
 import { WidgetDesignsCard, WidgetOfferCard } from "@/components/widgets/widget-chat-cards";
 import { WidgetStrip } from "@/components/widgets/widget-strip";
 import {
@@ -103,7 +104,14 @@ const hostOf = (url: string) => {
 /** Calls the agent and passes each event from its stream to `onEvent`. Throws if the request itself fails. */
 async function streamAgentReply(
   agentId: string,
-  message: { content: string; attachments: string[]; display?: string; useBrowser: boolean; timezone: string },
+  message: {
+    content: string;
+    attachments: string[];
+    files?: { name: string; data: string }[];
+    display?: string;
+    useBrowser: boolean;
+    timezone: string;
+  },
   signal: AbortSignal,
   onEvent: (event: AgentStreamEvent) => void,
 ) {
@@ -227,8 +235,9 @@ function AgentChatBody({ agent, modelName, history, initialWidgets, toolbar }: O
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent.id, hasPendingTasks]);
 
-  async function send(content: string, attachments: string[], display?: string) {
+  async function send(content: string, files: { name: string; data: string }[] = [], display?: string) {
     touched.current = true;
+    const attachments = files.map((file) => file.name);
     const userMessage: ChatMessage = { id: newId(), role: "user", content, attachments, display };
     const replyId = newId();
 
@@ -255,7 +264,7 @@ function AgentChatBody({ agent, modelName, history, initialWidgets, toolbar }: O
     try {
       let finished = false;
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      await streamAgentReply(agent.id, { content, attachments, display, useBrowser, timezone }, controller.signal, (event) => {
+      await streamAgentReply(agent.id, { content, attachments, files, display, useBrowser, timezone }, controller.signal, (event) => {
         if (event.type === "error") {
           finished = true;
           showFailure(event.message);
@@ -656,6 +665,21 @@ function FileChip({ name, onRemove }: { name: string; onRemove?: () => void }) {
   );
 }
 
+type PendingFile = { id: string; name: string; data: string; bytes: number };
+
+function readFileData(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? "");
+      const comma = result.indexOf(",");
+      resolve(comma === -1 ? result : result.slice(comma + 1));
+    };
+    reader.onerror = () => reject(new Error("That file couldn't be read."));
+    reader.readAsDataURL(file);
+  });
+}
+
 function Composer({
   agentName,
   modelName,
@@ -669,30 +693,64 @@ function Composer({
   busy: boolean;
   useBrowser: boolean;
   onUseBrowserChange: (on: boolean) => void;
-  onSend: (content: string, attachments: string[], display?: string) => void;
+  onSend: (content: string, files: { name: string; data: string }[], display?: string) => void;
 }) {
   const [prompt, setPrompt] = useState("");
-  const [files, setFiles] = useState<string[]>([]);
+  const [files, setFiles] = useState<PendingFile[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [readingFiles, setReadingFiles] = useState(false);
   const [schedule, setSchedule] = useState(SCHEDULE_OPTIONS[0].value);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const scheduleLabel = SCHEDULE_OPTIONS.find((option) => option.value === schedule)?.label;
-  const canSend = !busy && (prompt.trim().length > 0 || files.length > 0);
+  const canSend = !busy && !readingFiles && (prompt.trim().length > 0 || files.length > 0);
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
     if (!canSend) return;
     const text = prompt.trim();
+    const payload = files.map(({ name, data }) => ({ name, data }));
     const repeat = SCHEDULE_OPTIONS.find((option) => option.value === schedule)?.note;
     if (repeat && text) {
       // The agent turns this into a schedule card, which the user confirms. The chat only shows what they typed.
-      onSend(`${text}\n\n[I chose to repeat this ${repeat} with the schedule menu. Call propose_schedule so I can check the details.]`, files, text);
+      onSend(`${text}\n\n[I chose to repeat this ${repeat} with the schedule menu. Call propose_schedule so I can check the details.]`, payload, text);
     } else {
-      onSend(text, files);
+      onSend(text, payload);
     }
     setPrompt("");
     setFiles([]);
+    setFileError(null);
     setSchedule(SCHEDULE_OPTIONS[0].value);
+  }
+
+  async function addFiles(picked: File[]) {
+    setReadingFiles(true);
+    const next = [...files];
+    let error: string | null = null;
+    try {
+      for (const file of picked) {
+        const problem = chatFileProblem(
+          file.name,
+          file.size,
+          next.length,
+          next.reduce((sum, item) => sum + item.bytes, 0),
+        );
+        if (problem) {
+          error = problem;
+          continue;
+        }
+        try {
+          const data = await readFileData(file);
+          next.push({ id: crypto.randomUUID(), name: file.name, data, bytes: file.size });
+        } catch {
+          error = `${file.name} couldn't be read.`;
+        }
+      }
+      setFiles(next);
+      setFileError(error);
+    } finally {
+      setReadingFiles(false);
+    }
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -708,11 +766,14 @@ function Composer({
       <InputGroup className="rounded-2xl bg-card shadow-sm has-disabled:bg-card has-disabled:opacity-100 dark:bg-card dark:has-disabled:bg-card">
         {files.length > 0 && (
           <InputGroupAddon align="block-start" className="flex-wrap gap-1.5 px-3 pt-3">
-            {files.map((name) => (
+            {files.map((file) => (
               <FileChip
-                key={name}
-                name={name}
-                onRemove={() => setFiles((current) => current.filter((file) => file !== name))}
+                key={file.id}
+                name={file.name}
+                onRemove={() => {
+                  setFiles((current) => current.filter((item) => item.id !== file.id));
+                  setFileError(null);
+                }}
               />
             ))}
           </InputGroupAddon>
@@ -731,18 +792,19 @@ function Composer({
           <input
             ref={fileInput}
             type="file"
+            accept={CHAT_FILE_ACCEPT}
             multiple
             hidden
             onChange={(event) => {
-              const names = Array.from(event.target.files ?? [], (file) => file.name);
-              setFiles((current) => [...new Set([...current, ...names])]);
+              const picked = Array.from(event.target.files ?? []);
               event.target.value = "";
+              if (picked.length > 0) void addFiles(picked);
             }}
           />
           <InputGroupButton
             size="icon-sm"
-            aria-label="Attach files"
-            title="Attach files"
+            aria-label="Attach a PDF or text file"
+            title="Attach a PDF or text file"
             className="rounded-full"
             onClick={() => fileInput.current?.click()}
           >
@@ -795,6 +857,11 @@ function Composer({
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
+      {fileError && (
+        <p role="alert" className="px-1 pt-2 text-xs text-destructive">
+          {fileError}
+        </p>
+      )}
     </form>
   );
 }

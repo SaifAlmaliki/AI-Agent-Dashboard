@@ -11,6 +11,7 @@ import { saveWidgetDataFromRun, writeWrapUp } from "@/lib/agent-runtime/wrap-up"
 import { hasPermissions, type SchedulePermissions } from "@/lib/schedules/permissions";
 import { describeRule } from "@/lib/schedules/rule";
 import { listActiveSchedules } from "@/lib/schedules/store";
+import { userModelParts, type PreparedAttachment } from "@/lib/chat-files";
 import { fittingForms, resolveWidgetForm, type WidgetRecord } from "@/lib/widgets/spec";
 import { createUsageMeter, type UsageSource } from "@/lib/usage/meter";
 import { recordUsage } from "@/lib/usage/store";
@@ -43,13 +44,17 @@ export type AgentRunOptions = {
   source?: UsageSource;
 };
 
-function toInput({ role, content, attachments }: AgentChatMessage) {
-  if (role === "agent") return assistant(content);
-  // Only file names reach the server so far, so tell the model rather than let it pretend to have read them.
-  const note = attachments?.length
-    ? `[The user attached: ${attachments.join(", ")}. You can't see the contents of these files yet. Tell them if you need the contents.]`
-    : "";
-  return user([content, note].filter(Boolean).join("\n\n"));
+type ModelMessage = AgentChatMessage & { files?: PreparedAttachment[] };
+
+function toInput(message: ModelMessage) {
+  if (message.role === "agent") return assistant(message.content);
+  const { text, pdfs } = userModelParts(message);
+  if (pdfs.length === 0) return user(text);
+  // OpenRouter's Responses API reads a data URL on input_file as the PDF itself.
+  return user([
+    { type: "input_text", text },
+    ...pdfs.map((pdf) => ({ type: "input_file" as const, file: pdf.dataUrl, filename: pdf.name })),
+  ]);
 }
 
 /** What the agent needs to change a widget. It says which forms its data can fill but not the values, because some can be private. */
@@ -65,7 +70,7 @@ function describeWidget({ id, title, subtitle, schedule, scheduleEnabled, design
  */
 export async function* streamAgentReply(
   agent: RunnableAgent,
-  messages: AgentChatMessage[],
+  messages: ModelMessage[],
   signal: AbortSignal,
   options: AgentRunOptions = { mode: "chat", useBrowser: true },
 ): AsyncGenerator<AgentRunEvent> {
