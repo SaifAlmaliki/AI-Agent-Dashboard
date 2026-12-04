@@ -15,9 +15,20 @@ export type JobScheduleSpec = {
 
 const statusOf = (err: unknown) => (err as { status?: unknown })?.status;
 
-/** Deletes these schedules, as far as it can. A leftover one finds nothing to do when it fires, because the app's own row decides. */
-export async function deleteJobSchedules(ids: string[]): Promise<void> {
-  await Promise.all(ids.map((id) => deleteJobSchedule(id).catch((err) => console.error("Couldn't delete a schedule in Jobs", { status: statusOf(err) }))));
+/** Deletes these schedules, as far as it can. A leftover one finds nothing to do when it fires, because the app's own row decides. Failures are logged, and the return value is how many there were. */
+export async function deleteJobSchedules(ids: string[]): Promise<number> {
+  const results = await Promise.all(
+    ids.map((id) =>
+      deleteJobSchedule(id).then(
+        () => 0,
+        (err) => {
+          console.error("Couldn't delete a schedule in Jobs", { status: statusOf(err) });
+          return 1;
+        },
+      ),
+    ),
+  );
+  return results.reduce<number>((total, failed) => total + failed, 0);
 }
 
 /**
