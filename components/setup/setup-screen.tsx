@@ -1,9 +1,9 @@
 import { APP_NAME, Logo } from "@/components/brand/logo";
 import { SetupWizard } from "@/components/setup/setup-wizard";
 import { connectApp, getSetupToken } from "@/lib/setup/cloudhike-api";
-import { canRunSetup, readSetupStatus, requestOrigin } from "@/lib/setup/status";
+import { canRunSetup, hasActiveAdmin, readSetupStatus } from "@/lib/setup/status";
 
-/** First-run setup: shown on the home page until the database and Auth are configured, and at /setup in dev. */
+/** First-run setup: shown on the home page until the database is configured, and at /setup in dev. */
 export async function SetupScreen({ notice }: { notice?: string }) {
   const allowed = await canRunSetup();
 
@@ -16,9 +16,8 @@ export async function SetupScreen({ notice }: { notice?: string }) {
       <main className="relative z-10">
         {allowed ? (
           <SetupWizard
-            initial={readSetupStatus(Boolean(await getSetupToken()), Boolean(connectApp()))}
+            initial={readSetupStatus(Boolean(await getSetupToken()), Boolean(connectApp()), await hasActiveAdmin())}
             notice={notice}
-            origin={await requestOrigin()}
           />
         ) : (
           <ManualSetup />
@@ -34,7 +33,7 @@ function ManualSetup() {
     <div className="mx-auto max-w-xl px-4 py-16">
       <h1 className="text-3xl font-bold tracking-tight">This copy of {APP_NAME} isn&apos;t set up yet</h1>
       <p className="mt-3 text-muted-foreground">
-        The database and sign-in keys are missing. Run the app locally with{" "}
+        The database connection is missing. Run the app locally with{" "}
         <code className="font-mono text-sm">npm run dev</code> and open{" "}
         <code className="font-mono text-sm">http://localhost:3000</code> to set it up in a few clicks, or set the
         variables yourself:
@@ -45,7 +44,7 @@ function ManualSetup() {
           <a href="https://cloudhike.dev" target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">
             cloudhike.dev
           </a>{" "}
-          and deploy Postgres, Auth and Jobs.
+          and deploy Postgres and Jobs.
         </li>
         <li className="rounded-xl border bg-card p-4">
           <span className="font-semibold">2.</span> Copy its Environment tab into your host&apos;s environment variables

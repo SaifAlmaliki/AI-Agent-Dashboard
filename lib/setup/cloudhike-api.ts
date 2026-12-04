@@ -88,7 +88,7 @@ async function api<T>(token: string, path: string, init: RequestInit = {}, as: "
 }
 
 export type CloudHikeProject = { id: string; name: string; slug?: string };
-export type ServiceType = "postgres" | "auth" | "jobs";
+export type ServiceType = "postgres" | "jobs";
 export type ServiceState = { type: string; status: string; error?: string | null };
 
 export async function listProjects(token: string) {

@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { countActiveAdmins } from "@/lib/auth/users";
 
 // What first-run setup needs to know. Never holds secret values, only whether each one is set.
 
@@ -24,9 +25,10 @@ export type SetupStatus = {
   keys: Record<ApiKeyField | "AGENT_SECRETS_KEY", boolean>;
   connectAvailable: boolean;
   connected: boolean;
+  hasAdmin: boolean;
 };
 
-export function readSetupStatus(connected: boolean, connectAvailable: boolean): SetupStatus {
+export function readSetupStatus(connected: boolean, connectAvailable: boolean, hasAdmin: boolean): SetupStatus {
   const has = (key: string) => Boolean(process.env[key]);
   return {
     backend: {
@@ -43,7 +45,17 @@ export function readSetupStatus(connected: boolean, connectAvailable: boolean): 
     },
     connectAvailable,
     connected,
+    hasAdmin,
   };
+}
+
+/** False when the database is missing or has no tables yet, which is normal during setup. */
+export async function hasActiveAdmin() {
+  try {
+    return (await countActiveAdmins()) > 0;
+  } catch {
+    return false;
+  }
 }
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);

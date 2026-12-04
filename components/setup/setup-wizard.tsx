@@ -12,9 +12,11 @@ import {
   LogOut,
   Rocket,
   Server,
+  UserPlus,
 } from "lucide-react";
 import {
   connectWithApiKeyAction,
+  createFirstAdminAction,
   createProjectAction,
   deployServicesAction,
   disconnectCloudhikeAction,
@@ -48,7 +50,7 @@ type PipelineStep = { key: string; label: string; state: StepState; detail?: str
 const NEW_PROJECT = "__new__";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function SetupWizard({ initial, notice, origin }: { initial: SetupStatus; notice?: string; origin: string }) {
+export function SetupWizard({ initial, notice }: { initial: SetupStatus; notice?: string }) {
   const [status, setStatus] = useState(initial);
   const backendReady = status.backend.database;
   const banner = notice ? CALLBACK_NOTICES[notice] : undefined;
@@ -66,7 +68,7 @@ export function SetupWizard({ initial, notice, origin }: { initial: SetupStatus;
         </span>
         <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">Let&apos;s get {APP_NAME} running</h1>
         <p className="mx-auto mt-3 max-w-lg text-muted-foreground">
-          {APP_NAME} keeps its database, sign-in and background jobs on CloudHike.dev. Connect your account and we&apos;ll
+          {APP_NAME} keeps its database and background jobs on CloudHike.dev. Connect your account and we&apos;ll
           create the project and fill in <code className="font-mono text-sm">.env.local</code> for you.
         </p>
       </div>
@@ -89,7 +91,8 @@ export function SetupWizard({ initial, notice, origin }: { initial: SetupStatus;
         <ConnectStep status={status} onChange={refresh} />
         <BackendStep status={status} onChange={refresh} />
         <ApiKeysStep status={status} onChange={refresh} />
-        <FinishStep ready={backendReady} status={status} origin={origin} />
+        {backendReady && !status.hasAdmin && <AdminStep onChange={refresh} />}
+        <FinishStep ready={backendReady} status={status} />
       </div>
     </div>
   );
@@ -291,10 +294,10 @@ function BackendStep({ status, onChange }: { status: SetupStatus; onChange: () =
     setError(null);
     setDbOutput(null);
     setRunning(true);
-    const services = withJobs ? ["postgres", "auth", "jobs"] : ["postgres", "auth"];
+    const services = withJobs ? ["postgres", "jobs"] : ["postgres"];
     setSteps([
       { key: "project", label: choice === NEW_PROJECT ? `Create project “${name.trim()}”` : "Use the selected project", state: "idle" },
-      { key: "deploy", label: `Deploy ${withJobs ? "Postgres, Auth and Jobs" : "Postgres and Auth"}`, state: "idle" },
+      { key: "deploy", label: withJobs ? "Deploy Postgres and Jobs" : "Deploy Postgres", state: "idle" },
       { key: "wait", label: "Wait until the services are ready", state: "idle" },
       { key: "env", label: "Write the keys to .env.local", state: "idle" },
       { key: "db", label: "Create the database tables", state: "idle" },
@@ -365,14 +368,14 @@ function BackendStep({ status, onChange }: { status: SetupStatus; onChange: () =
     <StepCard
       number={2}
       title="Create the backend"
-      description="Postgres for your data, Auth for sign-in, and Jobs for scheduled agent runs."
+      description="Postgres for your data and Jobs for scheduled agent runs."
       done={configured && steps.every((s) => s.state === "done")}
       disabled={!status.connected}
     >
       {configured && !steps.length && (
         <p className="mb-4 flex items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
           <Server className="size-4 shrink-0" />
-          .env.local already has a database and Auth. Run this again only to switch projects.
+          .env.local already has a database. Run this again only to switch projects.
         </p>
       )}
 
@@ -599,27 +602,99 @@ function ApiKeysStep({ status, onChange }: { status: SetupStatus; onChange: () =
   );
 }
 
-/* ── 4. Finish ─────────────────────────────────────────────── */
+/* ── 4. First admin ────────────────────────────────────────── */
 
-function FinishStep({ ready, status, origin }: { ready: boolean; status: SetupStatus; origin: string }) {
+function AdminStep({ onChange }: { onChange: () => Promise<void> }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    start(async () => {
+      setError(null);
+      const res = await createFirstAdminAction({ name, email, password });
+      if (!res.ok) return setError(res.error);
+      setPassword("");
+      await onChange();
+    });
+  };
+
   return (
     <StepCard
       number={4}
+      title="Create the first admin"
+      description="Nobody can register on their own. This account can add everyone else from the Users page."
+    >
+      <form onSubmit={submit} className="grid gap-4">
+        <div className="grid gap-1.5">
+          <Label htmlFor="admin-name">Name</Label>
+          <Input
+            id="admin-name"
+            autoComplete="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="h-10 rounded-xl"
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="admin-email">Email</Label>
+          <Input
+            id="admin-email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="h-10 rounded-xl"
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="admin-password">Password</Label>
+          <Input
+            id="admin-password"
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="h-10 rounded-xl"
+          />
+          <p className="text-xs text-muted-foreground">Use 8 to 128 characters.</p>
+        </div>
+        <div>
+          <Button
+            type="submit"
+            disabled={pending || !name.trim() || !email.trim() || !password}
+            className="h-11 rounded-xl px-6 text-sm font-semibold"
+          >
+            {pending ? <Loader2 className="size-4 animate-spin" /> : <UserPlus className="size-4" />}
+            Create admin
+          </Button>
+        </div>
+        <ErrorText>{error}</ErrorText>
+      </form>
+    </StepCard>
+  );
+}
+
+/* ── 5. Finish ─────────────────────────────────────────────── */
+
+function FinishStep({ ready, status }: { ready: boolean; status: SetupStatus }) {
+  return (
+    <StepCard
+      number={5}
       title={`Open ${APP_NAME}`}
-      description="Create your account and your first dashboard."
+      description="Sign in and create your first dashboard."
       done={false}
       disabled={!ready}
     >
       <ul className="mb-4 grid gap-1.5 text-sm text-muted-foreground">
-        <li>
-          • For Google or GitHub sign-in, add <code className="font-mono text-xs">{origin}</code>{" "}
-          under your project&apos;s Auth → “Sites users can return to” on cloudhike.dev. Email sign-up works right away.
-        </li>
         {!status.keys.OPENROUTER_API_KEY && <li>• Agents won&apos;t reply until you add an OpenRouter key in step 3.</li>}
         <li>• You can come back to this page any time at /setup while running npm run dev.</li>
       </ul>
-      <a href="/sign-up" className={cn(buttonVariants(), "h-11 rounded-xl px-6 text-sm font-semibold")}>
-        Create your account <ArrowRight className="size-4" />
+      <a href="/sign-in" className={cn(buttonVariants(), "h-11 rounded-xl px-6 text-sm font-semibold")}>
+        Sign in <ArrowRight className="size-4" />
       </a>
     </StepCard>
   );

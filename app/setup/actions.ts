@@ -17,8 +17,9 @@ import {
   type ServiceState,
   type ServiceType,
 } from "@/lib/setup/cloudhike-api";
+import { countActiveAdmins, createUser, UserInputError } from "@/lib/auth/users";
 import { generatedDefaults, parseDotenv, updateEnvLocal } from "@/lib/setup/env-file";
-import { API_KEY_FIELDS, canRunSetup, readSetupStatus, requestOrigin, type SetupStatus } from "@/lib/setup/status";
+import { API_KEY_FIELDS, canRunSetup, hasActiveAdmin, readSetupStatus, requestOrigin, type SetupStatus } from "@/lib/setup/status";
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -43,7 +44,10 @@ function fail(error: unknown): { ok: false; error: string } {
 export async function getSetupStatusAction(): Promise<Result<{ status: SetupStatus }>> {
   try {
     await guard();
-    return { ok: true, status: readSetupStatus(Boolean(await getSetupToken()), Boolean(connectApp())) };
+    return {
+      ok: true,
+      status: readSetupStatus(Boolean(await getSetupToken()), Boolean(connectApp()), await hasActiveAdmin()),
+    };
   } catch (error) {
     return fail(error);
   }
@@ -98,7 +102,7 @@ export async function createProjectAction(name: string): Promise<Result<{ projec
 export async function deployServicesAction(projectId: string, withJobs: boolean): Promise<Result<object>> {
   try {
     await guard();
-    const types: ServiceType[] = withJobs ? ["postgres", "auth", "jobs"] : ["postgres", "auth"];
+    const types: ServiceType[] = withJobs ? ["postgres", "jobs"] : ["postgres"];
     await deployServices(await token(), projectId, types);
     return { ok: true };
   } catch (error) {
@@ -120,8 +124,8 @@ export async function saveCloudhikeEnvAction(projectId: string): Promise<Result<
   try {
     await guard();
     const env = parseDotenv(await getProjectEnv(await token(), projectId));
-    if (!env.DATABASE_URL || !env.AUTH_URL) {
-      return { ok: false, error: "The project's database or Auth isn't ready yet. Try again in a moment." };
+    if (!env.DATABASE_URL) {
+      return { ok: false, error: "The project's database isn't ready yet. Try again in a moment." };
     }
     const written = await updateEnvLocal(
       { ...env, ...generatedDefaults(await requestOrigin()) },
@@ -201,6 +205,27 @@ export async function saveApiKeysAction(input: ApiKeyInput): Promise<Result<{ sa
     );
     return { ok: true, saved };
   } catch (error) {
+    return fail(error);
+  }
+}
+
+/** Creates the first admin. Accounts are only created by an admin, so this is how a fresh dev copy gets its first account. */
+export async function createFirstAdminAction(input: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<Result<object>> {
+  try {
+    await guard();
+    const name = input.name.trim();
+    const email = input.email.trim();
+    if (!name) return { ok: false, error: "Enter a name." };
+    if (!email.includes("@")) return { ok: false, error: "Enter a valid email address." };
+    if ((await countActiveAdmins()) > 0) return { ok: false, error: "An admin already exists. Sign in instead." };
+    await createUser({ name, email, password: input.password, role: "admin", mustChangePassword: false });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof UserInputError) return { ok: false, error: error.message };
     return fail(error);
   }
 }
