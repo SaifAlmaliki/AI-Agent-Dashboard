@@ -8,20 +8,42 @@ import type { WidgetBox } from "@/lib/widgets/layout";
 import type { WidgetData, WidgetDesign, WidgetEditField, WidgetSize } from "@/lib/widgets/spec";
 
 /**
- * App-level user profile. `id` is the CloudHike Auth user id, so every
- * signed-in user maps 1:1 to a row here. Upserted on every sign-in/sign-up
- * (see lib/users.ts). CloudHike keeps its own auth tables in the `auth` schema.
+ * An account in the app's own auth. Admins create accounts; there is no public sign-up. `id` is generated
+ * by the app. `email` is stored lowercased and trimmed. `disabledAt` null means active. `failedSignIns` and
+ * `lockedUntil` throttle password guessing.
  */
 export const users = pgTable("users", {
-  id: text("id").primaryKey(),
-  name: text("name"),
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  name: text("name").notNull(),
   email: text("email").notNull().unique(),
   image: text("image"),
-  emailVerified: boolean("email_verified").default(false).notNull(),
+  passwordHash: text("password_hash").notNull(),
+  /** "admin" or "member". */
+  role: text("role").$type<"admin" | "member">().notNull().default("member"),
+  mustChangePassword: boolean("must_change_password").notNull().default(true),
+  disabledAt: timestamp("disabled_at", { withTimezone: true }),
+  failedSignIns: integer("failed_sign_ins").notNull().default(0),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-  lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }).defaultNow().notNull(),
+  lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
 });
+
+/** A sign-in. `id` is the SHA-256 hex of the session token, which only ever lives in the cookie. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("sessions_user_id_idx").on(t.userId)],
+);
 
 /**
  * A user's dashboard. Created on first visit via the /dashboard/create wizard.
@@ -321,6 +343,8 @@ export const aiUsage = pgTable(
 
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
+
+export type Session = typeof sessions.$inferSelect;
 
 export type Dashboard = typeof dashboards.$inferSelect;
 export type NewDashboard = typeof dashboards.$inferInsert;
