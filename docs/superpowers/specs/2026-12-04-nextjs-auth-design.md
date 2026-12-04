@@ -1,6 +1,6 @@
 # Replace CloudHike Auth with in-app Next.js authentication
 
-Date: 2026-12-04 · Status: draft, awaiting approval
+Date: 2026-12-04 · Status: approved 2026-12-04
 
 ## Intent
 
@@ -28,6 +28,14 @@ through a third party. Accounts are created and managed by the client's own admi
 - SSO / SAML / 2FA (possible later).
 - Moving Postgres or background jobs off CloudHike. Both stay on CloudHike for now (separate project if wanted).
 - Subscriptions, pricing pages, or plan limits. Those were removed; this product has no billing.
+
+## Builds on: billing removal (separate change by the user)
+
+blyzk no longer has Free/Pro plans, an upgrade path or a monthly token cap; usage tracking is unchanged.
+Already removed: the plan page and "Plan & pricing" tab (`/dashboard/settings/plan` redirects to usage), the sidebar
+"Upgrade to Pro" link, TubeGuruji payment copy, plan-limit checks on new agents/widgets/chats, "Paid agent run"
+wording, `lib/plans.ts`, `lib/plan-limits.ts`, and the `users.plan` column (dropped in the database). This work starts
+from that state and must not reintroduce plan logic. Settings tabs become: Usage, Account, Users (admins only).
 
 ## Anti-goals (failure even if it "works")
 
