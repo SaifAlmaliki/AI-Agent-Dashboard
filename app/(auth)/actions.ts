@@ -1,11 +1,11 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db, users } from "@/db";
 import { DUMMY_PASSWORD_HASH, verifyPassword } from "@/lib/auth/password";
-import { afterFailedSignIn, isLocked } from "@/lib/auth/policy";
+import { isLocked, LOCK_MS, MAX_FAILED_SIGN_INS } from "@/lib/auth/policy";
 import { createSession, deleteSession } from "@/lib/auth/sessions";
 import { findUserByEmail } from "@/lib/auth/users";
 import { clearSessionCookie, SESSION_COOKIE, setSessionCookie } from "@/lib/session";
@@ -31,9 +31,13 @@ export async function signInAction(_: AuthFormState, form: FormData): Promise<Au
 
   const valid = await verifyPassword(password, user.passwordHash);
   if (!valid) {
+    // Counted in SQL so parallel guesses can't all write the same stale count.
     await db
       .update(users)
-      .set(afterFailedSignIn(user.failedSignIns, now))
+      .set({
+        failedSignIns: sql`CASE WHEN ${users.failedSignIns} + 1 >= ${MAX_FAILED_SIGN_INS} THEN 0 ELSE ${users.failedSignIns} + 1 END`,
+        lockedUntil: sql`CASE WHEN ${users.failedSignIns} + 1 >= ${MAX_FAILED_SIGN_INS} THEN now() + (${LOCK_MS}::double precision * interval '1 millisecond') ELSE ${users.lockedUntil} END`,
+      })
       .where(eq(users.id, user.id));
     return { error: BAD_CREDENTIALS, email };
   }
