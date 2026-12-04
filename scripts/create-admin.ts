@@ -23,7 +23,7 @@ function die(message: string): never {
   throw new Fatal(message);
 }
 
-const url = process.env.DATABASE_URL;
+const url = process.env.DATABASE_URL || process.env.DIRECT_URL;
 if (!url) {
   console.error("DATABASE_URL isn't set.");
   process.exit(1);
