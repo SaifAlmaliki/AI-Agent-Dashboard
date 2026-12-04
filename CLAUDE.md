@@ -46,8 +46,8 @@
 app/
   layout.tsx                         Root layout; fonts Plus Jakarta Sans (--font-jakarta → font-sans/heading)
                                      + Geist Mono (--font-geist-mono → font-mono); title template
-  page.tsx                           Not configured (no DATABASE_URL) → <SetupScreen>; else landing page (blyzk): sticky nav, hero, <ProductPreview>, app marquee, features bento,
-                                     how it works, templates, safety, FAQ (<details>), CTA, footer; CTA → /dashboard if signed in
+  page.tsx                           Not configured (no DATABASE_URL) → <SetupScreen>; else knowledge-twin landing: hero image, plant-source strip, features, how it works,
+                                     line/maintenance/quality cards, safety, FAQ (<details>), CTA, footer; CTA → /dashboard if signed in
   globals.css                        Tailwind v4 imports, @theme tokens, BLUE theme light/dark vars (primary #2563eb),
                                      radius .875rem, `bg-dots` utility, `animate-float` / `animate-marquee` (landing)
   setup/page.tsx                     /setup: first-time setup again (dev + localhost only; 404 elsewhere once configured)
@@ -226,7 +226,7 @@ components/apps/                     apps-directory.tsx (Apps page UI + details 
                                      app-connected-notice.tsx
 components/dashboard/chat-cards.tsx  AppConnectCard, PastConnectCard, AppApprovalCard, ResultCardView (generative UI in chat)
 components/brand/logo.tsx            <Logo href> / <LogoMark> (blue tile, 2×2 board forming an X) / <LogoText> "blyzk" + slogan "the intelligence behind industry", APP_NAME, APP_URL https://blyzk.com
-components/landing/product-preview.tsx  Static decorative dashboard mock for the hero (widgets, sidebar, floating chat + approval cards)
+lib/landing/copy.ts                  Landing sentences, hero image path, and landingPlainText() for tests
 components/ui/                       shadcn components (do not bulk-read):
   accordion alert alert-dialog aspect-ratio attachment avatar badge breadcrumb bubble button
   button-group calendar card carousel chart checkbox code-block collapsible combobox command
@@ -355,3 +355,4 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-12-04 — In-app auth: email + password with admin-managed accounts (roles admin/member, no public sign-up), DB sessions (7-day sliding), forced password change on first sign-in or reset, Settings → Account and Users (add, reset password, role, disable, delete), `npm run create-admin` and a setup-wizard admin step. Disabled users' background work is skipped; deleting a user also removes their Composio connections, browser logins and Jobs schedules. CloudHike Auth, Google and GitHub sign-in removed (`AUTH_*` env vars gone).
 - 2026-12-04 — Landing spec only: knowledge-twin copy and a generated hero board. Page not changed yet.
 - 2026-12-04 — Landing knowledge-twin spec approved. Implementation plan written. Page not changed yet.
+- 2026-12-04 — Landing page rewritten as a manufacturing knowledge twin (OPC UA, MQTT, asset logs, root cause) with a generated hero board.
