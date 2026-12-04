@@ -64,7 +64,7 @@ function describeStartError(err: unknown): BrowserError {
   console.error("Cloud browser session failed to start", { name: err instanceof Error ? err.name : typeof err, status });
   if (status === 429) return new BrowserError("All cloud browsers are in use right now. Try again in a minute.");
   if (status === 401 || status === 403) return new BrowserError("The cloud browser's API key was rejected.");
-  if (status === 402) return new BrowserError("The cloud browser plan has run out of browser time.");
+  if (status === 402) return new BrowserError("The cloud browser has run out of browser time.");
   return new BrowserError("The cloud browser couldn't start. Please try again.");
 }
 

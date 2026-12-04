@@ -22,9 +22,9 @@ import { getOwnedWidgetRow, getWidgetRow, listWidgetRows } from "@/lib/widgets/s
 export const SCHEDULED_TASK_PATH = "/api/jobs/scheduled-task";
 
 const ACTIVE_TASKS = ["queued", "running"];
-/** How many due schedules one look at the panel can start, because each is a paid agent run. */
+/** How many due schedules one look at the panel can start, because each one is an agent run. */
 const MAX_CATCH_UPS = 3;
-const JOBS_REFUSED = "The scheduling service refused this schedule, so nothing changed. You may have reached your plan's limit on schedules.";
+const JOBS_REFUSED = "The scheduling service refused this schedule, so nothing changed.";
 
 export type ScheduleEdits = { title: string; brief: string; rule: ScheduleRule; timezone: string; useBrowser: boolean; widgetId: string | null; permissions: SchedulePermissions };
 export type ScheduleResult<T = AgentSchedule> = { ok: true; schedule: T } | { ok: false; status: number; message: string };

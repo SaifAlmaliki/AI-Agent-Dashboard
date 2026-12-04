@@ -12,7 +12,7 @@ that update on a schedule.
 - **Connected apps**: 26 apps through Composio. Agents can read freely, but anything that changes data needs your approval first.
 - **Live widgets**: an agent offers designs built from real data. You pick one, then drag, resize and restyle it on your dashboard.
 - **Scheduling**: widget updates and recurring tasks run on CloudHike Jobs cron schedules. Nothing starts until you confirm it.
-- **Usage and plans**: token usage reports, plus Free and Pro limits on agents, widgets and tokens.
+- **Usage**: token usage reports for chats, widgets, schedules and background tasks.
 - **First-time setup**: a wizard in the browser connects CloudHike.dev and fills in `.env.local` for you.
 
 ## Tech stack
@@ -60,7 +60,7 @@ For the full guide, including manual setup, every environment variable, deployme
 app/            Routes: landing, auth, setup, dashboard (workspace), API routes
 components/     UI: dashboard, widgets, schedules, apps, settings, setup, landing, ui (shadcn)
 db/             Drizzle schema and client
-lib/            Server logic: agent-runtime, widgets, schedules, apps, usage, plans, setup
+lib/            Server logic: agent-runtime, widgets, schedules, apps, usage, setup
 hooks/          React hooks
 proxy.ts        Route guard (Next 16's replacement for middleware)
 ```

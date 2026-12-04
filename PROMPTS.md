@@ -50,7 +50,7 @@ or use one on its own to build that feature into another project.
 | 28 | Widgets | Redesign the widget Customize drawer |
 | 29 | Brand | Rename to XBoard.ai and new landing page |
 | 30 | Agents | New chat button |
-| 31 | Billing | Free and Pro plans with limits |
+| 31 | Billing | Removed: Free and Pro plans (B2B, no subscriptions) |
 | 32 | Platform | Claude as the platform model |
 | 33 | Setup | First-time setup wizard |
 | 34 | Docs | This file, README and setup guide |
@@ -611,6 +611,8 @@ and an "Upgrade to Pro" item in the sidebar for Free users.
 ```
 
 **Result:** `lib/plans.ts`, `lib/plan-limits.ts`, `settings/plan`, `components/settings/plan-view.tsx`.
+
+**Removed 2026-12-04.** blyzk is B2B, so this step was reversed: no plans, no plan page, no TubeGuruji, and no agent, widget or token caps. Usage reporting stays. `/dashboard/settings/plan` redirects to usage.
 
 ---
 

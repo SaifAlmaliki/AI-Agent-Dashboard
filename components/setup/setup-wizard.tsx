@@ -425,7 +425,7 @@ function BackendStep({ status, onChange }: { status: SetupStatus; onChange: () =
           <span>
             <span className="font-medium">Background jobs</span>
             <span className="block text-muted-foreground">
-              Runs long agent tasks and widget updates on a schedule. Free on CloudHike&apos;s Free plan.
+              Runs long agent tasks and widget updates on a schedule.
             </span>
           </span>
         </label>

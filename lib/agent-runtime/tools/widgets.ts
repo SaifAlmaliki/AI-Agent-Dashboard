@@ -5,7 +5,6 @@ import type { AgentRunEvent } from "@/lib/agent-runtime/protocol";
 import { findApp } from "@/lib/apps/catalog";
 import { modelScheduleSchema, ruleFromModel } from "@/lib/schedules/model-input";
 import { defaultWidgetRule, describeRule, ruleProblem, type ScheduleRule } from "@/lib/schedules/rule";
-import { widgetLimitError } from "@/lib/plan-limits";
 import { createWidgetProposal, getOwnedWidgetRow, getWidgetRow, hasRoomForWidget, listWidgetRows, writeWidgetData } from "@/lib/widgets/store";
 import {
   cleanWidgetData,
@@ -102,7 +101,7 @@ const designSchema = z.object({
 });
 
 const refreshSchema = z.object({
-  schedule: modelScheduleSchema.nullable().describe("When it updates. Null for the default, twice a day around 8 AM and 6 PM, which suits most widgets. Each update is a paid run, so only go faster if they ask for near-live data."),
+  schedule: modelScheduleSchema.nullable().describe("When it updates. Null for the default, twice a day around 8 AM and 6 PM, which suits most widgets. Only go faster if they ask for near-live data."),
   brief: z.string().describe("Complete instructions for fetching the same data again with no memory of this chat: sites, apps, what to look up. Only what to fetch: never ask it to send or change anything."),
 });
 
@@ -215,8 +214,6 @@ export function createWidgetTools({
     }),
     execute: async ({ title, subtitle, data: rawData, designs: rawDesigns, refresh }) => {
       if (!(await hasRoomForWidget(owner))) return failure("too_many", "This agent has the most widgets it can have.", "Tell the user to delete a widget first.");
-      const planLimit = await widgetLimitError(owner.userId);
-      if (planLimit) return failure("plan_limit", planLimit, "Tell the user exactly this, and don't propose designs.");
       const data = cleanWidgetData(rawData);
       if (!dataHasContent(data)) return failure("no_data", "The widget has no data to show.", "Get the real data first. Never make up values.");
       if (rawDesigns.length < 2 || rawDesigns.length > MAX_PROPOSED_DESIGNS) return failure("wrong_count", `There must be 2 to ${MAX_PROPOSED_DESIGNS} designs.`, "Call again with that many, each with its own form where the data allows it.");

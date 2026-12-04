@@ -10,7 +10,7 @@ import { getScheduleRow } from "@/lib/schedules/store";
 import { runWidgetUpdate } from "@/lib/widgets/refresh";
 import { getWidgetRow } from "@/lib/widgets/store";
 
-/** On platforms that cap request time, this is the Pro plan's longest job. */
+/** On platforms that cap request time, this is the longest job the host allows. */
 export const maxDuration = 1800;
 
 const bodySchema = z.object({ taskId: z.uuid() });

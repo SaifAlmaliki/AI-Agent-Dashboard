@@ -49,14 +49,11 @@ export function AppSidebar({
   dashboards,
   activeDashboardId,
   agents,
-  plan = "free",
 }: {
   user: WorkspaceUser;
   dashboards: SidebarDashboard[];
   activeDashboardId: string;
   agents: SidebarAgent[];
-  /** The user's plan key (lib/plans.ts). Free users see an Upgrade link. */
-  plan?: string;
 }) {
   const pathname = usePathname();
   const { isMobile, state, setOpenMobile } = useSidebar();
@@ -167,24 +164,11 @@ export function AppSidebar({
 
         <SidebarFooter className="border-t border-sidebar-border">
           <SidebarMenu className="gap-1">
-            {plan === "free" && (
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  tooltip="Upgrade to Pro"
-                  className={cn(NAV_ITEM_CLASS, "text-primary hover:text-primary")}
-                  isActive={pathname.startsWith("/dashboard/settings/plan")}
-                  render={<Link href="/dashboard/settings/plan" onClick={() => setOpenMobile(false)} />}
-                >
-                  <Sparkles />
-                  <span>Upgrade to Pro</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            )}
             <SidebarMenuItem>
               <SidebarMenuButton
                 tooltip="Settings"
                 className={NAV_ITEM_CLASS}
-                isActive={pathname.startsWith("/dashboard/settings") && !(plan === "free" && pathname.startsWith("/dashboard/settings/plan"))}
+                isActive={pathname.startsWith("/dashboard/settings")}
                 render={<Link href="/dashboard/settings" onClick={() => setOpenMobile(false)} />}
               >
                 <Settings />

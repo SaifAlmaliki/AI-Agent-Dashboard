@@ -34,7 +34,7 @@ function jobsFetch(path: string, init?: RequestInit) {
 
 /**
  * Asks Jobs to POST `body` to one of this app's routes. Runs aren't retried, because repeating a browser
- * task could submit a form twice. Throws if Jobs refuses, and a 429 means the plan's limit was reached.
+ * task could submit a form twice. Throws if Jobs refuses, including when its concurrency limit is reached.
  */
 export async function startJobRun({
   path,

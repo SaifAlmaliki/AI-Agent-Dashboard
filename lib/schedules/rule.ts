@@ -50,8 +50,8 @@ function spread(seed: string, range: number): number {
 }
 
 /**
- * Twice a day, around 8 AM and 6 PM. The minutes differ per widget because an agent has one browser and a
- * Free plan runs five jobs at once, so widgets that all started at 8:00 would get in each other's way.
+ * Twice a day, around 8 AM and 6 PM. The minutes differ per widget because an agent has one browser and
+ * only a few jobs can run at once, so widgets that all started at 8:00 would get in each other's way.
  */
 export function defaultWidgetRule(seed: string): ScheduleRule {
   const minute = String(spread(seed, 15)).padStart(2, "0");

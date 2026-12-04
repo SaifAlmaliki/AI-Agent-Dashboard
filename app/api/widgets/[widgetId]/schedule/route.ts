@@ -39,7 +39,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ wi
     changed = await changeWidgetSchedule(widget, { rule, timezone, enabled: body.data.enabled });
   } catch (err) {
     console.error("Jobs refused a widget's schedule change", { status: (err as { status?: unknown })?.status });
-    return Response.json({ error: "The scheduling service refused this, so nothing changed. You may have reached your plan's limit on schedules." }, { status: 502 });
+    return Response.json({ error: "The scheduling service refused this, so nothing changed." }, { status: 502 });
   }
 
   const [record] = await toWidgetRecords([changed]);

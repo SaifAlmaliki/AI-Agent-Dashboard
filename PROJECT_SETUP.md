@@ -121,7 +121,7 @@ Open http://localhost:3000, sign up and create your first dashboard.
 | `COMPOSIO_API_KEY` | — | Turns on connected apps. Must be a **project key (`ak_…`)**, not a consumer key (`ck_…`) |
 | `JOBS_API_URL`, `JOBS_API_KEY` | — | CloudHike Jobs for background tasks and cron schedules |
 | `JOBS_TARGET_URL` | — | Public URL Jobs calls back (for example a tunnel). Without it, Jobs is off on localhost |
-| `JOBS_TIMEOUT_SECONDS` | — | Run time limit: 300 on Free, up to 1800 on Pro (Vercel Pro function limit) |
+| `JOBS_TIMEOUT_SECONDS` | — | Optional run time limit in seconds. Defaults to 300, maximum 1800 |
 | `CLOUDHIKE_CLIENT_ID`, `CLOUDHIKE_CLIENT_SECRET` | — | Optional developer app for the wizard's one-click connect |
 
 ---
@@ -161,15 +161,7 @@ Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `anthropic/claude-son
 
 ---
 
-## 8. Plans
-
-New users start on **Free** (2 agents, 5 widgets, 500K tokens a month). **Pro** allows 20 agents, 100 widgets
-and 10M tokens. Payments aren't connected yet, so to upgrade a user, set `users.plan` to `pro` in the database
-(for example with `npm run db:studio`).
-
----
-
-## 9. Troubleshooting
+## 8. Troubleshooting
 
 | Problem | Fix |
 |---------|-----|
@@ -178,13 +170,12 @@ and 10M tokens. Payments aren't connected yet, so to upgrade a user, set `users.
 | Apps page says "not set up" | `COMPOSIO_API_KEY` is missing or is a `ck_` consumer key. Use an `ak_` project key |
 | No browser tools in chat | `BROWSERBASE_API_KEY` isn't set, or `OPENROUTER_API_KEY` is missing |
 | Widgets don't update on their own locally | Jobs needs `JOBS_TARGET_URL` (a public tunnel). Otherwise they update when viewed |
-| "Token limit reached" | The monthly plan limit was hit. Raise the user's plan or wait until the 1st (UTC) |
 | `npm run lint` fails | Next 16 removed `next lint`. Run `npx eslint .` instead |
 | Stagehand warns about Node version | Upgrade to Node 20.19+ (22 LTS recommended) |
 
 ---
 
-## 10. Next steps
+## 9. Next steps
 
 - [README.md](README.md): overview and features
 - [PROMPTS.md](PROMPTS.md): how the app was built, step by step

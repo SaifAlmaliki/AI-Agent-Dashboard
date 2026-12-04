@@ -53,7 +53,7 @@ export type EditableWidgetSchedule = { id: string; title: string; rule: Schedule
 /** When a widget updates. Reached from the widget's own menu and from the Scheduling panel. */
 export function WidgetScheduleDialog({ widget, open, onOpenChange, onSaved }: { widget: EditableWidgetSchedule; open: boolean; onOpenChange: (open: boolean) => void; onSaved?: () => void }) {
   return (
-    <FormDialog open={open} onOpenChange={onOpenChange} title={`Update schedule: ${widget.title}`} description="When this widget fetches new data. Each update is a paid agent run.">
+    <FormDialog open={open} onOpenChange={onOpenChange} title={`Update schedule: ${widget.title}`} description="When this widget fetches new data.">
       <WidgetScheduleForm widget={widget} onClose={() => onOpenChange(false)} onSaved={onSaved} />
     </FormDialog>
   );

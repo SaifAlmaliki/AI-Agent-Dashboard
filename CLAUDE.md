@@ -37,7 +37,7 @@
 `DIRECT_URL` (drizzle-kit), `AUTH_URL`, `AUTH_PUBLISHABLE_KEY`, `AUTH_SECRET_KEY` (server only),
 `OPENROUTER_API_KEY` (agents, web search, cloud browser), `OPENROUTER_MODEL` (default `openai/gpt-5.4`), `AGENT_SECRETS_KEY` (seals approval-card tokens;
 32 bytes base64), `BROWSERBASE_API_KEY`,
-`COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `CLOUDHIKE_CLIENT_ID`/`CLOUDHIKE_CLIENT_SECRET` (optional, setup's one-click connect), `JOBS_API_URL`, `JOBS_API_KEY`, `JOBS_TIMEOUT_SECONDS` (optional; 300 on Free, up to 1800 on Pro: Vercel Pro caps functions at 1800s), `JOBS_TARGET_URL` (optional public URL; jobs are off on localhost without it)
+`COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `CLOUDHIKE_CLIENT_ID`/`CLOUDHIKE_CLIENT_SECRET` (optional, setup's one-click connect), `JOBS_API_URL`, `JOBS_API_KEY`, `JOBS_TIMEOUT_SECONDS` (optional; default 300, max 1800), `JOBS_TARGET_URL` (optional public URL; jobs are off on localhost without it)
 
 ## File Map
 ```
@@ -65,7 +65,7 @@ app/
   dashboard/(workspace)/agents/[agentId]/page.tsx  Agent page: chat + config panel (sheet below lg); 404 if not the user's agent
   dashboard/(workspace)/settings/    layout (heading), page → redirects to usage (the only section)
     usage/page.tsx                   ?range=7|30|90: token usage report → <UsageView>
-    plan/page.tsx                    Plan & pricing: current plan's meters (agents, widgets, tokens this month) + pricing table → TubeGuruji
+                                     /dashboard/settings/plan redirects to usage (the plan page was removed)
   dashboard/actions.ts               selectDashboardAction(id) → sets active_dashboard cookie (ownership checked);
                                      createAgentAction(input) → validate, insert (no model choice), revalidatePath /dashboard layout;
                                      updateAgentAction(id, {name?,avatar?,instructions?}) → same, owner-scoped update
@@ -99,7 +99,7 @@ proxy.ts                             Next 16 proxy: not configured (no AUTH_URL)
 db/
   index.ts                           `db` = drizzle(postgres-js, schema), created on first use (so setup's new DATABASE_URL works without a restart); re-exports schema
   schema.ts                          public.users(id text = CloudHike user id, name, email unique, image,
-                                     plan free|pro (default free), emailVerified, createdAt, updatedAt, lastSignInAt),
+                                     emailVerified, createdAt, updatedAt, lastSignInAt),
                                      dashboards(id uuid, userId→users.id, name, icon, color, template='blank', appearance?,
                                      createdAt, updatedAt),
                                      agents(id uuid, userId→users.id, name, avatar, color, instructions?, createdAt, updatedAt),
@@ -117,9 +117,7 @@ lib/
   setup/status.ts                    isAppConfigured, readSetupStatus (booleans only, never values), canRunSetup (dev + loopback host), requestOrigin
   setup/env-file.ts                  parseDotenv, updateEnvLocal (replaces keys in place, keeps the rest, blank = keep), generatedDefaults (AGENT_SECRETS_KEY, APP_URL, OPENROUTER_MODEL)
   setup/cloudhike-api.ts             CloudHike workspace API (/api/v1 projects, services, env) + Connect OAuth (BUNDLED_CONNECT_APP, or CLOUDHIKE_CLIENT_ID/SECRET), setup token cookie
-  plans.ts                           Client-safe: PLANS (free: 2 agents, 5 widgets, 500K tokens/mo; pro $19: 20, 100, 10M), PRICING_URL (tubeguruji.com/#pricing), planFor
-  plan-limits.ts                     getUserPlan, getPlanUsage, agentLimitError (createAgentAction), widgetLimitError (select/duplicate routes, propose_widget_designs),
-                                     tokenLimitError (checked at the start of every streamAgentReply; tokens = input+output since the 1st, UTC)                     createUsageMeter: per-run token totals (SDK Usage, Stagehand metrics, web search response.usage)
+  usage/meter.ts                     createUsageMeter: per-run token totals (SDK Usage, Stagehand metrics, web search response.usage)
   usage/store.ts                     recordUsage (end of every run), getUsageReport (totals, daily UTC, by agent/model/source/kind, activity)
   usage/format.ts                    formatTokens
   apps/catalog.ts                    Client-safe: APPS (26, all Composio-managed sign-in), categories, findApp, appForAction, actionLabel, status types. Add apps here
@@ -212,7 +210,7 @@ components/widgets/customize/        controls.tsx (sliders, segmented, color + b
 components/schedules/                schedule-fields.tsx (the form), schedule-card.tsx (chat card), schedule-dialog.tsx (edit a task or widget schedule), scheduling-panel.tsx (Widget Scheduling, Regular Scheduling, History tabs, toggles), api.ts
 components/setup/                    setup-screen.tsx (server: wizard, or manual steps when setup can't run), setup-wizard.tsx (client: 1 connect, 2 project + services
                                      + env + tables, 3 API keys, 4 create account)
-components/settings/                settings-nav.tsx (Usage / Plan & pricing tabs), plan-view.tsx (meters + pricing table), usage-view.tsx (stats, breakdown tables, activity), usage-chart.tsx (daily token bars, one series)
+components/settings/                settings-nav.tsx (Usage), usage-view.tsx (stats, breakdown tables, activity), usage-chart.tsx (daily token bars, one series)
 components/apps/                     apps-directory.tsx (Apps page UI + details dialog), app-logo.tsx, connect-button.tsx, use-app-connect.ts (popup + polling),
                                      app-connected-notice.tsx
 components/dashboard/chat-cards.tsx  AppConnectCard, PastConnectCard, AppApprovalCard, ResultCardView (generative UI in chat)
@@ -253,24 +251,21 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - [ ] A schedule's result reaches the open chat only on reload (the History tab shows it live).
 - [ ] Schedules not yet seen firing from Jobs at a deployed URL. Tested: the live Jobs API (create, pause, resume, edit, delete), signed deliveries to local routes, real model and Browserbase runs, and the panel and form in Chrome with a mocked API. The agent page wasn't driven signed in.
 - [ ] Accepted edit proposals stay as `applied` rows, each with a copy of the data, until their widget is deleted, so a card can keep showing it was applied.
-- [ ] No per-user limit on scheduled runs: each widget update and scheduled task is a paid agent run until it's paused or deleted, on the platform's OpenAI key for built-in agents (24 widgets and 20 scheduled tasks per agent are the only caps). Twice-a-day widgets by default make this bigger. Add limits before launch. Jobs Free also caps a project at 50 schedules (a rule with times on different minutes uses more than one) and 5-minute runs; past 50, widgets only update when viewed and a new task's Confirm is refused.
+- [ ] Each widget update and scheduled task is an agent run until it's paused or deleted (24 widgets and 20 scheduled tasks per agent are the only caps). Twice-a-day widgets by default make this bigger. Jobs also caps a project at 50 schedules (a rule with times on different minutes uses more than one) and 5-minute runs; past 50, widgets only update when viewed and a new task's Confirm is refused.
 - [ ] Without JOBS_TARGET_URL on localhost there are no cron schedules: widgets and tasks run when the panel or dashboard is open and they're due, or via Update now / Run now. Set it to a public URL (a tunnel works) to test real firing.
 - [ ] Widget flow tested against the built-in OpenAI model only, and the UI with a mocked API; not yet with a connected provider, a private-data app, or a live cron firing at a deployed URL.
-- [ ] No per-user usage limits: every agent run spends the platform's OpenRouter key.
-- [ ] OpenRouter path (agents, search, browser) isn't verified live yet. Add rate limits before launch.
+- [ ] Every agent run spends the platform's OpenRouter key. Usage is recorded; there is no plan or monthly token cap.
+- [ ] OpenRouter path (agents, search, browser) isn't verified live yet.
 - [ ] Browser guard gap: after a signed-in site, search/read tools turn off and browser_open is limited, but a click or form on a hostile page
       (browser_act) can still send data elsewhere. Consider an approval step for act on signed-in sites. New private-data tools must use the guard.
 - [ ] Each browser session gets a new IP (same city and network), so sites that tie a login to one IP can still ask again. Only a fixed external proxy would fix that. `signedInHosts` also lists sites merely opened in the sign-in dialog, not confirmed logins.
 - [ ] No per-user limits on Browserbase time either. Live view and sign-in dialogs aren't verified in a real browser yet.
 - [ ] Stagehand 3.7.3 asks for Node ≥20.19 (local is 20.18; tested working). Long routes need a host that allows 10 to 60 minute requests.
 - [ ] PENDING DB PUSH: schema dropped `ai_connections`, `ai_usage.billed_to/provider` and `agents.provider/model_*`, but the DB still has them
-      (needs a confirmed `npm run db:push`). billed_to/provider were made nullable (2026-11-09) so usage saves again, which token limits rely on.
-- [ ] Plans: no payment integration. Paying on TubeGuruji doesn't change `users.plan` yet; set it to `pro` by hand (or add a webhook). Limits aren't
-      applied to existing items over the limit (they keep working); the token check is per run, so the run that crosses the line finishes.
-      `users.plan` was added with a direct ALTER, like the customization columns.
+      (needs a confirmed `npm run db:push`). billed_to/provider were made nullable (2026-11-09) so usage saves again.
 - [ ] Bring-your-own AI was removed: plan logins (Claude Pro/Max, Cursor) can't be used by third-party apps, and ChatGPT's official
       "Sign in with ChatGPT" needs OpenAI approval for hosted apps. Revisit if OpenAI grants a client ID.
-- [ ] Usage: browser model tokens are counted but not requests. Days are UTC. No limits enforced from usage yet.
+- [ ] Usage: browser model tokens are counted but not requests. Days are UTC. The report does not block runs.
 - [ ] `COMPOSIO_API_KEY` in .env.local is a `ck_` consumer key, so Apps show "not set up". Needs a project key (`ak_`). The flow was tested against a local fake MCP server, not yet against live Composio sessions or a real app sign-in.
 - [ ] Private-data guard resets each message: data read in an earlier reply is back in the history while web tools are on again, now for as long as it stays in the latest 50 messages. Same for the browser. Replies now record `touchedPrivateData`, which widgets use; the general fix can use it too.
 - [ ] Saved conversations hold app data shown in result cards and approval fields in plain text (New chat deletes them). A run also still stops when the tab closes (its work so far is saved).
@@ -282,6 +277,7 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
       validation and .env.local writes. Not yet run against live CloudHike (no workspace key here): OAuth, create/deploy/poll/env and db push.
       The v1 project-status response shape is assumed to match MCP get_project (`services[]`).
 - [ ] Not committed to git yet (everything untracked).
+- [ ] The current Vercel deployment still has the plan page. `users.plan` was dropped with `ALTER TABLE`, so that deployment fails when a signed-in page reads the column until this build is shipped.
 - [ ] Dashboard drag/resize and the Customize drawers aren't verified in a real browser yet (types, Tailwind output, layout logic and routes checked). Image backgrounds load from whatever https host the user pastes; no upload yet.
 - [ ] The 4 customization columns were added with direct `ALTER TABLE … ADD COLUMN IF NOT EXISTS` (not db:push, which would also drop the pending legacy columns).
 
@@ -340,3 +336,4 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-11-30 — Agents, web search and the cloud browser run through OpenRouter (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, default openai/gpt-5.4). Removed direct OpenAI and Anthropic keys and `anthropic-model.ts`.
 - 2026-11-30 — Delete an agent from the sidebar, the chat bar and the agent panel. The row cascades; Jobs schedules and the browser context are removed; token usage stays.
 - 2026-12-01 — Renamed the product to blyzk. Slogan “the intelligence behind industry” sits under the wordmark. Public domain is blyzk.com.
+- 2026-12-04 — Removed Free/Pro billing for B2B: plan page, Upgrade to Pro, TubeGuruji, and agent/widget/token caps. `users.plan` dropped. Usage stays. `/dashboard/settings/plan` redirects to usage.

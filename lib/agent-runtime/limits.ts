@@ -17,7 +17,7 @@ export type RunLimits = {
   browserSessionSeconds: number;
 };
 
-/** What the job waits for. Jobs Free allows 300 seconds; on Pro set JOBS_TIMEOUT_SECONDS, capped at 1800 because that is the longest a Vercel Pro function (maxDuration in the jobs routes) may run. */
+/** What the job waits for. CloudHike Jobs allows 300 seconds unless JOBS_TIMEOUT_SECONDS is set, capped at 1800 because that is the longest a function on this host (maxDuration in the jobs routes) may run. */
 export function getJobTimeoutSeconds(): number {
   const configured = Number(process.env.JOBS_TIMEOUT_SECONDS);
   return Number.isInteger(configured) && configured >= 120 ? Math.min(configured, 1800) : 300;

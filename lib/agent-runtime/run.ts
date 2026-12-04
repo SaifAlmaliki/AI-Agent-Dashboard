@@ -14,8 +14,6 @@ import { listActiveSchedules } from "@/lib/schedules/store";
 import { fittingForms, resolveWidgetForm, type WidgetRecord } from "@/lib/widgets/spec";
 import { createUsageMeter, type UsageSource } from "@/lib/usage/meter";
 import { recordUsage } from "@/lib/usage/store";
-import { tokenLimitError } from "@/lib/plan-limits";
-import { AgentRunError } from "@/lib/agent-runtime/errors";
 import { listWidgets } from "@/lib/widgets/store";
 
 // Traces hold conversation text, which shouldn't be stored with OpenAI.
@@ -71,10 +69,6 @@ export async function* streamAgentReply(
   signal: AbortSignal,
   options: AgentRunOptions = { mode: "chat", useBrowser: true },
 ): AsyncGenerator<AgentRunEvent> {
-  // Refused before anything is opened or spent. AgentRunError's message reaches the chat, task or widget as is.
-  const overLimit = await tokenLimitError(agent.userId);
-  if (overLimit) throw new AgentRunError(overLimit);
-
   const { model, modelSettings, name: modelName } = await resolveAgentModel();
   // Every model call in the run is counted and saved as the run ends, however it ends.
   const usage = createUsageMeter();

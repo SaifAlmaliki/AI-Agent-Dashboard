@@ -17,8 +17,6 @@ export const users = pgTable("users", {
   name: text("name"),
   email: text("email").notNull().unique(),
   image: text("image"),
-  /** "free" | "pro" (lib/plans.ts). Set to "pro" when the user pays on TubeGuruji. */
-  plan: text("plan").notNull().default("free"),
   emailVerified: boolean("email_verified").default(false).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

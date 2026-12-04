@@ -3,7 +3,6 @@ import { saveAgentReply } from "@/lib/agent-messages";
 import { getUserAgent } from "@/lib/agents";
 import { EMPTY_REPLY } from "@/lib/agent-runtime/protocol";
 import { getActiveDashboard } from "@/lib/dashboards";
-import { widgetLimitError } from "@/lib/plan-limits";
 import { getSession } from "@/lib/session";
 import { applyWidgetEdit } from "@/lib/widgets/edit";
 import { registerWidgetSchedule } from "@/lib/widgets/refresh";
@@ -47,8 +46,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ wid
 
   if (!dashboard) return Response.json({ error: "Create a dashboard first." }, { status: 400 });
   if (!(await hasRoomForWidget({ userId, agentId: agent.id }))) return Response.json({ error: "This agent has the most widgets it can have. Delete one first." }, { status: 400 });
-  const planLimit = await widgetLimitError(userId);
-  if (planLimit) return Response.json({ error: planLimit, limit: "widgets" }, { status: 402 });
 
   const widget = await activateWidget(proposal.id, userId, { dashboardId: dashboard.id, chosenDesign: body.data.design, design: chosenDesign(chosen, proposal.data) });
   if (!widget) return Response.json({ error: "You've already picked a design for this widget." }, { status: 409 });

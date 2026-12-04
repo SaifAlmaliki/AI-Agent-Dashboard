@@ -8,7 +8,6 @@ import { deleteOwnedAgent } from "@/lib/agents-delete";
 import { getUserAgent } from "@/lib/agents";
 import { isColorKey } from "@/lib/dashboard-options";
 import { getUserDashboards, setActiveDashboardCookie } from "@/lib/dashboards";
-import { agentLimitError } from "@/lib/plan-limits";
 import { requireUser } from "@/lib/session";
 
 /** Switch the active dashboard. Setting the cookie re-renders the current route. */
@@ -39,9 +38,6 @@ export async function createAgentAction(
   if (instructions.length > AGENT_INSTRUCTIONS_MAX)
     return { error: `Instructions must be ${AGENT_INSTRUCTIONS_MAX} characters or fewer.` };
   if (!isAgentAvatarKey(avatar) || !isColorKey(color)) return { error: "Invalid selection. Please try again." };
-
-  const limit = await agentLimitError(user.id);
-  if (limit) return { error: limit };
 
   try {
     // The model isn't chosen per agent: every agent runs on the user's AI connection from Settings.

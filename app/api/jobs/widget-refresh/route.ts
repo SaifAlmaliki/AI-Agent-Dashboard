@@ -4,7 +4,7 @@ import { verifyJobSignature } from "@/lib/jobs";
 import { claimWidgetUpdate, runWidgetUpdate } from "@/lib/widgets/refresh";
 import { getWidgetRow } from "@/lib/widgets/store";
 
-/** On platforms that cap request time, this is the Pro plan's longest job. */
+/** On platforms that cap request time, this is the longest job the host allows. */
 export const maxDuration = 1800;
 
 const bodySchema = z.object({ widgetId: z.uuid() });
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   // A schedule that outlived its widget because deleting it failed, or one that couldn't be paused. There's nothing to do.
   if (!widget || widget.status !== "active" || !widget.scheduleEnabled) return Response.json({ skipped: true });
 
-  // Jobs can deliver a run twice, such as after a worker restart, and repeating it would be a second paid run.
+  // Jobs can deliver a run twice, such as after a worker restart, and repeating it would run the task again.
   const runId = request.headers.get("x-cloudhike-run-id");
   if (runId && (await wasRunHandled(runId))) return Response.json({ skipped: true });
 

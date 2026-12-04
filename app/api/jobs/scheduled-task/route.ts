@@ -4,7 +4,7 @@ import { verifyJobSignature } from "@/lib/jobs";
 import { fireScheduleFromJobs } from "@/lib/schedules/service";
 import { getScheduleRow } from "@/lib/schedules/store";
 
-/** On platforms that cap request time, this is the Pro plan's longest job. */
+/** On platforms that cap request time, this is the longest job the host allows. */
 export const maxDuration = 1800;
 
 const bodySchema = z.object({ scheduleId: z.uuid() });
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   // Deleted, finished or paused, with a Jobs schedule that couldn't be stopped. There's nothing to do.
   if (!schedule || schedule.status !== "active" || !schedule.enabled) return Response.json({ skipped: true });
 
-  // Jobs can deliver a run twice, such as after a worker restart, and repeating it would be a second paid run.
+  // Jobs can deliver a run twice, such as after a worker restart, and repeating it would run the task again.
   const runId = request.headers.get("x-cloudhike-run-id");
   if (runId && (await wasRunHandled(runId))) return Response.json({ skipped: true });
 

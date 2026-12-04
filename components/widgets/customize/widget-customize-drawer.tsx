@@ -471,7 +471,7 @@ export function WidgetCustomizeDrawer({ widget, box, onClose, handlers }: { widg
                 </div>
               </Section>
               {current.schedule ? (
-                <Section title="Automatic updates" description="Each update is a paid agent run.">
+                <Section title="Automatic updates" description="How often this widget fetches new data.">
                   <SwitchRow
                     icon={<CalendarClock />}
                     label={current.scheduleEnabled ? ruleFrequency(current.schedule) : "Paused"}

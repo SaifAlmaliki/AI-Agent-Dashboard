@@ -14,7 +14,7 @@ import { FORM_FIELDS, resolveWidgetForm } from "@/lib/widgets/spec";
 
 export const WIDGET_REFRESH_PATH = "/api/jobs/widget-refresh";
 
-/** How many overdue widgets one look at the dashboard can start, because each is a paid agent run. */
+/** How many overdue widgets one look at the dashboard can start, because each one is an agent run. */
 const MAX_CATCH_UPS = 3;
 /** A scheduled run gets this long before a viewer starts one, so they don't race. */
 const SCHEDULED_GRACE_MS = 15 * 60_000;
