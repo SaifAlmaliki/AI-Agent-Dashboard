@@ -83,7 +83,7 @@ Update the comment on `users` (no longer the CloudHike user id).
 - `hashPassword(plain)`: `scrypt` with a 16-byte random salt, 64-byte key, N=2^15, r=8, p=1 (pass `maxmem` big enough).
   Stored as `scrypt$<N>$<r>$<p>$<saltB64>$<hashB64>` so parameters can change later.
 - `verifyPassword(plain, stored)`: re-derive with the stored params, `timingSafeEqual`.
-- Password rule: at least **12 characters**, at most 128. One helper used everywhere (admin create/reset, change password).
+- Password rule: at least **8 characters**, at most 128. One helper used everywhere (admin create/reset, change password).
 
 ### Sessions (`lib/auth/sessions.ts` + `lib/session.ts`)
 
@@ -206,12 +206,13 @@ Update the comment on `users` (no longer the CloudHike user id).
 - Disabling a user stops their scheduled and background work too; re-enabling resumes it.
 - Deleting a user removes everything: each agent's cleanup (job schedules, browser logins) and their Composio
   connections, then the database rows.
+- Passwords need at least 8 characters.
 
 ## My calls (proposed, user may override)
 
 - Roles admin/member; data stays personal; admins don't see others' data.
 - Force a password change at first sign-in after an admin sets/resets a password.
-- 12-character minimum; scrypt parameters above; 7-day sliding database sessions.
+- scrypt parameters above; 7-day sliding database sessions.
 - Lock sign-in for 15 minutes after 5 wrong passwords.
 - First admin via `npm run create-admin`, plus a step in the dev setup wizard.
 - Postgres and Jobs stay on CloudHike for this change.
