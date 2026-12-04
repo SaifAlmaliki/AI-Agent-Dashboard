@@ -355,4 +355,5 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-12-04 — In-app auth: email + password with admin-managed accounts (roles admin/member, no public sign-up), DB sessions (7-day sliding), forced password change on first sign-in or reset, Settings → Account and Users (add, reset password, role, disable, delete), `npm run create-admin` and a setup-wizard admin step. Disabled users' background work is skipped; deleting a user also removes their Composio connections, browser logins and Jobs schedules. CloudHike Auth, Google and GitHub sign-in removed (`AUTH_*` env vars gone).
 - 2026-12-04 — Landing spec only: knowledge-twin copy and a generated hero board. Page not changed yet.
 - 2026-12-04 — Landing knowledge-twin spec approved. Implementation plan written. Page not changed yet.
+- 2026-12-04 — Hero photograph is a cinematic production line with robots, replacing the product-board image.
 - 2026-12-04 — Landing page rewritten as a manufacturing knowledge twin (OPC UA, MQTT, asset logs, root cause) with a generated hero board.

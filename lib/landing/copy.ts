@@ -1,6 +1,6 @@
 export const heroImage = {
-  src: "/landing/knowledge-twin-board.png",
-  alt: "Knowledge twin board: Press 2 stopped, an OPC UA tag matched to an MQTT message, root cause 14 minutes before the stop.",
+  src: "/landing/knowledge-twin-line.jpg",
+  alt: "Industrial robots welding along a production line in a modern factory.",
 } as const;
 
 export const sourceStrip = {

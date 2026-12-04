@@ -15,7 +15,7 @@ This change rewrites the copy and replaces the hero picture. The section layout 
 - One feature card, one how-it-works step, and the safety block cover agents, the board, and approval. The FAQ answers the same rule in one question. Other cards stay on logs, matching, and the cause.
 - The strip names plant sources. Connected apps (Gmail, Slack, and the rest of the directory) are mentioned only in the FAQ.
 - Template cards on this page are plant boards. `lib/dashboard-options.ts` and the create-dashboard wizard keep their current template names.
-- The hero picture is one generated image of the product UI. It replaces `ProductPreview`.
+- The hero picture is one cinematic photograph of a production line with robots. It replaces `ProductPreview`.
 
 ## Non-goals
 
@@ -27,7 +27,7 @@ This change rewrites the copy and replaces the hero picture. The section layout 
 ## Files
 
 - `app/page.tsx` — all landing copy below.
-- `public/landing/knowledge-twin-board.png` — the generated hero image.
+- `public/landing/knowledge-twin-line.jpg` — the generated hero photograph.
 - `components/landing/product-preview.tsx` — delete. It is only imported by the landing page, and it draws the sales mock (Sales Owl, revenue, Slack, HubSpot).
 
 Leave `lib/dashboard-options.ts`, `lib/apps/catalog.ts`, and the wizard alone.
@@ -54,14 +54,7 @@ Points under the buttons:
 
 ## Hero image
 
-One landscape PNG, about 2400px wide, shown in the current picture section (`max-w-6xl`). It is a light product board in the page's blue (`#2563eb`), on a pale background, with rounded cards. It shows:
-
-- Asset health for a line, with Press 2 stopped.
-- Two logs matched in the same minute: one OPC UA tag, one MQTT message.
-- A root-cause card with this sentence: "Bearing temperature on Press 2 rose 14 minutes before the stop."
-- A small approval card on the board.
-
-No revenue, inbox, deals, or sales metrics. Alt text: "Knowledge twin board: Press 2 stopped, an OPC UA tag matched to an MQTT message, root cause 14 minutes before the stop."
+One cinematic 16:9 photograph in the picture section (`max-w-6xl`): a modern production hall, industrial robots along a line of car bodies, evening light through the far windows. No words and no product UI in the picture. Alt text: "Industrial robots welding along a production line in a modern factory."
 
 Use a plain `img`. The page does not use `next/image` today. The image is meaningful, so it is not `aria-hidden`.
 
@@ -167,7 +160,7 @@ Footer: **A knowledge twin that matches asset logs and asks before it acts.**
 With the app configured, open `/` signed out:
 
 - Hero, strip, features, steps, three plant cards, safety, FAQ, and close use the copy above.
-- The hero image shows Press 2, a matched OPC UA tag and MQTT message, a root cause, and an approval card.
+- The hero image is a production hall: robots along a line, no words and no sales metrics.
 - The strip has the five plant sources and no SaaS logos.
 - Nav and footer say Connections and land on the strip.
 - Sign in and Open your board still go to `/sign-in` and `/dashboard`.

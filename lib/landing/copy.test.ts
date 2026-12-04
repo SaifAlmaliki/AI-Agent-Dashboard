@@ -21,11 +21,8 @@ test("landing copy states the knowledge twin and skips the sales story", () => {
 });
 
 test("hero image alt and path are fixed", () => {
-  assert.equal(heroImage.src, "/landing/knowledge-twin-board.png");
-  assert.equal(
-    heroImage.alt,
-    "Knowledge twin board: Press 2 stopped, an OPC UA tag matched to an MQTT message, root cause 14 minutes before the stop.",
-  );
+  assert.equal(heroImage.src, "/landing/knowledge-twin-line.jpg");
+  assert.equal(heroImage.alt, "Industrial robots welding along a production line in a modern factory.");
 });
 
 test("sample pills use rose only for Stopped", () => {
