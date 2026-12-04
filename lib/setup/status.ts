@@ -2,8 +2,8 @@ import { headers } from "next/headers";
 
 // What first-run setup needs to know. Never holds secret values, only whether each one is set.
 
-/** The CloudHike values the app can't start without (database + sign-in). */
-const CORE_KEYS = ["DATABASE_URL", "AUTH_URL", "AUTH_PUBLISHABLE_KEY", "AUTH_SECRET_KEY"] as const;
+/** The values the app can't start without. */
+const CORE_KEYS = ["DATABASE_URL"] as const;
 
 export const API_KEY_FIELDS = [
   "OPENROUTER_API_KEY",
@@ -14,13 +14,13 @@ export const API_KEY_FIELDS = [
 ] as const;
 export type ApiKeyField = (typeof API_KEY_FIELDS)[number];
 
-/** True once the database and Auth are configured, so the app itself can run. */
+/** True once the database is configured, so the app itself can run. */
 export function isAppConfigured() {
   return CORE_KEYS.every((key) => Boolean(process.env[key]));
 }
 
 export type SetupStatus = {
-  backend: { database: boolean; auth: boolean; jobs: boolean };
+  backend: { database: boolean; jobs: boolean };
   keys: Record<ApiKeyField | "AGENT_SECRETS_KEY", boolean>;
   connectAvailable: boolean;
   connected: boolean;
@@ -31,7 +31,6 @@ export function readSetupStatus(connected: boolean, connectAvailable: boolean): 
   return {
     backend: {
       database: has("DATABASE_URL"),
-      auth: has("AUTH_URL") && has("AUTH_PUBLISHABLE_KEY") && has("AUTH_SECRET_KEY"),
       jobs: has("JOBS_API_URL") && has("JOBS_API_KEY"),
     },
     keys: {

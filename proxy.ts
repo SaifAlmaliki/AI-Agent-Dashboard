@@ -3,16 +3,28 @@ import { SESSION_COOKIE } from "@/lib/auth-constants";
 
 // Optimistic check only (cookie present). Pages validate the session server-side.
 export function proxy(request: NextRequest) {
-  // Not set up yet (no Auth): the home page runs first-time setup.
-  if (!process.env.AUTH_URL) return NextResponse.redirect(new URL("/", request.url));
-  const isDashboard = request.nextUrl.pathname.startsWith("/dashboard");
-  if (isDashboard && !request.cookies.has(SESSION_COOKIE)) {
-    const url = new URL("/sign-in", request.url);
-    return NextResponse.redirect(url);
+  // Not set up yet (no database): the home page runs first-time setup.
+  if (!process.env.DATABASE_URL) return NextResponse.redirect(new URL("/", request.url));
+
+  const { pathname } = request.nextUrl;
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  const needsSession = pathname.startsWith("/dashboard") || pathname.startsWith("/change-password");
+  if (needsSession && !token) return NextResponse.redirect(new URL("/sign-in", request.url));
+
+  const response = NextResponse.next();
+  // Keep the browser cookie alive while the user is active; the database decides validity.
+  if (token) {
+    response.cookies.set(SESSION_COOKIE, token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 7 * 24 * 60 * 60,
+    });
   }
-  return NextResponse.next();
+  return response;
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/sign-in", "/sign-up"],
+  matcher: ["/dashboard/:path*", "/sign-in", "/change-password"],
 };

@@ -1,17 +1,18 @@
 import { redirect } from "next/navigation";
 import { Bot, CheckCircle2 } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
-import { getSession } from "@/lib/session";
+import { getSessionAllowingPasswordChange } from "@/lib/session";
 import { isAppConfigured } from "@/lib/setup/status";
 
-// Auth env is read per request. Prerendering these pages at build time throws when
-// AUTH_URL is not on the build machine (Vercel injects it for the running app).
+// These pages read the session and the database per request. Prerendering them at build
+// time would query the database, which is not available on the build machine.
 export const dynamic = "force-dynamic";
 
 export default async function AuthLayout({ children }: { children: React.ReactNode }) {
   if (!isAppConfigured()) redirect("/");
   // Already signed in → straight to the dashboard.
-  if (await getSession()) redirect("/dashboard");
+  const session = await getSessionAllowingPasswordChange();
+  if (session) redirect(session.user.mustChangePassword ? "/change-password" : "/dashboard");
 
   return (
     <main className="grid min-h-svh bg-background lg:grid-cols-[1fr_1.05fr]">
@@ -76,7 +77,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
 
         <ul className="relative grid max-w-md gap-3 text-sm text-blue-50">
           {[
-            "Google, GitHub or email sign-in",
+            "Accounts managed by your team's admin",
             "Live traces for every agent run",
             "Human approvals where it matters",
           ].map((t) => (

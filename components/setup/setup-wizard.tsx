@@ -50,7 +50,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function SetupWizard({ initial, notice, origin }: { initial: SetupStatus; notice?: string; origin: string }) {
   const [status, setStatus] = useState(initial);
-  const backendReady = status.backend.database && status.backend.auth;
+  const backendReady = status.backend.database;
   const banner = notice ? CALLBACK_NOTICES[notice] : undefined;
 
   async function refresh() {
@@ -254,7 +254,7 @@ function ConnectStep({ status, onChange }: { status: SetupStatus; onChange: () =
 /* ── 2. Project + services ─────────────────────────────────── */
 
 function BackendStep({ status, onChange }: { status: SetupStatus; onChange: () => Promise<void> }) {
-  const configured = status.backend.database && status.backend.auth;
+  const configured = status.backend.database;
   const [projects, setProjects] = useState<CloudHikeProject[] | null>(null);
   const [choice, setChoice] = useState(NEW_PROJECT);
   const [name, setName] = useState("blyzk");

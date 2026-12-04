@@ -79,12 +79,12 @@ const faqs = [
 const marqueeApps = APPS.slice(0, 20);
 
 export default async function Home() {
-  // A fresh download has no database or Auth yet: walk the developer through connecting CloudHike.dev first.
+  // A fresh download has no database yet: walk the developer through connecting it first.
   if (!isAppConfigured()) return <SetupScreen />;
 
   const session = await getSession();
-  const primaryHref = session ? "/dashboard" : "/sign-up";
-  const primaryLabel = session ? "Open your board" : "Start free";
+  const primaryHref = session ? "/dashboard" : "/sign-in";
+  const primaryLabel = session ? "Open your board" : "Sign in";
 
   return (
     <div className="relative min-h-svh overflow-x-clip bg-background">
@@ -103,13 +103,8 @@ export default async function Home() {
             <a href="#faq" className="transition-colors hover:text-foreground">FAQ</a>
           </nav>
           <div className="flex items-center gap-1.5">
-            {!session && (
-              <Link href="/sign-in" className={cn(buttonVariants({ variant: "ghost" }), "hidden h-9 px-4 sm:inline-flex")}>
-                Sign in
-              </Link>
-            )}
             <Link href={primaryHref} className={cn(buttonVariants(), "h-9 rounded-full px-4 shadow-md shadow-primary/25")}>
-              {session ? "Dashboard" : "Get started"}
+              {session ? "Dashboard" : "Sign in"}
             </Link>
           </div>
         </div>
@@ -246,7 +241,7 @@ export default async function Home() {
       {/* How it works */}
       <section id="how" className="relative z-10 scroll-mt-20 bg-gradient-to-b from-muted/40 to-background py-28">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <SectionHeading eyebrow="How it works" title="From sign-up to a live board in minutes" />
+          <SectionHeading eyebrow="How it works" title="From first sign-in to a live board in minutes" />
           <ol className="relative mt-14 grid gap-6 md:grid-cols-3">
             <div className="pointer-events-none absolute top-7 right-[16%] left-[16%] hidden h-px bg-gradient-to-r from-transparent via-primary/40 to-transparent md:block" />
             {steps.map(({ icon: Icon, title, body }, i) => (
@@ -344,7 +339,7 @@ export default async function Home() {
           <div className="pointer-events-none absolute -bottom-24 -left-24 size-72 rounded-full bg-indigo-400/30 blur-3xl" />
           <h2 className="relative text-3xl font-bold text-balance sm:text-5xl">Put your agents on the board</h2>
           <p className="relative mx-auto mt-4 max-w-xl text-blue-100">
-            Create your first board and agent in under two minutes. Free to start.
+            Create your first board and agent in under two minutes.
           </p>
           <Link
             href={primaryHref}
@@ -367,7 +362,7 @@ export default async function Home() {
           <FooterCol title="Product" links={[["Features", "#features"], ["How it works", "#how"], ["Apps", "#apps"], ["FAQ", "#faq"]]} />
           <FooterCol
             title="Account"
-            links={session ? [["Dashboard", "/dashboard"]] : [["Sign in", "/sign-in"], ["Create account", "/sign-up"]]}
+            links={session ? [["Dashboard", "/dashboard"]] : [["Sign in", "/sign-in"]]}
           />
         </div>
         <div className="border-t">

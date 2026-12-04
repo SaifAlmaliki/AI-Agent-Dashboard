@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { AuthForm } from "@/components/auth/auth-form";
-import { getSocialUrls } from "@/lib/social-urls";
+import { countUsers } from "@/lib/auth/users";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -10,5 +10,5 @@ export default async function SignInPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const { error } = await searchParams;
-  return <AuthForm mode="sign-in" initialError={error} {...getSocialUrls()} />;
+  return <AuthForm noAccountsYet={(await countUsers()) === 0} initialError={error} />;
 }
