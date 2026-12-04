@@ -49,7 +49,7 @@ works in development on localhost. You can reopen it later at `/setup`.
    connect also works if a developer app is configured (see `CLOUDHIKE_CLIENT_ID` below).
 2. **Project and services.** Pick or create a project. The wizard deploys Postgres and (optionally)
    Jobs, waits until they're ready, writes their values into `.env.local` and creates the database tables.
-3. **API keys.** Enter your OpenRouter key (required) and, if you have them, Browserbase and Composio keys. The model defaults to `openai/gpt-5.4`; set another OpenRouter slug if you want a different one.
+3. **API keys.** Enter your OpenRouter key (required) and, if you have them, Browserbase and Composio keys. The model defaults to `anthropic/claude-sonnet-5.5`; set another OpenRouter slug if you want a different one.
 4. **Create the first admin.** Enter a name, email and password for the admin account. Then sign in and create
    your first dashboard. Anyone else is added by an admin in **Settings → Users**; there is no public sign-up.
 
@@ -126,7 +126,7 @@ Open http://localhost:3000, sign in and create your first dashboard.
 | `DIRECT_URL` | ✅ | Direct Postgres URL used by drizzle-kit |
 | `AGENT_SECRETS_KEY` | ✅ | 32 bytes, base64. Seals approval-card tokens |
 | `OPENROUTER_API_KEY` | ✅ | Agents, web search and the cloud browser |
-| `OPENROUTER_MODEL` | — | OpenRouter model slug. Defaults to `openai/gpt-5.4` |
+| `OPENROUTER_MODEL` | — | OpenRouter model slug. Defaults to `anthropic/claude-sonnet-5.5` |
 | `BROWSERBASE_API_KEY` | — | Turns on the cloud browser tools |
 | `COMPOSIO_API_KEY` | — | Turns on connected apps. Must be a **project key (`ak_…`)**, not a consumer key (`ck_…`) |
 | `JOBS_API_URL`, `JOBS_API_KEY` | — | CloudHike Jobs for background tasks and cron schedules |
@@ -156,7 +156,7 @@ Jobs has to reach your app at a public HTTPS URL.
   you use **Update now** / **Run now**.
 
 ### A different model
-Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `anthropic/claude-sonnet-4.6`. Agents, web search and the cloud browser all use that model.
+Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `openai/gpt-5.4`. Agents, web search and the cloud browser all use that model.
 
 ---
 

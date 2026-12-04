@@ -10,7 +10,7 @@ export function browserModelName(): string {
 /**
  * Stagehand picks its client from the text before the first slash. Prefixing the OpenRouter slug
  * with `openai/` keeps that client on the OpenAI-compatible API and sends the full slug
- * (`openai/gpt-5.4`) as the model id.
+ * (`anthropic/claude-sonnet-5.5`) as the model id.
  */
 function stagehandModelName(slug: string): string {
   return `openai/${slug}`;

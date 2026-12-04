@@ -24,7 +24,7 @@ that update on a schedule.
 | UI | Tailwind CSS 4, shadcn/ui (base-nova, @base-ui/react), lucide-react, recharts, react-grid-layout |
 | Database | PostgreSQL on CloudHike.dev + Drizzle ORM |
 | Auth | In-app email and password (scrypt hashes, database sessions) |
-| Agents | OpenAI Agents SDK through OpenRouter (default model `openai/gpt-5.4`) |
+| Agents | OpenAI Agents SDK through OpenRouter (default model `anthropic/claude-sonnet-5.5`) |
 | Browser | Browserbase + Stagehand 3.7.3 |
 | Apps | Composio (hosted MCP) |
 | Background jobs | CloudHike Jobs |

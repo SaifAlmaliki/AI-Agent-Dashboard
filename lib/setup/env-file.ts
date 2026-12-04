@@ -85,6 +85,6 @@ export function generatedDefaults(origin: string): Record<string, string> {
   const out: Record<string, string> = {};
   if (!process.env.AGENT_SECRETS_KEY) out.AGENT_SECRETS_KEY = randomBytes(32).toString("base64");
   if (!process.env.NEXT_PUBLIC_APP_URL) out.NEXT_PUBLIC_APP_URL = origin;
-  if (!process.env.OPENROUTER_MODEL) out.OPENROUTER_MODEL = "openai/gpt-5.4";
+  if (!process.env.OPENROUTER_MODEL) out.OPENROUTER_MODEL = "anthropic/claude-sonnet-5.5";
   return out;
 }

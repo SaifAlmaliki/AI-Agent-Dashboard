@@ -181,7 +181,7 @@ const MODEL_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:@+-]*$/
 
 const KEY_RULES: Record<(typeof API_KEY_FIELDS)[number], (v: string) => string | null> = {
   OPENROUTER_API_KEY: (v) => (v.startsWith("sk-or-") ? null : "An OpenRouter key starts with sk-or-."),
-  OPENROUTER_MODEL: (v) => (MODEL_SLUG.test(v) ? null : "Use an OpenRouter model slug, such as openai/gpt-5.4."),
+  OPENROUTER_MODEL: (v) => (MODEL_SLUG.test(v) ? null : "Use an OpenRouter model slug, such as anthropic/claude-sonnet-5.5."),
   BROWSERBASE_API_KEY: (v) => (v.startsWith("bb_") ? null : "A Browserbase key starts with bb_."),
   COMPOSIO_API_KEY: (v) => (v.startsWith("ak_") ? null : "Use a Composio project key (ak_…), not a consumer key."),
   JOBS_TARGET_URL: (v) => (/^https:\/\/[^\s/]+/.test(v) ? null : "Use a public https URL, such as a tunnel."),

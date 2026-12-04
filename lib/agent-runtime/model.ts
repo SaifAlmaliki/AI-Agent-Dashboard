@@ -9,8 +9,8 @@ export type ResolvedModel = { model: Model; modelSettings: ModelSettings; name: 
 /** OpenRouter's OpenAI-compatible API. Agents, web search and the browser all use it. */
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
-/** Used when `OPENROUTER_MODEL` is unset. Any OpenRouter slug works, for example `anthropic/claude-sonnet-4.6`. */
-export const DEFAULT_OPENROUTER_MODEL = "openai/gpt-5.4";
+/** Used when `OPENROUTER_MODEL` is unset. Any OpenRouter slug works, for example `openai/gpt-5.4`. */
+export const DEFAULT_OPENROUTER_MODEL = "anthropic/claude-sonnet-5.5";
 
 const MODEL_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:@+-]*$/;
 
@@ -35,7 +35,7 @@ export function getOpenRouterModel(): string {
   const raw = process.env.OPENROUTER_MODEL?.trim();
   if (!raw) return DEFAULT_OPENROUTER_MODEL;
   if (!MODEL_SLUG.test(raw)) {
-    throw new Error("OPENROUTER_MODEL must be an OpenRouter slug such as openai/gpt-5.4.");
+    throw new Error("OPENROUTER_MODEL must be an OpenRouter slug such as anthropic/claude-sonnet-5.5.");
   }
   return raw;
 }
@@ -70,7 +70,7 @@ export async function resolveAgentModel(): Promise<ResolvedModel> {
   }
 
   const model = await new OpenAIProvider({ openAIClient: client, useResponses: true }).getModel(name);
-  // `openai/gpt-5.4` → `gpt-5.4`. The SDK's check only recognizes the bare name.
+  // `anthropic/claude-sonnet-5.5` → `claude-sonnet-5.5`. The SDK's check only recognizes the bare name.
   const bare = name.slice(name.indexOf("/") + 1);
   const modelSettings: ModelSettings = {
     store: false,

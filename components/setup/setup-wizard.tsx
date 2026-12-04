@@ -493,8 +493,8 @@ const KEY_FIELDS: {
   {
     name: "OPENROUTER_MODEL",
     label: "OpenRouter model",
-    placeholder: "openai/gpt-5.4",
-    help: "Optional. Any model slug from OpenRouter. Leave blank to keep openai/gpt-5.4.",
+    placeholder: "anthropic/claude-sonnet-5.5",
+    help: "Optional. Any model slug from OpenRouter. Leave blank to keep anthropic/claude-sonnet-5.5.",
     href: "https://openrouter.ai/models",
     type: "text",
   },

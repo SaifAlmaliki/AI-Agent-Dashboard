@@ -20,7 +20,7 @@
 - **In-app auth** (`lib/auth/*`, `lib/session.ts`): email + password, scrypt hashes, sessions in the DB (cookie holds a random token, only its SHA-256 is stored; 7-day sliding).
   B2B: one installation per client company. No public sign-up: admins create accounts (roles `admin` / `member`); the first admin comes from `npm run create-admin` or the setup wizard.
 - **OpenAI Agents SDK** (`@openai/agents`, `openai`, `zod`): agent runtime. Every agent runs through **OpenRouter**
-  (`OPENROUTER_API_KEY`, model `OPENROUTER_MODEL`, default `openai/gpt-5.4`) on OpenRouter's Responses API (`lib/agent-runtime/model.ts`).
+  (`OPENROUTER_API_KEY`, model `OPENROUTER_MODEL`, default `anthropic/claude-sonnet-5.5`) on OpenRouter's Responses API (`lib/agent-runtime/model.ts`).
   No user-supplied models or keys. Web search uses OpenRouter's `openrouter:web_search` tool. The cloud browser uses the same key and model.
   `undici` (connection-time address checks), `parse5` (webpage text)
 - **Browserbase** cloud browser: `@browserbasehq/sdk` + `@browserbasehq/stagehand` pinned to 3.7.3 (v4 needs Node 22.18+ and an uploaded extension).
@@ -37,7 +37,7 @@
 ## Env vars (`.env`, template in `.env.example`)
 `.env`: `NEXT_PUBLIC_APP_URL` · `.env.local` (secrets, from CloudHike `get_environment`): `DATABASE_URL` (pooled, app),
 `DIRECT_URL` (drizzle-kit; `create-admin` falls back to it when `DATABASE_URL` is unset), no auth keys (sign-in is in-app),
-`OPENROUTER_API_KEY` (agents, web search, cloud browser), `OPENROUTER_MODEL` (default `openai/gpt-5.4`), `AGENT_SECRETS_KEY` (seals approval-card tokens;
+`OPENROUTER_API_KEY` (agents, web search, cloud browser), `OPENROUTER_MODEL` (default `anthropic/claude-sonnet-5.5`), `AGENT_SECRETS_KEY` (seals approval-card tokens;
 32 bytes base64), `BROWSERBASE_API_KEY`,
 `COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `CLOUDHIKE_CLIENT_ID`/`CLOUDHIKE_CLIENT_SECRET` (optional, setup's one-click connect), `JOBS_API_URL`, `JOBS_API_KEY`, `JOBS_TIMEOUT_SECONDS` (optional; default 300, max 1800), `JOBS_TARGET_URL` (optional public URL; jobs are off on localhost without it)
 
@@ -347,4 +347,5 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-11-30 — Delete an agent from the sidebar, the chat bar and the agent panel. The row cascades; Jobs schedules and the browser context are removed; token usage stays.
 - 2026-12-01 — Renamed the product to blyzk. Slogan “the intelligence behind industry” sits under the wordmark. Public domain is blyzk.com.
 - 2026-12-04 — Removed Free/Pro billing for B2B: plan page, Upgrade to Pro, TubeGuruji, and agent/widget/token caps. `users.plan` dropped. Usage stays. `/dashboard/settings/plan` redirects to usage.
+- 2026-12-04 — Default OpenRouter model is `anthropic/claude-sonnet-5.5` (agents, web search, cloud browser).
 - 2026-12-04 — In-app auth: email + password with admin-managed accounts (roles admin/member, no public sign-up), DB sessions (7-day sliding), forced password change on first sign-in or reset, Settings → Account and Users (add, reset password, role, disable, delete), `npm run create-admin` and a setup-wizard admin step. Disabled users' background work is skipped; deleting a user also removes their Composio connections, browser logins and Jobs schedules. CloudHike Auth, Google and GitHub sign-in removed (`AUTH_*` env vars gone).
