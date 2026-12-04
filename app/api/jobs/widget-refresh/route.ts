@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { wasRunHandled } from "@/lib/agent-tasks";
+import { isUserActive } from "@/lib/auth/users";
 import { verifyJobSignature } from "@/lib/jobs";
 import { claimWidgetUpdate, runWidgetUpdate } from "@/lib/widgets/refresh";
 import { getWidgetRow } from "@/lib/widgets/store";
@@ -27,6 +28,7 @@ export async function POST(request: Request) {
   const widget = await getWidgetRow(body.data.widgetId);
   // A schedule that outlived its widget because deleting it failed, or one that couldn't be paused. There's nothing to do.
   if (!widget || widget.status !== "active" || !widget.scheduleEnabled) return Response.json({ skipped: true });
+  if (!(await isUserActive(widget.userId))) return Response.json({ skipped: true, reason: "user_disabled" });
 
   // Jobs can deliver a run twice, such as after a worker restart, and repeating it would run the task again.
   const runId = request.headers.get("x-cloudhike-run-id");

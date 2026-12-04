@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { wasRunHandled } from "@/lib/agent-tasks";
+import { isUserActive } from "@/lib/auth/users";
 import { verifyJobSignature } from "@/lib/jobs";
 import { fireScheduleFromJobs } from "@/lib/schedules/service";
 import { getScheduleRow } from "@/lib/schedules/store";
@@ -27,6 +28,7 @@ export async function POST(request: Request) {
   const schedule = await getScheduleRow(body.data.scheduleId);
   // Deleted, finished or paused, with a Jobs schedule that couldn't be stopped. There's nothing to do.
   if (!schedule || schedule.status !== "active" || !schedule.enabled) return Response.json({ skipped: true });
+  if (!(await isUserActive(schedule.userId))) return Response.json({ skipped: true, reason: "user_disabled" });
 
   // Jobs can deliver a run twice, such as after a worker restart, and repeating it would run the task again.
   const runId = request.headers.get("x-cloudhike-run-id");

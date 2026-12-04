@@ -4,6 +4,7 @@ import { describeRunError } from "@/lib/agent-runtime/errors";
 import { getJobTimeoutSeconds } from "@/lib/agent-runtime/limits";
 import { streamAgentReply } from "@/lib/agent-runtime/run";
 import { claimTask, finishTask } from "@/lib/agent-tasks";
+import { isUserActive } from "@/lib/auth/users";
 import { verifyJobSignature } from "@/lib/jobs";
 import { runScheduledTask } from "@/lib/schedules/service";
 import { getScheduleRow } from "@/lib/schedules/store";
@@ -32,6 +33,11 @@ export async function POST(request: Request) {
 
   const task = await claimTask(body.data.taskId);
   if (!task) return Response.json({ skipped: true });
+
+  if (!(await isUserActive(task.userId))) {
+    await finishTask(task.id, { error: "Skipped: this account is disabled." });
+    return Response.json({ skipped: true, reason: "user_disabled" });
+  }
 
   if (task.source === "schedule") {
     const schedule = task.scheduleId ? await getScheduleRow(task.scheduleId) : undefined;
