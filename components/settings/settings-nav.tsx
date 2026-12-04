@@ -4,7 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-const SECTIONS = [{ href: "/dashboard/settings/usage", label: "Usage" }];
+const SECTIONS = [
+  { href: "/dashboard/settings/usage", label: "Usage" },
+  { href: "/dashboard/settings/account", label: "Account" },
+];
 
 /** Section tabs under the Settings heading. */
 export function SettingsNav() {
