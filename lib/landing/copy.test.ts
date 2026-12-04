@@ -9,7 +9,7 @@ test("landing copy states the knowledge twin and skips the sales story", () => {
   for (const word of banned) {
     assert.equal(text.toLowerCase().includes(word.toLowerCase()), false, word);
   }
-  assert.match(text, /Find the cause on the line/);
+  assert.match(text, /Find the root cause on the line/);
   assert.match(text, /OPC UA and MQTT/);
   assert.match(text, /Connects to the line you already run/);
   assert.match(text, /One twin\. The logs behind the cause\./);
@@ -40,7 +40,7 @@ test("strip, steps, templates, and safety match the spec", () => {
   assert.deepEqual(templates.cards.map((c) => c.title), ["Line health", "Maintenance", "Quality"]);
   assert.equal(templates.blank, "Or start blank and let the twin suggest what to watch.");
   assert.equal(safety.items.length, 4);
-  assert.equal(hero.highlight, "cause");
+  assert.equal(hero.highlight, "root cause");
 });
 
 test("the systems answer counts connected apps and still names Gmail and Slack", () => {

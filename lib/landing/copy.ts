@@ -13,7 +13,7 @@ export const sourceStrip = {
 export const hero = {
   badge: "Knowledge twin",
   headlineBefore: "Find the ",
-  highlight: "cause",
+  highlight: "root cause",
   headlineAfter: " on the line",
   paragraph:
     "blyzk is the knowledge twin for your assets. It connects over OPC UA and MQTT, collects their logs, and matches them until the root cause is clear. Agents keep the board up to date, and nothing goes out until you approve it.",

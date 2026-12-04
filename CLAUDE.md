@@ -356,4 +356,5 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-12-04 — Landing spec only: knowledge-twin copy and a generated hero board. Page not changed yet.
 - 2026-12-04 — Landing knowledge-twin spec approved. Implementation plan written. Page not changed yet.
 - 2026-12-04 — Hero photograph is a cinematic production line with robots, replacing the product-board image.
+- 2026-12-04 — Landing headline highlight is "root cause", so the line reads "Find the root cause on the line".
 - 2026-12-04 — Landing page rewritten as a manufacturing knowledge twin (OPC UA, MQTT, asset logs, root cause) with a generated hero board.

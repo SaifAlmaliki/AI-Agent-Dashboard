@@ -36,9 +36,9 @@ Leave `lib/dashboard-options.ts`, `lib/apps/catalog.ts`, and the wizard alone.
 
 Badge, with the existing NEW pill: **Knowledge twin**
 
-Headline: **Find the cause on the line**
+Headline: **Find the root cause on the line**
 
-The word "cause" uses the existing blue gradient.
+The words "root cause" use the existing blue gradient.
 
 Paragraph:
 
