@@ -9,12 +9,15 @@ const SECTIONS = [
   { href: "/dashboard/settings/account", label: "Account" },
 ];
 
-/** Section tabs under the Settings heading. */
-export function SettingsNav() {
+const USERS_SECTION = { href: "/dashboard/settings/users", label: "Users" };
+
+/** Section tabs under the Settings heading. Users is for admins only. */
+export function SettingsNav({ isAdmin }: { isAdmin: boolean }) {
   const pathname = usePathname();
+  const sections = isAdmin ? [...SECTIONS, USERS_SECTION] : SECTIONS;
   return (
     <nav aria-label="Settings sections" className="-mb-px flex gap-5">
-      {SECTIONS.map(({ href, label }) => {
+      {sections.map(({ href, label }) => {
         const active = pathname.startsWith(href);
         return (
           <Link

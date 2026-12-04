@@ -91,3 +91,18 @@ export async function disconnectApp(userId: string, slug: string): Promise<void>
   const accounts = await listAccounts(userId, [slug]);
   await Promise.all(accounts.map((account) => composio.connectedAccounts.delete(account.id)));
 }
+
+/** Removes every account this user has with Composio, expired and disabled ones included. Errors propagate. */
+export async function disconnectAllApps(userId: string): Promise<void> {
+  if (!areAppsAvailable()) return;
+  const composio = getComposio();
+  const ids: string[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const result = await composio.connectedAccounts.list({ userIds: [userId], limit: 100, cursor });
+    ids.push(...result.items.map((account) => account.id));
+    cursor = result.nextCursor ?? undefined;
+    if (!cursor) break;
+  }
+  await Promise.all(ids.map((id) => composio.connectedAccounts.delete(id)));
+}
