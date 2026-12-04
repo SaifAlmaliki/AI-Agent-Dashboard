@@ -12,7 +12,7 @@ export default defineConfig({
     // DIRECT_URL bypasses the pooler, which is what migrations want.
     url: process.env.DIRECT_URL || process.env.DATABASE_URL!,
   },
-  // Only manage `public`; CloudHike Auth owns the `auth` schema.
+  // Only manage `public`; leave any other schema alone.
   schemaFilter: ["public"],
   tablesFilter: ["!pg_stat_monitor*", "!pg_stat_statements*"],
 });

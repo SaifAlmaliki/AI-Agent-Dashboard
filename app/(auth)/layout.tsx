@@ -1,4 +1,4 @@
-﻿import { redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { AuthShowcase } from "@/components/auth/auth-showcase";
 import { Logo } from "@/components/brand/logo";
 import { getSessionAllowingPasswordChange } from "@/lib/session";

@@ -15,8 +15,10 @@
 - **Tailwind CSS 4.2** (CSS-first config in `app/globals.css`, no tailwind.config) + `tw-animate-css`
 - **shadcn/ui** style `base-nova`, built on **@base-ui/react** (not Radix), icons: `lucide-react`
 - **Drizzle ORM 0.45** + `postgres` driver → PostgreSQL; `drizzle-kit` for migrations
-- **CloudHike.dev** — hosted Postgres + Auth (HTTP API: email/password, Google, GitHub). Project
+- **CloudHike.dev** — hosted Postgres + Jobs. Project
   `ai-agentic-dashboard` (id ac95f51a-55d4-447d-af54-3da554f19571), env `production`. MCP server `cloudhike`.
+- **In-app auth** (`lib/auth/*`, `lib/session.ts`): email + password, scrypt hashes, sessions in the DB (cookie holds a random token, only its SHA-256 is stored; 7-day sliding).
+  B2B: one installation per client company. No public sign-up: admins create accounts (roles `admin` / `member`); the first admin comes from `npm run create-admin` or the setup wizard.
 - **OpenAI Agents SDK** (`@openai/agents`, `openai`, `zod`): agent runtime. Every agent runs through **OpenRouter**
   (`OPENROUTER_API_KEY`, model `OPENROUTER_MODEL`, default `openai/gpt-5.4`) on OpenRouter's Responses API (`lib/agent-runtime/model.ts`).
   No user-supplied models or keys. Web search uses OpenRouter's `openrouter:web_search` tool. The cloud browser uses the same key and model.
@@ -30,11 +32,11 @@
 - Path alias: `@/*` → project root
 
 ## Scripts
-`npm run dev` · `build` · `start` · `lint` · `db:generate` · `db:push` · `db:studio`
+`npm run dev` · `build` · `start` · `lint` · `test` (node --test over `lib/**/*.test.ts`) · `create-admin` (flags `--name --email --password`; prints a generated password if omitted) · `db:generate` · `db:push` · `db:studio`
 
 ## Env vars (`.env`, template in `.env.example`)
 `.env`: `NEXT_PUBLIC_APP_URL` · `.env.local` (secrets, from CloudHike `get_environment`): `DATABASE_URL` (pooled, app),
-`DIRECT_URL` (drizzle-kit), `AUTH_URL`, `AUTH_PUBLISHABLE_KEY`, `AUTH_SECRET_KEY` (server only),
+`DIRECT_URL` (drizzle-kit; `create-admin` falls back to it when `DATABASE_URL` is unset), no auth keys (sign-in is in-app),
 `OPENROUTER_API_KEY` (agents, web search, cloud browser), `OPENROUTER_MODEL` (default `openai/gpt-5.4`), `AGENT_SECRETS_KEY` (seals approval-card tokens;
 32 bytes base64), `BROWSERBASE_API_KEY`,
 `COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `CLOUDHIKE_CLIENT_ID`/`CLOUDHIKE_CLIENT_SECRET` (optional, setup's one-click connect), `JOBS_API_URL`, `JOBS_API_KEY`, `JOBS_TIMEOUT_SECONDS` (optional; default 300, max 1800), `JOBS_TARGET_URL` (optional public URL; jobs are off on localhost without it)
@@ -44,27 +46,29 @@
 app/
   layout.tsx                         Root layout; fonts Plus Jakarta Sans (--font-jakarta → font-sans/heading)
                                      + Geist Mono (--font-geist-mono → font-mono); title template
-  page.tsx                           Not configured (no DATABASE_URL/AUTH_*) → <SetupScreen>; else landing page (blyzk): sticky nav, hero, <ProductPreview>, app marquee, features bento,
+  page.tsx                           Not configured (no DATABASE_URL) → <SetupScreen>; else landing page (blyzk): sticky nav, hero, <ProductPreview>, app marquee, features bento,
                                      how it works, templates, safety, FAQ (<details>), CTA, footer; CTA → /dashboard if signed in
   globals.css                        Tailwind v4 imports, @theme tokens, BLUE theme light/dark vars (primary #2563eb),
                                      radius .875rem, `bg-dots` utility, `animate-float` / `animate-marquee` (landing)
   setup/page.tsx                     /setup: first-time setup again (dev + localhost only; 404 elsewhere once configured)
   setup/actions.ts                   Setup Server Actions (all dev + localhost only): connect with a workspace key, list/create CloudHike project,
-                                     deploy postgres+auth(+jobs), poll status, merge the project's .env into .env.local, drizzle-kit push, save API keys
+                                     deploy postgres(+jobs), poll status, merge the project's .env into .env.local, drizzle-kit push, save API keys, create the first admin (refused once an admin exists)
   api/setup/cloudhike/start, callback  "Connect to CloudHike" OAuth: start sets a state cookie → cloudhike.dev/connect; callback checks state,
                                      exchanges the code, keeps the token in an httpOnly cookie (2h), back to /setup?setup=…
-  (auth)/actions.ts                  Server Actions: signInAction, signUpAction, completeSocialSignIn(token), signOutAction
+  (auth)/actions.ts                  Server Actions: signInAction (generic error, lockout after 5 wrong → 15 min, disabled users refused), signOutAction
   (auth)/layout.tsx                  Split screen: form left, blue showcase panel right (lg+); redirects if signed in, or to / if not configured
-  (auth)/sign-in, (auth)/sign-up     Pages → <AuthForm mode> (Google, GitHub, email/password)
-  auth/callback/page.tsx             OAuth return URL; <SocialCallback> reads #token from fragment
+  (auth)/sign-in                     Page → <AuthForm> (email/password only; no sign-up page)
+  change-password/page.tsx, actions.ts  Forced (and voluntary) password change; the only page a mustChangePassword user can use. Revokes their other sessions
   dashboard/(workspace)/layout.tsx   App shell (requireUser; no dashboard → /dashboard/create): SidebarProvider
                                      (sidebar_state cookie) + <AppSidebar agents> + <DashboardHeader>
   dashboard/(workspace)/page.tsx     /dashboard: <DashboardCanvas> (background, title, Customize, <WidgetGrid>)
   dashboard/(workspace)/apps/page.tsx  Apps page: all apps, status, search/filter, details dialog with connect/disconnect
   dashboard/apps/connected/page.tsx  Where an app's sign-in returns to; closes itself (outside the shell)
   dashboard/(workspace)/agents/[agentId]/page.tsx  Agent page: chat + config panel (sheet below lg); 404 if not the user's agent
-  dashboard/(workspace)/settings/    layout (heading), page → redirects to usage (the only section)
+  dashboard/(workspace)/settings/    layout (heading, <SettingsNav>), page → redirects to usage; tabs Usage, Account, Users (admins only)
     usage/page.tsx                   ?range=7|30|90: token usage report → <UsageView>
+    account/page.tsx                 Own name, email + <ChangePasswordForm> (current + new password; signs out other devices)
+    users/page.tsx, actions.ts       Admin only (requireAdmin; members get 404): <UsersTable> + <AddUserDialog>. Actions: add, reset password, set role, enable/disable, delete (+ outside cleanup warnings), generate password
                                      /dashboard/settings/plan redirects to usage (the plan page was removed)
   dashboard/actions.ts               selectDashboardAction(id) → sets active_dashboard cookie (ownership checked);
                                      createAgentAction(input) → validate, insert (no model choice), revalidatePath /dashboard layout;
@@ -78,7 +82,7 @@ app/
   api/apps/route.ts                  GET the user's connections
   api/apps/[app]/route.ts            GET status (polled while connecting), POST start connecting (returns sign-in URL), DELETE disconnect
   api/agents/[agentId]/tasks/route.ts    GET latest background tasks (also marks tasks whose job died as failed)
-  api/jobs/agent-tasks/route.ts      POST from CloudHike Jobs (HMAC signature checked): runs a queued task or a widget update, saves the result
+  api/jobs/agent-tasks/route.ts      POST from CloudHike Jobs (HMAC signature checked): runs a queued task or a widget update, saves the result; all three Jobs routes skip disabled users
   api/jobs/widget-refresh/route.ts   POST from a widget's cron schedule in Jobs (signature checked): runs its update; a widget that's gone or paused, or a run delivered twice, is skipped
   api/jobs/scheduled-task/route.ts   POST from a scheduled task's cron schedule in Jobs (signature checked): same skips, plus proposed and finished ones
   api/agents/[agentId]/schedules/route.ts  GET the panel's Scheduling data (?runs= for more history); also clears dead runs and, without Jobs, starts what's due
@@ -95,11 +99,13 @@ app/
   api/widgets/[widgetId]/select/route.ts   POST {design}: activates at Medium on the active dashboard, starts the schedule; or applies an edit proposal to its widget (single-use)
   dashboard/create/page.tsx          Wizard host; onboarding (sign-out) or "Back to dashboard" if user has one
   dashboard/create/actions.ts        createDashboardAction({name,icon,color,template}) → insert, make active, redirect
-proxy.ts                             Next 16 proxy: not configured (no AUTH_URL) → / (setup); /dashboard/* without session cookie → /sign-in (optimistic)
+proxy.ts                             Next 16 proxy: not configured (no DATABASE_URL) → / (setup); /dashboard/* and /change-password without session cookie → /sign-in (optimistic); refreshes the cookie's 7-day maxAge
+scripts/create-admin.ts              `npm run create-admin`: plain Node script (no `@/` imports); creates the first admin, or promotes an existing email after a y/N prompt
 db/
   index.ts                           `db` = drizzle(postgres-js, schema), created on first use (so setup's new DATABASE_URL works without a restart); re-exports schema
-  schema.ts                          public.users(id text = CloudHike user id, name, email unique, image,
-                                     emailVerified, createdAt, updatedAt, lastSignInAt),
+  schema.ts                          public.users(id text = generated uuid, name, email unique (lowercased), image, passwordHash (scrypt), role admin|member,
+                                     mustChangePassword, disabledAt, failedSignIns, lockedUntil, createdAt, updatedAt, lastSignInAt),
+                                     sessions(id = SHA-256 of the cookie token, userId→users.id cascade, createdAt, expiresAt),
                                      dashboards(id uuid, userId→users.id, name, icon, color, template='blank', appearance?,
                                      createdAt, updatedAt),
                                      agents(id uuid, userId→users.id, name, avatar, color, instructions?, createdAt, updatedAt),
@@ -112,18 +118,24 @@ db/
                                      agent_tasks(id, agentId, userId, title, prompt, status, result, error, jobRunId, source chat|widget|schedule, widgetId?, scheduleId?, usedBrowser, actionsTaken, createdAt, finishedAt; one active run per widget and per schedule),
                                      agent_messages(id, seq = order + cursor, agentId, userId, role, content, display, attachments[], steps[], logins, cards, workLog, failed, touchedPrivateData, createdAt),
                                      agent_approvals(id = card id, agentId, userId, decision, ok, message, createdAt). Pushed to DB.
-                                     CloudHike Auth owns the `auth` schema (drizzle schemaFilter = public)
+                                     drizzle schemaFilter = public
 lib/
-  setup/status.ts                    isAppConfigured, readSetupStatus (booleans only, never values), canRunSetup (dev + loopback host), requestOrigin
+  setup/status.ts                    isAppConfigured (DATABASE_URL), hasActiveAdmin, readSetupStatus (booleans only, never values), canRunSetup (dev + loopback host), requestOrigin
   setup/env-file.ts                  parseDotenv, updateEnvLocal (replaces keys in place, keeps the rest, blank = keep), generatedDefaults (AGENT_SECRETS_KEY, APP_URL, OPENROUTER_MODEL)
   setup/cloudhike-api.ts             CloudHike workspace API (/api/v1 projects, services, env) + Connect OAuth (BUNDLED_CONNECT_APP, or CLOUDHIKE_CLIENT_ID/SECRET), setup token cookie
   usage/meter.ts                     createUsageMeter: per-run token totals (SDK Usage, Stagehand metrics, web search response.usage)
   usage/store.ts                     recordUsage (end of every run), getUsageReport (totals, daily UTC, by agent/model/source/kind, activity)
   usage/format.ts                    formatTokens
   apps/catalog.ts                    Client-safe: APPS (26, all Composio-managed sign-in), categories, findApp, appForAction, actionLabel, status types. Add apps here
-  apps/composio.ts                   Server: getAppsSetupIssue, getAppConnections/getAppConnection, startAppConnection, disconnectApp, AppsError
-  cloudhike-auth.ts                  CloudHike Auth API: signUpEmail, signInEmail, getAuthSession, signOutToken, socialSignInUrl
-  session.ts                         HTTP-only `session_token` cookie: set/clear, getSession() (cached), requireUser()
+  apps/composio.ts                   Server: getAppsSetupIssue, getAppConnections/getAppConnection, startAppConnection, disconnectApp, disconnectAllApps(userId) (used when an admin deletes a user), AppsError
+  auth/password.ts                   scrypt hashPassword/verifyPassword, passwordProblem (8–128 chars), generatePassword
+  auth/policy.ts                     normalizeEmail, lockout (5 wrong → 15 min), afterFailedSignIn/isLocked, checkUserChange (admins can't demote/disable/delete themselves or the last active admin)
+  auth/tokens.ts                     newSessionToken, hashToken (SHA-256)
+  auth/sessions.ts                   createSession, findSession (7-day sliding, drops disabled users), deleteSession, revokeUserSessions(userId, exceptToken?)
+  auth/users.ts                      AuthUser, UserInputError, toAuthUser, findUserByEmail, createUser, countUsers, countActiveAdmins, isUserActive
+  auth/delete-user.ts                deleteUser: removes agents' Jobs schedules + cloud browser logins + Composio connections (best effort, returns warnings), then the user row (everything else cascades)
+  auth/*.test.ts                     `npm test` unit tests (password, policy, tokens)
+  session.ts                         HTTP-only `session_token` cookie: setSessionCookie/clearSessionCookie, getSession() (null while a password change is pending), getSessionAllowingPasswordChange, requireUser(), requireAdmin() (404 for members)
   auth-constants.ts                  SESSION_COOKIE (edge-safe, used by proxy)
   dashboards.ts                      getUserDashboards / getUserDashboard (first) / getActiveDashboard (cookie
                                      `active_dashboard`, falls back to first) — cached; setActiveDashboardCookie
@@ -180,14 +192,12 @@ lib/
     endpoint.ts                      assertPublicHost, publicOnlyFetch (checks addresses at connect time); normalizeBaseUrl/assertPublicEndpoint/guardedFetch now unused
     errors.ts                        AgentRunError, describeRunError (user-safe messages; never forwards provider error text)
     protocol.ts                      AgentChatMessage, AgentStreamEvent, ChatCard, MessagePage, applyRunEvent (shared with the browser)
-  users.ts                           syncUser(authUser) — upsert into public.users on every sign-in/up
-  social-urls.ts                     Google/GitHub start URLs returning to {NEXT_PUBLIC_APP_URL}/auth/callback
   utils.ts                           `cn()` (clsx + tailwind-merge)
   highlighter.tsx                    Shiki core highlighter: loadHighlighter(lang), highlightCode(code, lang)
 hooks/
   use-mobile.ts                      useIsMobile() (<768px)
   use-highlighted-code.ts            useHighlightedCode(value, lang) — streaming-aware shiki highlighting
-components/auth/                     auth-form.tsx (client, useActionState), social-callback.tsx
+components/auth/                     auth-form.tsx (client, useActionState; sign-in), auth-showcase.tsx, change-password-form.tsx (forced + settings)
 components/dashboard/                create-dashboard-wizard.tsx (client, 2 steps: details → template),
                                      template-preview.tsx (placeholder wireframes per template),
                                      app-sidebar.tsx (client; collapsible="icon": logo, dashboard switcher, Dashboard nav,
@@ -209,8 +219,8 @@ components/widgets/customize/        controls.tsx (sliders, segmented, color + b
                                      live draft preview, Duplicate/Lock/Reset), dashboard-customize-drawer.tsx, dashboard-canvas.tsx (background + header + grid)
 components/schedules/                schedule-fields.tsx (the form), schedule-card.tsx (chat card), schedule-dialog.tsx (edit a task or widget schedule), scheduling-panel.tsx (Widget Scheduling, Regular Scheduling, History tabs, toggles), api.ts
 components/setup/                    setup-screen.tsx (server: wizard, or manual steps when setup can't run), setup-wizard.tsx (client: 1 connect, 2 project + services
-                                     + env + tables, 3 API keys, 4 create account)
-components/settings/                settings-nav.tsx (Usage), usage-view.tsx (stats, breakdown tables, activity), usage-chart.tsx (daily token bars, one series)
+                                     + env + tables, 3 API keys, 4 create the first admin, 5 finish)
+components/settings/                settings-nav.tsx (Usage, Account, Users for admins), users-table.tsx (rows, role/status badges, row menu, delete confirm), add-user-dialog.tsx (AddUserDialog + ResetPasswordDialog; generated password shown once), usage-view.tsx (stats, breakdown tables, activity), usage-chart.tsx (daily token bars, one series)
 components/apps/                     apps-directory.tsx (Apps page UI + details dialog), app-logo.tsx, connect-button.tsx, use-app-connect.ts (popup + polling),
                                      app-connected-notice.tsx
 components/dashboard/chat-cards.tsx  AppConnectCard, PastConnectCard, AppApprovalCard, ResultCardView (generative UI in chat)
@@ -240,8 +250,8 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - DB access only via `import { db } from "@/db"`; schema changes → `npm run db:generate` / `db:push`.
 
 ## Known Issues / TODO
-- [ ] CloudHike dashboard → Auth: add `http://localhost:3000` (+ prod URL) to "Sites users can return to";
-      choose Shared/own OAuth creds for Google & GitHub.
+- [ ] Create the first admin on each installation: `npm run create-admin` (or the setup wizard). No public sign-up; no password-reset email (an admin resets it in Settings → Users).
+- [ ] The old CloudHike Auth service and its keys are in git history: rotate the database password and Jobs key, delete the project's Auth service in the CloudHike dashboard, and delete the orphaned Jobs schedule 59251432-6a35-44c5-8755-abc736f1bd9a.
 - [ ] No ThemeProvider yet (dark tokens exist, no toggle).
 - [ ] `npm run lint` broken: `next lint` removed in Next 16 → switch script to `eslint .`.
 - [ ] UI-only (no handlers yet): Settings, Profile.
@@ -337,3 +347,4 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-11-30 — Delete an agent from the sidebar, the chat bar and the agent panel. The row cascades; Jobs schedules and the browser context are removed; token usage stays.
 - 2026-12-01 — Renamed the product to blyzk. Slogan “the intelligence behind industry” sits under the wordmark. Public domain is blyzk.com.
 - 2026-12-04 — Removed Free/Pro billing for B2B: plan page, Upgrade to Pro, TubeGuruji, and agent/widget/token caps. `users.plan` dropped. Usage stays. `/dashboard/settings/plan` redirects to usage.
+- 2026-12-04 — In-app auth: email + password with admin-managed accounts (roles admin/member, no public sign-up), DB sessions (7-day sliding), forced password change on first sign-in or reset, Settings → Account and Users (add, reset password, role, disable, delete), `npm run create-admin` and a setup-wizard admin step. Disabled users' background work is skipped; deleting a user also removes their Composio connections, browser logins and Jobs schedules. CloudHike Auth, Google and GitHub sign-in removed (`AUTH_*` env vars gone).

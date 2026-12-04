@@ -17,7 +17,7 @@ Accounts you'll need:
 
 | Service | Needed for | Required? |
 |---------|-----------|-----------|
-| [CloudHike.dev](https://cloudhike.dev) | Postgres database, sign-in, background jobs | **Yes** |
+| [CloudHike.dev](https://cloudhike.dev) | Postgres database, background jobs | **Yes** |
 | [OpenRouter](https://openrouter.ai) | Agents, web search, cloud browser | **Yes** |
 | [Browserbase](https://browserbase.com) | Cloud browser tools | Optional |
 | [Composio](https://composio.dev) | Connected apps (Gmail, Slack, …) | Optional |
@@ -47,10 +47,11 @@ works in development on localhost. You can reopen it later at `/setup`.
 
 1. **Connect CloudHike.dev.** Paste a workspace API key (CloudHike → Settings → API & apps). One-click
    connect also works if a developer app is configured (see `CLOUDHIKE_CLIENT_ID` below).
-2. **Project and services.** Pick or create a project. The wizard deploys Postgres, Auth and (optionally)
+2. **Project and services.** Pick or create a project. The wizard deploys Postgres and (optionally)
    Jobs, waits until they're ready, writes their values into `.env.local` and creates the database tables.
 3. **API keys.** Enter your OpenRouter key (required) and, if you have them, Browserbase and Composio keys. The model defaults to `openai/gpt-5.4`; set another OpenRouter slug if you want a different one.
-4. **Create your account.** Sign up, then create your first dashboard.
+4. **Create the first admin.** Enter a name, email and password for the admin account. Then sign in and create
+   your first dashboard. Anyone else is added by an admin in **Settings → Users**; there is no public sign-up.
 
 When it finishes, restart `npm run dev` so every part of the app picks up the new `.env.local`.
 
@@ -69,12 +70,10 @@ Both files are git-ignored. Never commit them.
 
 ### 4.2 Create the CloudHike.dev project
 
-1. In the CloudHike dashboard, create a project and deploy **Postgres** and **Auth** (plus **Jobs** if you
+1. In the CloudHike dashboard, create a project and deploy **Postgres** (plus **Jobs** if you
    want scheduled updates and background tasks).
-2. Copy the project's environment values into `.env.local`: `DATABASE_URL`, `DIRECT_URL`, `AUTH_URL`,
-   `AUTH_PUBLISHABLE_KEY`, `AUTH_SECRET_KEY` and, for Jobs, `JOBS_API_URL` and `JOBS_API_KEY`.
-3. In **Auth → Sites users can return to**, add `http://localhost:3000` (and your production URL later).
-4. For Google and GitHub sign-in, choose shared or your own OAuth credentials in the Auth settings.
+2. Copy the project's environment values into `.env.local`: `DATABASE_URL`, `DIRECT_URL` and, for Jobs,
+   `JOBS_API_URL` and `JOBS_API_KEY`.
 
 ### 4.3 Add the AI keys and app secret
 
@@ -91,16 +90,25 @@ Put it in `AGENT_SECRETS_KEY`, then add `OPENROUTER_API_KEY` and any optional ke
 npm run db:push
 ```
 
-This creates the tables in `db/schema.ts` in the `public` schema. CloudHike Auth owns the `auth` schema, which
-drizzle-kit leaves alone.
+This creates the tables in `db/schema.ts` in the `public` schema.
 
-### 4.5 Run
+### 4.5 Create the first admin
+
+```bash
+npm run create-admin
+```
+
+It asks for a name and email, and prints a generated password. You can also pass `--name`, `--email` and
+`--password`. If the email already has an account, it offers to make that account an admin.
+Admins add everyone else in **Settings → Users**. People are forced to change their password on first sign-in.
+
+### 4.6 Run
 
 ```bash
 npm run dev
 ```
 
-Open http://localhost:3000, sign up and create your first dashboard.
+Open http://localhost:3000, sign in and create your first dashboard.
 
 ---
 
@@ -111,9 +119,6 @@ Open http://localhost:3000, sign up and create your first dashboard.
 | `NEXT_PUBLIC_APP_URL` | ✅ | App's public URL (`http://localhost:3000` in dev). Lives in `.env` |
 | `DATABASE_URL` | ✅ | Pooled Postgres URL used by the app |
 | `DIRECT_URL` | ✅ | Direct Postgres URL used by drizzle-kit |
-| `AUTH_URL` | ✅ | CloudHike Auth endpoint |
-| `AUTH_PUBLISHABLE_KEY` | ✅ | CloudHike Auth publishable key |
-| `AUTH_SECRET_KEY` | ✅ | CloudHike Auth secret (server only) |
 | `AGENT_SECRETS_KEY` | ✅ | 32 bytes, base64. Seals approval-card tokens |
 | `OPENROUTER_API_KEY` | ✅ | Agents, web search and the cloud browser |
 | `OPENROUTER_MODEL` | — | OpenRouter model slug. Defaults to `openai/gpt-5.4` |
@@ -155,8 +160,8 @@ Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `anthropic/claude-son
 1. Deploy to a host that allows long requests (agent and job routes can run 5 to 60 minutes).
    Vercel works if your plan allows long function durations.
 2. Set every variable from section 5 in the host's settings. Set `NEXT_PUBLIC_APP_URL` to `https://blyzk.com`.
-3. Add the production URL to CloudHike **Auth → Sites users can return to**.
-4. Run `npm run db:push` once against the production database (from your machine, with that `DIRECT_URL`).
+3. Run `npm run db:push` once against the production database (from your machine, with that `DIRECT_URL`).
+4. Run `npm run create-admin` once against it too (with that `DATABASE_URL` in `.env.local`) to create the first admin.
 5. The setup wizard is off in production. Configure everything through env vars.
 
 ---
@@ -165,8 +170,8 @@ Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `anthropic/claude-son
 
 | Problem | Fix |
 |---------|-----|
-| Home page keeps showing the setup screen | `DATABASE_URL` or `AUTH_*` is missing from `.env.local`. Restart `npm run dev` after editing it |
-| Sign-in with Google/GitHub returns an error | Add your URL to CloudHike **Auth → Sites users can return to** |
+| Home page keeps showing the setup screen | `DATABASE_URL` is missing from `.env.local`. Restart `npm run dev` after editing it |
+| Can't sign in | Ask an admin to reset your password in **Settings → Users**. After 5 wrong passwords an account is locked for 15 minutes. No admin yet? Run `npm run create-admin` |
 | Apps page says "not set up" | `COMPOSIO_API_KEY` is missing or is a `ck_` consumer key. Use an `ak_` project key |
 | No browser tools in chat | `BROWSERBASE_API_KEY` isn't set, or `OPENROUTER_API_KEY` is missing |
 | Widgets don't update on their own locally | Jobs needs `JOBS_TARGET_URL` (a public tunnel). Otherwise they update when viewed |

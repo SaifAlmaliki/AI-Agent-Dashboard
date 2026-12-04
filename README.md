@@ -13,7 +13,8 @@ that update on a schedule.
 - **Live widgets**: an agent offers designs built from real data. You pick one, then drag, resize and restyle it on your dashboard.
 - **Scheduling**: widget updates and recurring tasks run on CloudHike Jobs cron schedules. Nothing starts until you confirm it.
 - **Usage**: token usage reports for chats, widgets, schedules and background tasks.
-- **First-time setup**: a wizard in the browser connects CloudHike.dev and fills in `.env.local` for you.
+- **Accounts**: email and password sign-in. Admins add people in Settings → Users (roles admin and member); there is no public sign-up.
+- **First-time setup**: a wizard in the browser connects CloudHike.dev, fills in `.env.local` and creates the first admin for you.
 
 ## Tech stack
 
@@ -22,7 +23,7 @@ that update on a schedule.
 | Framework | Next.js 16 (App Router, RSC), React 19, TypeScript |
 | UI | Tailwind CSS 4, shadcn/ui (base-nova, @base-ui/react), lucide-react, recharts, react-grid-layout |
 | Database | PostgreSQL on CloudHike.dev + Drizzle ORM |
-| Auth | CloudHike.dev Auth (email/password, Google, GitHub) |
+| Auth | In-app email and password (scrypt hashes, database sessions) |
 | Agents | OpenAI Agents SDK through OpenRouter (default model `openai/gpt-5.4`) |
 | Browser | Browserbase + Stagehand 3.7.3 |
 | Apps | Composio (hosted MCP) |
@@ -38,7 +39,8 @@ npm run dev
 ```
 
 Open http://localhost:3000. If the app isn't configured yet, the **setup wizard** opens and walks you through
-connecting CloudHike.dev, creating the database and auth, and adding your API keys.
+connecting CloudHike.dev, creating the database, adding your API keys and creating the first admin.
+Without the wizard, create the first admin with `npm run create-admin`.
 
 For the full guide, including manual setup, every environment variable, deployment and troubleshooting, see
 **[PROJECT_SETUP.md](PROJECT_SETUP.md)**.
@@ -50,6 +52,8 @@ For the full guide, including manual setup, every environment variable, deployme
 | `npm run dev` | Start the dev server on port 3000 |
 | `npm run build` | Production build |
 | `npm run start` | Run the production build |
+| `npm run create-admin` | Create the first admin account (or promote an existing email) |
+| `npm test` | Run the unit tests |
 | `npm run db:push` | Create or update database tables from `db/schema.ts` |
 | `npm run db:generate` | Generate SQL migrations |
 | `npm run db:studio` | Open Drizzle Studio to browse the database |
