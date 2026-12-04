@@ -238,6 +238,8 @@ components/ui/                       shadcn components (do not bulk-read):
   (AI/chat-oriented: attachment, bubble, message, message-scroller, code-block, marker,
    questionnaire, trace)
 README.md, PROJECT_SETUP.md            Overview + quick start; full setup guide (wizard, manual, env vars, deploy, troubleshooting)
+docs/superpowers/specs/2026-12-04-landing-knowledge-twin-design.md  Landing rewrite spec (approved). Page not changed until the plan is executed
+docs/superpowers/plans/2026-12-04-landing-knowledge-twin.md  Implementation plan for that landing rewrite
 PROMPTS.md                           Numbered build prompts (34 steps, rebuilt from the Progress Log) with what each builds
 drizzle.config.ts                    loads .env.local via @next/env; uses DIRECT_URL; schemaFilter public
 components.json                      shadcn config (aliases @/components, @/lib, @/hooks, @/components/ui)
@@ -351,3 +353,5 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-12-04 — Chat attachments: PDFs go to the model as OpenRouter `input_file` data, and .txt/.md/.csv as text, on the current turn only.
 - 2026-12-04 — Default OpenRouter model is `anthropic/claude-sonnet-5.5` (agents, web search, cloud browser).
 - 2026-12-04 — In-app auth: email + password with admin-managed accounts (roles admin/member, no public sign-up), DB sessions (7-day sliding), forced password change on first sign-in or reset, Settings → Account and Users (add, reset password, role, disable, delete), `npm run create-admin` and a setup-wizard admin step. Disabled users' background work is skipped; deleting a user also removes their Composio connections, browser logins and Jobs schedules. CloudHike Auth, Google and GitHub sign-in removed (`AUTH_*` env vars gone).
+- 2026-12-04 — Landing spec only: knowledge-twin copy and a generated hero board. Page not changed yet.
+- 2026-12-04 — Landing knowledge-twin spec approved. Implementation plan written. Page not changed yet.

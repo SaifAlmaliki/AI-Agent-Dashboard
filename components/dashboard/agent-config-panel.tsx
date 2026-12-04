@@ -31,7 +31,6 @@ export function AgentConfigPanel({
       <AgentPanelSection title="Scheduling">
         <SchedulingPanel agentId={agent.id} />
       </AgentPanelSection>
-      <Separator />
       <DeleteAgentButton agent={{ id: agent.id, name: agent.name }} placement="panel" />
     </div>
   );

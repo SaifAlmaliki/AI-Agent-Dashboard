@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactElement } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { LoaderCircle, Trash2 } from "lucide-react";
+import { Ellipsis, LoaderCircle, Trash2 } from "lucide-react";
 import { deleteAgentAction } from "@/app/dashboard/actions";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,15 +15,50 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { SidebarMenuAction } from "@/components/ui/sidebar";
 
 /** Where the control sits. The confirm step and the delete are the same in every place. */
 export type DeleteAgentPlacement = "sidebar" | "toolbar" | "panel";
 
 /**
- * Deletes an agent after a confirm. The sidebar shows an icon on the row, the chat bar a button,
- * and the details panel a short explanation. Leaving the agent's own page goes to the dashboard.
+ * Deletes an agent from a three-dot menu, then a confirm. The sidebar dots appear on row hover.
+ * The dialog explains what is removed. Leaving the agent's own page goes to the dashboard.
  */
+
+function AgentActionsMenu({
+  name,
+  pending,
+  onDelete,
+  trigger,
+  side = "bottom",
+}: {
+  name: string;
+  pending: boolean;
+  onDelete: () => void;
+  trigger: ReactElement;
+  side?: "bottom" | "right";
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger disabled={pending} aria-label={`Actions for ${name}`} render={trigger}>
+        <Ellipsis />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" side={side} className="w-40">
+        <DropdownMenuItem variant="destructive" disabled={pending} onClick={onDelete}>
+          <Trash2 />
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function DeleteAgentButton({
   agent,
   placement,
@@ -58,47 +93,53 @@ export function DeleteAgentButton({
   return (
     <>
       {placement === "sidebar" && (
-        <SidebarMenuAction
-          showOnHover
-          aria-label={`Delete ${agent.name}`}
-          title={`Delete ${agent.name}`}
-          className="top-3.5 z-10 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-          disabled={pending}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            ask();
-          }}
-        >
-          <Trash2 />
-        </SidebarMenuAction>
+        <AgentActionsMenu
+          name={agent.name}
+          pending={pending}
+          onDelete={ask}
+          side="right"
+          trigger={
+            <SidebarMenuAction
+              showOnHover
+              title={`Actions for ${agent.name}`}
+              className="top-3.5 z-10 text-muted-foreground data-popup-open:opacity-100"
+            />
+          }
+        />
       )}
       {placement === "toolbar" && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-          aria-label={`Delete ${agent.name}`}
-          title={`Delete ${agent.name}`}
-          disabled={pending}
-          onClick={ask}
-        >
-          <Trash2 />
-          <span className="hidden sm:inline">Delete</span>
-        </Button>
+        <AgentActionsMenu
+          name={agent.name}
+          pending={pending}
+          onDelete={ask}
+          trigger={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              title={`Actions for ${agent.name}`}
+              className="text-muted-foreground/70"
+            />
+          }
+        />
       )}
       {placement === "panel" && (
-        <section className="rounded-xl border border-destructive/25 bg-destructive/5 p-4">
-          <h3 className="text-sm font-semibold">Delete this agent</h3>
-          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            {`${agent.name} will be removed, along with its chat, widgets, schedules, background tasks and saved browser logins. Token usage already recorded stays in your usage report.`}
-          </p>
-          <Button type="button" variant="destructive" className="mt-3" disabled={pending} onClick={ask}>
-            <Trash2 />
-            Delete agent
-          </Button>
-        </section>
+        <div className="flex justify-end">
+          <AgentActionsMenu
+            name={agent.name}
+            pending={pending}
+            onDelete={ask}
+            trigger={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                title={`Actions for ${agent.name}`}
+                className="text-muted-foreground/60"
+              />
+            }
+          />
+        </div>
       )}
 
       <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
