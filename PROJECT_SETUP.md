@@ -9,7 +9,7 @@ This guide gets blyzk running on your machine. You can use the **setup wizard** 
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| Node.js | **20.19 or newer** (22 LTS recommended) | Stagehand 3.7.3 asks for ≥ 20.19 |
+| Node.js | **22.18 or newer** | `npm run create-admin` and `npm test` run `.ts` files directly, which needs Node's built-in type stripping (22.18+, 23.6+). Stagehand 3.7.3 needs ≥ 20.19 |
 | npm | 10+ | Comes with Node |
 | Git | any | |
 
@@ -92,6 +92,10 @@ npm run db:push
 
 This creates the tables in `db/schema.ts` in the `public` schema.
 
+> **Upgrading an installation that used the old CloudHike Auth sign-in?** `users.password_hash` and `users.name` are now
+> `NOT NULL`, so clear the users first, or `db:push` will fail: run `TRUNCATE users CASCADE;` in the database (this
+> deletes all app data), then `npm run db:push`, then `npm run create-admin`.
+
 ### 4.5 Create the first admin
 
 ```bash
@@ -99,7 +103,8 @@ npm run create-admin
 ```
 
 It asks for a name and email, and prints a generated password. You can also pass `--name`, `--email` and
-`--password`. If the email already has an account, it offers to make that account an admin.
+`--password`. If the email already has an account, it offers to make that account an admin: it also sets the new password,
+re-enables the account if it was disabled, clears any lockout and signs it out everywhere.
 Admins add everyone else in **Settings → Users**. People are forced to change their password on first sign-in.
 
 ### 4.6 Run
@@ -176,7 +181,7 @@ Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `anthropic/claude-son
 | No browser tools in chat | `BROWSERBASE_API_KEY` isn't set, or `OPENROUTER_API_KEY` is missing |
 | Widgets don't update on their own locally | Jobs needs `JOBS_TARGET_URL` (a public tunnel). Otherwise they update when viewed |
 | `npm run lint` fails | Next 16 removed `next lint`. Run `npx eslint .` instead |
-| Stagehand warns about Node version | Upgrade to Node 20.19+ (22 LTS recommended) |
+| Stagehand warns about Node version | Upgrade to Node 22.18 or newer |
 
 ---
 

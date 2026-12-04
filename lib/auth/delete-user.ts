@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { agentSchedules, agents, db, users, widgets } from "@/db";
 import { deleteOwnedAgent } from "@/lib/agents-delete";
 import { disconnectAllApps, logAppsFailure } from "@/lib/apps/composio";
+import { revokeUserSessions } from "@/lib/auth/sessions";
 import { deleteJobSchedules } from "@/lib/schedules/sync";
 
 const BROWSER_WARNING = "Couldn't remove a cloud browser login.";
@@ -17,6 +18,11 @@ const errorName = (err: unknown) => (err instanceof Error ? err.name : typeof er
  */
 export async function deleteUser(userId: string): Promise<{ warnings: string[] }> {
   const warnings = new Set<string>();
+
+  // Stop the account first so it can't create new outside resources during the slow cleanup below.
+  const now = new Date();
+  await db.update(users).set({ disabledAt: now, updatedAt: now }).where(eq(users.id, userId));
+  await revokeUserSessions(userId);
 
   try {
     const owned = await db.select({ id: agents.id }).from(agents).where(eq(agents.userId, userId));

@@ -9,13 +9,10 @@ import { Label } from "@/components/ui/label";
 
 type Props = {
   noAccountsYet: boolean;
-  initialError?: string;
 };
 
-export function AuthForm({ noAccountsYet, initialError }: Props) {
-  const [state, formAction, pending] = useActionState<AuthFormState, FormData>(signInAction, {
-    error: initialError,
-  });
+export function AuthForm({ noAccountsYet }: Props) {
+  const [state, formAction, pending] = useActionState<AuthFormState, FormData>(signInAction, {});
 
   const inputClass = "h-11 rounded-xl bg-muted/40 px-3.5 text-sm focus-visible:bg-background";
 

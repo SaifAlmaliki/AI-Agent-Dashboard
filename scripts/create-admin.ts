@@ -88,7 +88,7 @@ async function main() {
     .limit(1);
 
   if (existing) {
-    const answer = await ask("Promote this account to admin and set this password? (y/N) ");
+    const answer = await ask("Promote this account to admin, set this password, re-enable it and sign it out everywhere? (y/N) ");
     if (answer.toLowerCase() !== "y") {
       console.log("Nothing changed.");
       return;
@@ -105,6 +105,7 @@ async function main() {
         updatedAt: new Date(),
       })
       .where(eq(schema.users.id, existing.id));
+    await db.delete(schema.sessions).where(eq(schema.sessions.userId, existing.id));
   } else {
     await db.insert(schema.users).values({
       name,

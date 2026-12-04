@@ -4,11 +4,6 @@ import { countUsers } from "@/lib/auth/users";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-export default async function SignInPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ error?: string }>;
-}) {
-  const { error } = await searchParams;
-  return <AuthForm noAccountsYet={(await countUsers()) === 0} initialError={error} />;
+export default async function SignInPage() {
+  return <AuthForm noAccountsYet={(await countUsers()) === 0} />;
 }
