@@ -1,3 +1,5 @@
+import dataclasses
+
 import pytest
 from tests.fixtures.stacker_events import alarm, at, batch, point
 
@@ -268,3 +270,107 @@ def test_seed_open_rejects_a_closed_stop(rig: Rig, detector: StopDetector):
     ended = rig.packml(6, 40)[0].stop
     with pytest.raises(ValueError):
         detector.seed_open(ended)
+
+
+def test_repeated_stopped_points_in_one_update_start_at_the_first(rig: Rig):
+    started = rig.points(
+        point("machine_packml_state", 2, at(10), stacker=3),
+        point("machine_packml_state", 2, at(11), stacker=3),
+    )
+    assert started[0].stop.started_at == at(10)
+
+    assert rig.packml(2, 10, stacker=4)[0].stop.started_at == at(10)
+    assert rig.packml(2, 11, stacker=4) == []
+    assert rig.detector.open_stop(4).started_at == at(10)
+    assert rig.detector.open_stop(4).id == stop_id(4, at(10))
+
+
+def test_stopped_to_stopped_in_one_update_starts_at_the_first(rig: Rig):
+    started = rig.points(
+        point("machine_packml_state", 2, at(10)),
+        point("machine_packml_state", 8, at(20)),
+    )
+    assert started[0].stop.started_at == at(10)
+    assert started[0].stop.packml_state == 8
+
+
+def test_repeated_execute_points_do_not_move_the_end(rig: Rig):
+    rig.packml(2, 10, stacker=3)
+    ended = rig.points(
+        point("machine_packml_state", 6, at(55), stacker=3),
+        point("machine_packml_state", 6, at(60), stacker=3),
+    )
+    assert ended[0].stop.ended_at == at(55)
+
+    rig.packml(2, 10, stacker=4)
+    assert rig.packml(6, 55, stacker=4)[0].stop.ended_at == at(55)
+    assert rig.packml(6, 60, stacker=4) == []
+
+
+def test_start_does_not_use_detection_time(rig: Rig):
+    rig.alarm(alarm(1, at(-10), text="alert 1"))
+    rig.tracker.apply(batch(point("machine_packml_state", 6, at(-20))))
+    view = rig.tracker.view(7, at(-20))
+    assert rig.detector.update(view, at(5000), SOURCE) == []
+
+    started = rig.packml(2, 0)
+
+    assert started[0].stop.first_alarm == "alert 1"
+
+
+def test_a_stopped_view_with_no_start_time_is_an_error(rig: Rig, template: StackerTemplate):
+    rig.tracker.apply(batch(point("machine_packml_state", 2, at(0))))
+    view = rig.tracker.view(7, at(0))
+    broken = dataclasses.replace(view, packml_state_since=None)
+    with pytest.raises(RuntimeError, match="no data time"):
+        StopDetector(template).update(broken, at(0), SOURCE)
+
+
+def test_late_alarm_inside_an_ended_stop_revises_it(rig: Rig):
+    rig.packml(2, 0)
+    rig.packml(6, 55)
+
+    changes = rig.alarm(alarm(7, at(50), text="late alert"))
+
+    assert [c.kind for c in changes] == ["updated"]
+    stop = changes[0].stop
+    assert (stop.ended_at, stop.alarm_count) == (at(55), 1)
+    assert rig.detector.open_stop(7) is None
+    assert rig.alarm(alarm(8, at(52), text="later alert"))[0].stop.alarm_count == 2
+
+
+def test_late_alarm_outside_the_ended_stop_changes_nothing(rig: Rig):
+    rig.packml(2, 0)
+    rig.packml(6, 55)
+    assert rig.alarm(alarm(7, at(70))) == []
+
+
+def test_late_alarm_after_the_grace_window_is_ignored(rig: Rig):
+    rig.packml(2, 0)
+    rig.packml(6, 55)
+    rig.points(point("machine_speed", 1.0, at(176)))
+    assert rig.alarm(alarm(7, at(50))) == []
+
+    rig.packml(2, 300)
+    assert rig.detector.open_stop(7).alarm_count == 0
+
+
+def test_grace_window_follows_the_stackers_own_data_time(rig: Rig):
+    rig.packml(2, 0)
+    rig.packml(6, 55)
+    rig.points(point("machine_speed", 1.0, at(5000), stacker=1))
+    assert [c.kind for c in rig.alarm(alarm(7, at(50)))] == ["updated"]
+
+
+def test_alarms_with_the_same_time_order_by_number_then_event_id(rig: Rig):
+    rig.alarm(alarm(20, at(-5), text="b", stacker=3))
+    rig.alarm(alarm(10, at(-5), text="a", stacker=3))
+    rig.alarm(alarm(10, at(-5), text="a", stacker=4))
+    rig.alarm(alarm(20, at(-5), text="b", stacker=4))
+    same = alarm(30, at(-5), text="c", stacker=5)
+    rig.alarm(same.model_copy(update={"event_id": "z", "text": "z-first-seen"}))
+    rig.alarm(same.model_copy(update={"event_id": "a", "text": "a-second-seen"}))
+
+    firsts = [rig.packml(2, 0, stacker=n)[0].stop.first_alarm for n in (3, 4, 5)]
+
+    assert firsts == ["a", "a", "a-second-seen"]

@@ -29,6 +29,7 @@ def _as_int(value: float | str | bool) -> int | None:
 class _Record:
     packml_state: int | None = None
     packml_state_at: datetime | None = None
+    packml_state_since: datetime | None = None
     packml_mode: int | None = None
     packml_mode_at: datetime | None = None
     counters: dict[str, tuple[float | str | bool, datetime]] = field(default_factory=dict)
@@ -53,6 +54,7 @@ class StackerView:
     stale: bool
     packml_state: int | None
     packml_state_at: datetime | None
+    packml_state_since: datetime | None
     packml_mode: int | None
     newest_counter_change: datetime | None
     has_packml: bool
@@ -116,6 +118,7 @@ class StateTracker:
             stale=self._is_stale(record, now),
             packml_state=record.packml_state,
             packml_state_at=record.packml_state_at,
+            packml_state_since=record.packml_state_since,
             packml_mode=record.packml_mode,
             newest_counter_change=_newest_counter_change(record),
             has_packml=record.packml_state is not None,
@@ -142,15 +145,13 @@ class StateTracker:
         record.reported = state
         return [state] if changed else []
 
-    @staticmethod
-    def _merge(record: _Record, inputs: StateInputs) -> None:
+    def _merge(self, record: _Record, inputs: StateInputs) -> None:
         if inputs.packml_state is not None and (
             record.packml_state is None
             or inputs.packml_state_at is None
             or _newer(inputs.packml_state_at, record.packml_state_at)
         ):
-            record.packml_state = inputs.packml_state
-            record.packml_state_at = inputs.packml_state_at
+            self._enter_packml_state(record, inputs.packml_state, inputs.packml_state_at)
         if inputs.packml_mode is not None and (
             record.packml_mode is None
             or inputs.packml_mode_at is None
@@ -189,7 +190,7 @@ class StateTracker:
         if point.tag == packml.state_tag:
             number = _as_int(point.value)
             if number is not None and _newer(point.timestamp, record.packml_state_at):
-                record.packml_state, record.packml_state_at = number, point.timestamp
+                self._enter_packml_state(record, number, point.timestamp)
         elif point.tag == packml.mode_tag:
             number = _as_int(point.value)
             if number is not None and _newer(point.timestamp, record.packml_mode_at):
@@ -250,6 +251,29 @@ class StateTracker:
                 return "suspended"
             return "running"
         return "unconfirmed"
+
+    def _enter_packml_state(self, record: _Record, number: int, at: datetime | None) -> None:
+        """Take a PackML state; `packml_state_since` moves only when the state moves to another
+        group (running / stopped / suspended, or another unknown number), so repeated points,
+        stopped -> stopped changes and a warm from the store never shift it."""
+        if (
+            record.packml_state is None
+            or record.packml_state_since is None
+            or self._packml_group(number) != self._packml_group(record.packml_state)
+        ):
+            record.packml_state_since = at
+        record.packml_state, record.packml_state_at = number, at
+
+    def _packml_group(self, number: int) -> str | int:
+        packml = self._template.packml
+        for name, members in (
+            ("running", packml.running),
+            ("stopped", packml.stopped),
+            ("suspended", packml.suspended),
+        ):
+            if number in members:
+                return name
+        return number
 
     def _is_stale(self, record: _Record, now: datetime) -> bool:
         return record.last_seen is None or now - record.last_seen > self._freshness

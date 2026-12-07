@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from rca.core.models import AlarmEvent, DerivedSource, Stop, stop_id
 from rca.core.template import StackerTemplate
@@ -8,12 +8,25 @@ from rca.detect.state import StackerView
 
 ALARM_LOOKBACK = timedelta(seconds=120)
 FIRST_ALARM_LEAD = timedelta(seconds=5)
+LATE_ALARM_GRACE = timedelta(seconds=120)
 
 
 @dataclass(frozen=True)
 class StopChange:
+    """`updated` may carry an ended stop: a late alarm stamped inside a stop that has already
+    ended revises it (`ended_at` is set), for up to 120 s of that stacker's data time."""
+
     kind: Literal["started", "updated", "ended"]
     stop: Stop
+
+
+class _Activation(NamedTuple):
+    """Field order is the tie-break order for alarms with the same time."""
+
+    timestamp: datetime
+    alert_number: int
+    event_id: str
+    text: str
 
 
 class StopDetector:
@@ -21,15 +34,19 @@ class StopDetector:
 
     A stop starts when the tracker says `stopped` and ends at the next PackML Execute (or, with no
     PackML ever seen, when a cut counter advances). Staleness never starts or ends a stop; a stale
-    gap while one is open only sets `data_gap`. Alarm context comes from a small per-stacker buffer
-    of non-ignored `alarm`-class activations that reaches back 120 s before the open stop.
+    gap while one is open only sets `data_gap`. Times come from the data, never from detection
+    time. Alarm context comes from a per-stacker buffer of non-ignored `alarm`-class activations
+    that reaches back 120 s before the open (or just ended) stop and is pruned against that
+    stacker's own newest data time.
     """
 
     def __init__(self, template: StackerTemplate) -> None:
         self._template = template
         self._stall = timedelta(seconds=template.counter_stall_s)
         self._open: dict[int, Stop] = {}
-        self._alarms: dict[int, list[tuple[datetime, str]]] = {}
+        self._ended: dict[int, Stop] = {}
+        self._alarms: dict[int, list[_Activation]] = {}
+        self._newest: dict[int, datetime] = {}
 
     def open_stop(self, stacker: int) -> Stop | None:
         return self._open.get(stacker)
@@ -40,27 +57,41 @@ class StopDetector:
         self._open[stop.stacker] = stop
 
     def update(self, view: StackerView, now: datetime, source: DerivedSource) -> list[StopChange]:
+        """`now` is the source clock; start and end times never use it."""
         stop = self._open.get(view.stacker)
-        changes = self._begin(view, now, source) if stop is None else self._follow(stop, view)
-        self._prune(view.stacker, now)
+        changes = self._begin(view, source) if stop is None else self._follow(stop, view)
+        if view.last_seen is not None:
+            self._observe(view.stacker, view.last_seen)
         return changes
 
     def alarm(self, event: AlarmEvent) -> list[StopChange]:
+        stacker = event.stacker
+        self._observe(stacker, event.timestamp)
         if (
             event.alert_type != "alarm"
             or event.state != "active"
             or self._template.ignore_reason(event.alert_number, event.text) is not None
         ):
             return []
-        self._alarms.setdefault(event.stacker, []).append((event.timestamp, event.text))
-        self._prune(event.stacker, event.timestamp)
-        stop = self._open.get(event.stacker)
-        return [] if stop is None else self._settle(stop, self._revise(stop))
+        self._alarms.setdefault(stacker, []).append(
+            _Activation(event.timestamp, event.alert_number, event.event_id, event.text)
+        )
+        changes: list[StopChange] = []
+        stop = self._open.get(stacker)
+        if stop is not None:
+            changes += self._settle(stop, self._revise(stop))
+        ended = self._ended.get(stacker)
+        if ended is not None:
+            revised = self._revise(ended)
+            if revised != ended:
+                self._ended[stacker] = revised
+                changes.append(StopChange("updated", revised))
+        return changes
 
-    def _begin(self, view: StackerView, now: datetime, source: DerivedSource) -> list[StopChange]:
+    def _begin(self, view: StackerView, source: DerivedSource) -> list[StopChange]:
         if view.status != "stopped":
             return []
-        started_at = self._started_at(view, now)
+        started_at = self._started_at(view)
         stop = self._revise(
             Stop(
                 id=stop_id(view.stacker, started_at),
@@ -90,20 +121,26 @@ class StopDetector:
             }
         return self._settle(stop, self._revise(stop, **changes))
 
-    def _started_at(self, view: StackerView, now: datetime) -> datetime:
+    def _started_at(self, view: StackerView) -> datetime:
         if view.has_packml:
-            return view.packml_state_at or now
-        if view.newest_counter_change is not None:
-            return view.newest_counter_change + self._stall
-        return now
+            started_at = view.packml_state_since
+        elif view.newest_counter_change is not None:
+            started_at = view.newest_counter_change + self._stall
+        else:
+            started_at = None
+        if started_at is None:
+            raise RuntimeError(
+                f"stacker {view.stacker} is stopped but has no data time to start at"
+            )
+        return started_at
 
     def _ended_at(self, stop: Stop, view: StackerView) -> datetime | None:
         if (
             view.packml_state in self._template.packml.running
-            and view.packml_state_at is not None
-            and view.packml_state_at > stop.started_at
+            and view.packml_state_since is not None
+            and view.packml_state_since > stop.started_at
         ):
-            return view.packml_state_at
+            return view.packml_state_since
         if (
             not view.has_packml
             and view.newest_counter_change is not None
@@ -125,30 +162,37 @@ class StopDetector:
         window_start = stop.started_at - ALARM_LOOKBACK
         first_window_end = stop.started_at + FIRST_ALARM_LEAD
         first = min(
-            (e for e in entries if window_start <= e[0] <= first_window_end),
-            key=lambda e: e[0],
-            default=None,
+            (e for e in entries if window_start <= e.timestamp <= first_window_end), default=None
         )
         count = sum(
             1
-            for ts, _ in entries
-            if ts >= window_start and (stop.ended_at is None or ts <= stop.ended_at)
+            for e in entries
+            if e.timestamp >= window_start
+            and (stop.ended_at is None or e.timestamp <= stop.ended_at)
         )
-        return (first[1] if first else None), count
+        return (first.text if first else None), count
 
     def _settle(self, old: Stop, new: Stop) -> list[StopChange]:
         if new.ended_at is not None:
             del self._open[new.stacker]
+            self._ended[new.stacker] = new
             return [StopChange("ended", new)]
         if new == old:
             return []
         self._open[new.stacker] = new
         return [StopChange("updated", new)]
 
-    def _prune(self, stacker: int, reference: datetime) -> None:
+    def _observe(self, stacker: int, data_time: datetime) -> None:
+        newest = max(data_time, self._newest.get(stacker, data_time))
+        self._newest[stacker] = newest
+        ended = self._ended.get(stacker)
+        if ended is not None and ended.ended_at is not None:
+            if newest > ended.ended_at + LATE_ALARM_GRACE:
+                del self._ended[stacker]
         entries = self._alarms.get(stacker)
-        if not entries:
-            return
-        stop = self._open.get(stacker)
-        cutoff = (stop.started_at if stop is not None else reference) - ALARM_LOOKBACK
-        self._alarms[stacker] = [e for e in entries if e[0] >= cutoff]
+        if entries:
+            anchors = [
+                s.started_at for s in (self._open.get(stacker), self._ended.get(stacker)) if s
+            ]
+            cutoff = min(anchors, default=newest) - ALARM_LOOKBACK
+            self._alarms[stacker] = [e for e in entries if e.timestamp >= cutoff]

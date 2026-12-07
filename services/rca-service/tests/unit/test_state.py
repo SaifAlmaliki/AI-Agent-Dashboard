@@ -1,4 +1,3 @@
-
 from tests.fixtures.stacker_events import alarm, at, batch, mode, point
 
 from rca.core.clock import SourceClock
@@ -444,6 +443,7 @@ def test_a_tag_time_within_the_skew_limit_is_used(tracker: StateTracker, clock: 
     tracker.apply(batch(ahead))
     assert clock.now() == at(300)
 
+
 def test_view_reports_the_record_and_status_at_a_time(tracker: StateTracker):
     tracker.apply(
         batch(point("machine_packml_state", 2, at(10)), point("machine_packml_mode", 3, at(8)))
@@ -488,3 +488,34 @@ def test_view_does_not_change_what_the_tracker_reports(tracker: StateTracker):
     tracker.view(7, at(1000))
     assert tracker.tick() == []
     assert state_of(tracker).status == "running"
+
+
+def test_packml_state_since_moves_only_when_the_state_group_changes(tracker: StateTracker):
+    tracker.apply(batch(point("machine_packml_state", 6, at(0))))
+    assert tracker.view(7, at(1)).packml_state_since == at(0)
+    tracker.apply(batch(point("machine_packml_state", 6, at(5))))
+    view = tracker.view(7, at(6))
+    assert (view.packml_state_at, view.packml_state_since) == (at(5), at(0))
+
+    tracker.apply(batch(point("machine_packml_state", 2, at(10))))
+    tracker.apply(batch(point("machine_packml_state", 2, at(11))))
+    tracker.apply(batch(point("machine_packml_state", 8, at(12))))
+    assert tracker.view(7, at(13)).packml_state_since == at(10)
+
+    tracker.apply(batch(point("machine_packml_state", 4, at(20))))
+    assert tracker.view(7, at(21)).packml_state_since == at(20)
+
+
+def test_warm_keeps_the_since_of_the_same_state_and_sets_it_when_new(tracker: StateTracker):
+    tracker.apply(batch(point("machine_packml_state", 2, at(10))))
+    tracker.warm(7, _inputs(packml_state=2, packml_state_at=at(50), last_seen=at(50)))
+    view = tracker.view(7, at(51))
+    assert (view.packml_state_at, view.packml_state_since) == (at(50), at(10))
+
+    tracker.warm(7, _inputs(packml_state=6, packml_state_at=at(60), last_seen=at(60)))
+    assert tracker.view(7, at(61)).packml_state_since == at(60)
+
+
+def test_warm_into_an_empty_record_sets_since_from_the_stored_time(tracker: StateTracker):
+    tracker.warm(7, _inputs(packml_state=2, packml_state_at=at(30), last_seen=at(30)))
+    assert tracker.view(7, at(31)).packml_state_since == at(30)
