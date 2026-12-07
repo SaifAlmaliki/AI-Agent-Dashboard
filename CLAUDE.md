@@ -43,7 +43,7 @@ Plant stack: `scripts\dev-replay.ps1 [-Speed 10]` (Windows) or `make replay` / `
 32 bytes base64), `BROWSERBASE_API_KEY`,
 `COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `CLOUDHIKE_CLIENT_ID`/`CLOUDHIKE_CLIENT_SECRET` (optional, setup's one-click connect), `JOBS_API_URL`, `JOBS_API_KEY`, `JOBS_TIMEOUT_SECONDS` (optional; default 300, max 1800), `JOBS_TARGET_URL` (optional public URL; jobs are off on localhost without it)
 Plant (server-side only, never `NEXT_PUBLIC_`): `RCA_API_URL` (rca-api base URL, `http://127.0.0.1:8080` on a laptop), `RCA_WS_PUBLIC_URL` (WebSocket URL the browser opens, read at request time), `RCA_SHARED_SECRET` (HS256 secret, ≥ 32 chars, must equal the one in `services/rca-service/.env`).
-The rca-service and compose variables (broker logins, `TWIN_*`, `OPCUA_*`, `RETENTION_DAYS`, passwords in `infra/env/*.env`) are listed in `services/rca-service/README.md` and its `.env.example`.
+The rca-service and compose variables (`MQTT_*` in `infra/env/ingest.env`, `OPCUA_*` in `collector.env`, `REPLAY_BROKER_*` in `replay.env`, `TWIN_*`, `BUS_*`, `RETENTION_DAYS`, passwords in `infra/env/*.env`) are listed in `services/rca-service/README.md` and its `.env.example`.
 
 ## File Map
 ```
@@ -265,7 +265,7 @@ nov 19 all signals/                  2026-11-19-shopfloor-signals.md (data notes
 PROMPTS.md                           Numbered build prompts (34 steps, rebuilt from the Progress Log) with what each builds
 docker-compose.yml                   Dev stack: db (TimescaleDB, volume blyzk-db), mosquitto, migrate (Alembic), rca-api, ingest-mqtt, replay/opcua profiles. One env file per container (secrets split)
 infra/db/                            10-init.sh (first start: validates passwords, creates database blyzk), roles.sql (blyzk_owner, twin_app, blyzk_app), grants.sql (extensions, schemas public/twin, privileges); the integration tests reuse both SQL files
-infra/env/*.env.example              db.env, mosquitto.env, migrate.env, twin-app.env: copy to *.env (git-ignored). services/rca-service/.env holds only non-database settings + broker logins
+infra/env/*.env.example              db.env, mosquitto.env, migrate.env, twin-app.env, ingest.env (MQTT_*), collector.env (OPCUA_*), replay.env (REPLAY_BROKER_*): copy to *.env (git-ignored), one per container. services/rca-service/.env holds only non-secret settings, RCA_SHARED_SECRET and BUS_* (rca-api never sees source credentials)
 services/rca-service/alembic/        env.py (MIGRATION_DATABASE_URL, version table in public), two independent branches: `twin` = 0001_timeseries (twin schema, hypertables, needs TimescaleDB), `app` = 0002_app_schema (public app tables, plain Postgres). Use `upgrade heads` (both), `app@head` or `twin@head`; plain `head` fails
 services/rca-service/                Python project (uv). Read-only twin backend; never writes to the plant. README.md = setup, env vars, replay, real broker, OPC UA, tests
   config/stacker.yaml                Stacker type template: tag aliases, stations, PackML state map, scopes. config/opcua-nodes.sim.yaml = node map for the simulator

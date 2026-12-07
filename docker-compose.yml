@@ -14,7 +14,11 @@
 #   migrate     infra/env/migrate.env     blyzk_owner password
 #   rca-api, ingest-mqtt, collector-opcua, replay
 #               infra/env/twin-app.env    twin_app password
-#               services/rca-service/.env settings, RCA_SHARED_SECRET, broker logins (no database password)
+#               services/rca-service/.env settings, RCA_SHARED_SECRET, BUS_* (no database password, no source credentials)
+#   ingest-mqtt     infra/env/ingest.env      source broker login and TLS (MQTT_*)
+#   collector-opcua infra/env/collector.env   OPC UA security and account (OPCUA_*)
+#   replay          infra/env/replay.env      dev broker login for the replay (REPLAY_BROKER_*)
+# rca-api is the container the browser reaches, so it gets none of the source credentials.
 
 x-rca-service: &rca-service
   build:
@@ -109,6 +113,10 @@ services:
   ingest-mqtt:
     <<: *rca-service
     command: ["python", "-m", "rca.workers.ingest_mqtt"]
+    env_file:
+      - services/rca-service/.env
+      - infra/env/twin-app.env
+      - infra/env/ingest.env
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -119,6 +127,10 @@ services:
   replay:
     <<: *rca-service
     profiles: ["replay"]
+    env_file:
+      - services/rca-service/.env
+      - infra/env/twin-app.env
+      - infra/env/replay.env
     command:
       - /bin/sh
       - -c
@@ -151,6 +163,10 @@ services:
     <<: *rca-service
     profiles: ["opcua"]
     command: ["python", "-m", "rca.workers.collector_opcua"]
+    env_file:
+      - services/rca-service/.env
+      - infra/env/twin-app.env
+      - infra/env/collector.env
     environment:
       OPCUA_ENABLED: "true"
       OPCUA_ENDPOINT: opc.tcp://opcua-sim:4840/freeopcua/server/

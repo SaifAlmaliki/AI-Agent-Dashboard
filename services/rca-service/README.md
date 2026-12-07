@@ -28,11 +28,17 @@ replace every `REPLACE_ME`:
 | `infra/env/mosquitto.env` | `MOSQUITTO_USERNAME`, `MOSQUITTO_PASSWORD` | `mosquitto` only |
 | `infra/env/migrate.env` | `BLYZK_OWNER_PASSWORD`, `RETENTION_DAYS` | `migrate` only |
 | `infra/env/twin-app.env` | `TWIN_APP_PASSWORD` | `rca-api`, `ingest-mqtt`, `collector-opcua`, `replay` |
-| `services/rca-service/.env` | settings, `RCA_SHARED_SECRET` (at least 32 characters; also `RCA_SHARED_SECRET` in the Next.js `.env`), broker logins | `rca-api`, `ingest-mqtt`, `collector-opcua`, `replay` |
+| `infra/env/ingest.env` | `MQTT_*`: source broker host, login, TLS files | `ingest-mqtt` only |
+| `infra/env/collector.env` | `OPCUA_*`: security policy, certificates, read-only account | `collector-opcua` only |
+| `infra/env/replay.env` | `REPLAY_BROKER_*`: dev broker login for the replay | `replay` only |
+| `services/rca-service/.env` | non-secret settings, `RCA_SHARED_SECRET` (at least 32 characters; also `RCA_SHARED_SECRET` in the Next.js `.env`), `BUS_*` (dev broker login of the internal bus) | `rca-api`, `ingest-mqtt`, `collector-opcua`, `replay` |
+
+The source credentials (plant broker, OPC UA account) are kept out of `services/rca-service/.env` on purpose: `rca-api` is the
+container the browser talks to, and it never needs them.
 
 The same value must appear in these places: `BLYZK_OWNER_PASSWORD` in `db.env` and `migrate.env`; `TWIN_APP_PASSWORD` in
-`db.env` and `twin-app.env`; the broker password in `mosquitto.env` and in `MQTT_PASSWORD`, `BUS_PASSWORD` and
-`REPLAY_BROKER_PASSWORD` of `.env`; `RETENTION_DAYS` in `migrate.env` and `.env`.
+`db.env` and `twin-app.env`; the dev broker password in `mosquitto.env` and in `MQTT_PASSWORD` (`ingest.env`, dev profile), `REPLAY_BROKER_PASSWORD`
+(`replay.env`) and `BUS_PASSWORD` (`.env`); `RETENTION_DAYS` in `migrate.env` and `.env`.
 
 Generate a value with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Use URL-safe characters for the
 database passwords (the init script rejects anything else), because they end up inside database URLs. The placeholder
@@ -115,7 +121,9 @@ Run the steps by hand with uv (stack must be up): `uv run python -m rca.connecto
 
 ## Environment variables
 
-All are read by `src/rca/core/settings.py`. Values in `.env` are the defaults of the dev profile.
+All are read by `src/rca/core/settings.py`. Values in the env files are the defaults of the dev profile. Each variable lives in
+the file named in the table under "What runs": `MQTT_*` in `infra/env/ingest.env`, `OPCUA_*` in `infra/env/collector.env`,
+`REPLAY_BROKER_*` in `infra/env/replay.env`, the rest in `services/rca-service/.env`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -166,10 +174,9 @@ All are read by `src/rca/core/settings.py`. Values in `.env` are the defaults of
          - ./certs:/certs:ro
    ```
 
-3. In `.env` set:
+3. In `infra/env/ingest.env` (only `ingest-mqtt` reads it) set:
 
    ```
-   TWIN_SOURCE_MODE=live
    MQTT_HOST=<cybus-broker-host>
    MQTT_PORT=8883
    MQTT_USERNAME=<read-only user>
@@ -177,6 +184,12 @@ All are read by `src/rca/core/settings.py`. Values in `.env` are the defaults of
    MQTT_TLS_CA=/certs/ca.pem
    # MQTT_TLS_CERT=/certs/client.pem
    # MQTT_TLS_KEY=/certs/client.key
+   ```
+
+   and in `services/rca-service/.env`:
+
+   ```
+   TWIN_SOURCE_MODE=live
    MQTT_LIVE_HOST=<cybus-broker-host>
    ```
 
@@ -185,7 +198,7 @@ All are read by `src/rca/core/settings.py`. Values in `.env` are the defaults of
 
 ## Connect OPC UA later
 
-The collector only browses, reads and subscribes. Configure it in `.env`:
+The collector only browses, reads and subscribes. Configure it in `infra/env/collector.env` (only `collector-opcua` reads it). Compose sets `OPCUA_ENABLED`, `OPCUA_ENDPOINT` and `OPCUA_NODES_FILE` for the simulator in `docker-compose.yml`; for a real server override those three under `collector-opcua: environment:` in a `docker-compose.override.yml` and put the rest here:
 
 ```
 OPCUA_ENABLED=true
