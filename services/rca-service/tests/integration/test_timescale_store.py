@@ -1,6 +1,10 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, ProgrammingError
 from tests.unit.test_store_contract import *  # noqa: F403  (reuse the contract tests)
+from tests.unit.test_store_contract import E7, point, tags
 
 from rca.core.db import create_engine
 from rca.ingest.timescale import TimescaleStore
@@ -67,3 +71,22 @@ async def test_migration_creates_hypertables_and_leaves_no_retention_policy(engi
 async def test_twin_app_can_drop_old_chunks(engine):
     async with engine.begin() as conn:
         await conn.execute(text("SELECT twin.drop_raw_chunks(now() - interval '30 days')"))
+
+
+async def test_drop_raw_chunks_refuses_a_future_cutoff(store):
+    old = datetime.now(UTC) - timedelta(days=3)
+    await store.write([tags(point(E7, "x", 1, old))])
+    with pytest.raises(DBAPIError, match="in the future"):
+        await store.drop_raw_before(datetime.now(UTC) + timedelta(days=1))
+    window = (old - timedelta(days=1), old + timedelta(days=1))
+    assert len(await store.points(E7, ["x"], *window)) == 1
+
+
+async def test_blyzk_app_cannot_call_drop_raw_chunks(database):
+    app = create_engine(database.blyzk_url)
+    try:
+        async with app.connect() as conn:
+            with pytest.raises(ProgrammingError, match="permission denied"):
+                await conn.execute(text("SELECT twin.drop_raw_chunks(now() - interval '30 days')"))
+    finally:
+        await app.dispose()

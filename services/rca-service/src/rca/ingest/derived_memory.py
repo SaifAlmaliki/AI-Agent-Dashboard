@@ -4,13 +4,16 @@ from uuid import UUID
 
 from rca.core.models import Anomaly, DetectorName, Incident, IncidentStatus, Stop
 from rca.ingest.derived import (
+    DISMISSAL,
     AlreadyDismissed,
     DeleteCounts,
     IncidentNotFound,
     overlaps,
 )
 
-_DISMISSAL = ("status", "dismissed_by", "dismissed_by_sub", "dismissed_at", "dismiss_reason")
+
+def _newest_first(row: Stop | Incident | Anomaly) -> tuple[float, str]:
+    return (-row.started_at.timestamp(), str(row.id))
 
 
 class InMemoryDerivedStore:
@@ -37,7 +40,7 @@ class InMemoryDerivedStore:
         if current is not None:
             update["created_at"] = current.created_at
             if current.status == "dismissed":
-                update |= {field: getattr(current, field) for field in _DISMISSAL}
+                update |= {field: getattr(current, field) for field in DISMISSAL}
         stored = inc.model_copy(update=update)
         self._incidents[inc.id] = stored
         return stored
@@ -52,7 +55,7 @@ class InMemoryDerivedStore:
             and start <= s.started_at < end
             and (include_short or not s.short)
         ]
-        found.sort(key=lambda s: (-s.started_at.timestamp(), str(s.id)))
+        found.sort(key=_newest_first)
         return found[:limit]
 
     async def stops_for_incident(self, incident_id: UUID) -> list[Stop]:
@@ -74,7 +77,7 @@ class InMemoryDerivedStore:
             and (status is None or i.status == status)
             and overlaps(i.started_at, i.ended_at, start, end)
         ]
-        found.sort(key=lambda i: (-i.started_at.timestamp(), str(i.id)))
+        found.sort(key=_newest_first)
         return found[:limit]
 
     async def get_incident(self, id: UUID) -> Incident | None:
@@ -109,7 +112,7 @@ class InMemoryDerivedStore:
             and (tags is None or a.tag in tags)
             and overlaps(a.started_at, a.ended_at, start, end)
         ]
-        found.sort(key=lambda a: (-a.started_at.timestamp(), str(a.id)))
+        found.sort(key=_newest_first)
         return found[:limit]
 
     async def latest_stop_start(self, stacker: int) -> datetime | None:

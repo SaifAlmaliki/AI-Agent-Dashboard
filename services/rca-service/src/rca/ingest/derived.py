@@ -4,6 +4,9 @@ from uuid import UUID
 
 from rca.core.models import Anomaly, Incident, IncidentStatus, Stop
 
+# Columns of a dismissed incident that an upsert never overwrites (a dismissal is final).
+DISMISSAL = ("status", "dismissed_by", "dismissed_by_sub", "dismissed_at", "dismiss_reason")
+
 
 class IncidentNotFound(Exception):
     pass

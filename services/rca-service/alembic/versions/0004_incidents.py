@@ -109,8 +109,11 @@ def upgrade() -> None:
     op.execute(
         f"""
         CREATE FUNCTION {SCHEMA}.drop_raw_chunks(older_than timestamptz) RETURNS void
-        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
         BEGIN
+            IF older_than > now() THEN
+                RAISE EXCEPTION 'drop_raw_chunks: cutoff % is in the future', older_than;
+            END IF;
 {drops}
         END
         $$
@@ -123,6 +126,8 @@ def upgrade() -> None:
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'twin_app') THEN
                 GRANT EXECUTE ON FUNCTION {SCHEMA}.drop_raw_chunks(timestamptz) TO twin_app;
+            ELSE
+                RAISE NOTICE 'role twin_app missing: {SCHEMA}.drop_raw_chunks not granted';
             END IF;
         END
         $$

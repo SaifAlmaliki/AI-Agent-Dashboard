@@ -7,7 +7,7 @@ from sqlalchemy import TextClause, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from rca.core.models import Anomaly, Incident, IncidentStatus, Stop
-from rca.ingest.derived import AlreadyDismissed, DeleteCounts, IncidentNotFound
+from rca.ingest.derived import DISMISSAL, AlreadyDismissed, DeleteCounts, IncidentNotFound
 from rca.ingest.timescale import ANOMALIES, INCIDENTS, STOPS, ping_engine
 
 M = TypeVar("M", bound=BaseModel)
@@ -30,6 +30,10 @@ def _upsert(table: str, model: type[BaseModel], key: tuple[str, ...]) -> TextCla
     )
 
 
+# Same rule as derived.overlaps(): [started_at, ended_at] (open-ended while ended_at is NULL) meets
+# [:start, :end).
+_OVERLAP = "started_at < :end AND (ended_at IS NULL OR ended_at >= :start)"
+
 _STOP_COLUMNS = _columns(Stop)
 _INCIDENT_COLUMNS = _columns(Incident)
 _ANOMALY_COLUMNS = _columns(Anomaly)
@@ -39,16 +43,15 @@ _UPSERT_ANOMALY = _upsert(ANOMALIES, Anomaly, ("stacker", "tag", "detector", "st
 
 # created_at and updated_at are never taken from the model: the row's own clock stamps them. A
 # dismissal is final: later updates from rca-detect change the numbers, never status or who/why.
-_DISMISSAL = ("status", "dismissed_by", "dismissed_by_sub", "dismissed_at", "dismiss_reason")
 _INCIDENT_INPUTS = [n for n in Incident.model_fields if n not in ("created_at", "updated_at")]
 _KEPT_ONCE_DISMISSED = ",\n".join(
     f"{n} = CASE WHEN current.status = 'dismissed' THEN current.{n} ELSE EXCLUDED.{n} END"
-    for n in _DISMISSAL
+    for n in DISMISSAL
 )
 _PLAIN_UPDATES = ",\n".join(
     f"{n} = EXCLUDED.{n}"
     for n in _INCIDENT_INPUTS
-    if n not in ("id", "stacker", "started_at", *_DISMISSAL)
+    if n not in ("id", "stacker", "started_at", *DISMISSAL)
 )
 _UPSERT_INCIDENT = text(
     f"""
@@ -136,7 +139,7 @@ class TimescaleDerivedStore:
             SELECT {_INCIDENT_COLUMNS} FROM {INCIDENTS}
             WHERE (CAST(:stacker AS int) IS NULL OR stacker = :stacker)
               AND (CAST(:status AS text) IS NULL OR status = :status)
-              AND started_at < :end AND (ended_at IS NULL OR ended_at >= :start)
+              AND {_OVERLAP}
             ORDER BY started_at DESC, id
             LIMIT :limit
             """,
@@ -188,7 +191,7 @@ class TimescaleDerivedStore:
             SELECT {_ANOMALY_COLUMNS} FROM {ANOMALIES}
             WHERE (CAST(:stacker AS int) IS NULL OR stacker = :stacker)
               AND (CAST(:tags AS text[]) IS NULL OR tag = ANY(CAST(:tags AS text[])))
-              AND started_at < :end AND (ended_at IS NULL OR ended_at >= :start)
+              AND {_OVERLAP}
             ORDER BY started_at DESC, id
             LIMIT :limit
             """,
