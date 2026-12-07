@@ -28,6 +28,16 @@
 - BFF: allowlist adds `stops`, `incidents`, `anomalies`; POST only for `incidents/<uuid>/dismiss` with a JSON body ≤ 2 KB; everything else GET-only.
 - Next.js: Server Components by default; shadcn components (base-ui) from `components/ui`; theme tokens only, no inline colours; copy in `lib/rca/copy.ts`; `params`/`searchParams` are Promises; no `NEXT_PUBLIC_` for rca URLs. After every Next.js task: `npm test`, `npx tsc --noEmit`, `npm run build` pass.
 - Python: integration tests marked `integration`; test containers TimescaleDB `RCA_TEST_DATABASE_URL=postgresql://postgres:dev@127.0.0.1:5433/postgres`, Mosquitto `RCA_TEST_BUS_HOST=127.0.0.1 RCA_TEST_BUS_PORT=1884`. Entrypoints set the Windows selector loop like `workers/ingest_mqtt.py:main`. `uv run ruff check src tests` clean after every Python task. Any task that changes the API contract regenerates `openapi.json` (`test_committed_openapi_is_current`).
+- **Modular, reuse first (user requirement 2026-12-07).** Before writing new code, look for an existing module, helper or
+  component that does the job and extend it instead of duplicating it. Each file has one responsibility and a small typed
+  interface. Python: reuse `StateTracker`, `SourceClock`/`trusted_time`, the stores, `BusPublisher`/`bus_subscribe`, the
+  ingest worker's batching/retry/stats/fatal-task patterns and entrypoint style (extract a shared helper rather than copy
+  it), the API's deps/auth/validation helpers. Next.js: reuse `rcaFetch` and the typed client helpers, `use-rca-stream`,
+  `use-polled-json`, `StatusIcon`/`STATUS_META`, `SourceBadge`, `ReadonlyBadge`, `PlantUnavailable`, `formatUtcTime`,
+  `TrendChart`, the BFF route, and `components/ui/*` primitives; shared presentational pieces (status badges, time
+  ranges, empty/error states, tables) live in one place under `components/plant/` and are used by every page that needs
+  them. Pure logic goes in `lib/rca/*.ts` with `node --test` tests, not inside components. Copy-pasted logic blocks are a
+  review finding (Important).
 - Work on branch `main`; commit after every task.
 
 ## Review Focus
