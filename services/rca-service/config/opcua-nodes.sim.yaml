@@ -1,0 +1,8 @@
+# Node map for the IndustriAgents OPCUA-MCP mock plant (infra/opcua-sim).
+nodes:
+  - {node_id: "ns=2;i=3", asset_path: sim/plant/1/M, tag: temperature, unit: degC}
+  - {node_id: "ns=2;i=4", asset_path: sim/plant/1/M, tag: pressure, unit: kPa}
+  - {node_id: "ns=2;i=5", asset_path: sim/plant/1/M, tag: flow_rate, unit: l/min}
+  - {node_id: "ns=2;i=10", asset_path: sim/plant/1/M, tag: motor_speed, unit: rpm}
+  - {node_id: "ns=2;i=19", asset_path: sim/plant/1/M, tag: system_mode}
+  - {node_id: "ns=2;i=21", asset_path: sim/plant/1/M, tag: production_rate}

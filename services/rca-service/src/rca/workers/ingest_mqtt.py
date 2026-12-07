@@ -2,7 +2,7 @@ import asyncio
 import signal
 import sys
 import warnings
-from collections.abc import AsyncIterable, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterable, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import Any, Protocol
@@ -10,7 +10,7 @@ from typing import Any, Protocol
 import aiomqtt
 import structlog
 
-from rca.connectors.maa import MaaParser
+from rca.connectors.maa import MaaParser, ParseResult
 from rca.connectors.mqtt import MqttSource
 from rca.core.db import create_engine
 from rca.core.logging import configure_logging
@@ -38,11 +38,20 @@ class Publisher(Protocol):
 PublisherFactory = Callable[[], AbstractAsyncContextManager[Publisher]]
 
 
+class Parser(Protocol):
+    """Turns one item of the source stream into bus events, counting what it skips."""
+
+    @property
+    def stats(self) -> Mapping[str, int]: ...
+
+    def parse(self, item: Any) -> ParseResult: ...
+
+
 class IngestWorker:
     def __init__(
         self,
-        source: AsyncIterable[bytes],
-        parser: MaaParser,
+        source: AsyncIterable[Any],
+        parser: Parser,
         store: TimeSeriesStore,
         publisher_factory: PublisherFactory,
         *,
@@ -97,8 +106,8 @@ class IngestWorker:
             asyncio.create_task(self._log_stats()),
         ]
         try:
-            async for payload in self._source:
-                self._handle(payload)
+            async for item in self._source:
+                self._handle(item)
         finally:
             for helper in helpers:
                 helper.cancel()
@@ -119,9 +128,9 @@ class IngestWorker:
         if exc is not None:
             log.error("ingest_task_died", task=task.get_name(), error=repr(exc), exc_info=exc)
 
-    def _handle(self, payload: bytes) -> None:
+    def _handle(self, item: Any) -> None:
         self._received += 1
-        events = self._parser.parse(payload).events
+        events = self._parser.parse(item).events
         if not events:
             return
         self._parsed_events += len(events)
