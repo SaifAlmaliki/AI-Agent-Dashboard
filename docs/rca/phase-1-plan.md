@@ -402,6 +402,38 @@ async def test_stream_rejects_bad_token(ws_client)  # close code 1008
 - [ ] **Step 1:** Write the files. **Step 2:** `docker compose up -d db mosquitto migrate rca-api ingest-mqtt` → `curl http://127.0.0.1:8080/v1/health` returns `{"status":"ok"}`. **Step 3:** `make replay` (or `scripts/dev-replay.ps1`) with `TWIN_SOURCE_MODE=replay` → after 60 s, `GET /v1/assets` (with a dev token from `python -m rca.core.auth dev-token`) shows stacker 7 not `unconfirmed`. **Step 4:** `uv run pytest -m integration -q` → PASS.
 - [ ] **Step 5: Commit** `chore(rca): compose stack, replay script, README and notices`
 
+### Task 11b: One database, Alembic only, least-privilege secrets
+
+Added 2026-12-07 (user decision: one system, one database, one migration tool; FastAPI becomes the only database client in a follow-up plan). Also closes the Task 11 review finding that every container received every secret.
+
+**Files:**
+- Modify: `infra/db/10-init.sh`, `docker-compose.yml`, `infra/mosquitto/entrypoint.sh`, `services/rca-service/alembic/env.py`, `services/rca-service/alembic/versions/0001_timeseries.py`, `services/rca-service/src/rca/ingest/timescale.py`, `services/rca-service/.env.example`, `scripts/dev-replay.ps1`, `services/rca-service/Makefile`, `services/rca-service/README.md`, `package.json`, root `.env.example`, `app/setup/actions.ts`, `components/setup/setup-wizard.tsx`, `components/setup/setup-screen.tsx`, `PROJECT_SETUP.md`, `README.md`, `CLAUDE.md`
+- Create: `services/rca-service/alembic/versions/0002_app_schema.py`, per-container env example files under `infra/env/` (names below), `services/rca-service/tests/integration/test_schemas.py`
+- Delete: `drizzle.config.ts`; devDependency `drizzle-kit`; scripts `db:generate`, `db:push`, `db:studio`
+
+**Decisions:**
+- One database `blyzk`. Schemas: `public` (app tables, from `db/schema.ts`) and `twin` (plant tables). `CREATE SCHEMA twin` happens in migration 0001.
+- Roles created by `10-init.sh` (superuser `postgres`): `blyzk_owner` (LOGIN, owns database `blyzk`, schema `public` and `twin`; runs Alembic), `twin_app` (LOGIN; USAGE on `twin`; `ALTER DEFAULT PRIVILEGES FOR ROLE blyzk_owner IN SCHEMA twin GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES` and `USAGE, SELECT ON SEQUENCES`), `blyzk_app` (LOGIN; the same on `public`, interim for Next.js). `REVOKE CONNECT ON DATABASE blyzk FROM PUBLIC`; `GRANT CONNECT` to the three roles. `REVOKE CREATE ON SCHEMA public FROM PUBLIC`. Extensions `timescaledb` and `vector` created by the superuser in `blyzk`. Every password must be non-empty and not `REPLACE_ME`, else the script exits non-zero with a message.
+- Alembic: `env.py` uses `MIGRATION_DATABASE_URL` (falls back to `RCA_DATABASE_URL` for local dev), `version_table_schema="public"`. Migration 0001 now creates its tables, hypertables, indexes and retention policies in schema `twin` (edit 0001 in place; nothing is deployed). `TimescaleStore` uses schema-qualified names (`twin.tag_points`, …) through one module constant.
+- Migration `0002_app_schema` creates the app tables in `public` exactly as `db/schema.ts` defines them today. Source of truth for the DDL: run `npx drizzle-kit export --dialect postgresql --schema ./db/schema.ts` once (before deleting drizzle-kit) and translate its SQL into `op.execute` statements, keeping every column, default, FK with ON DELETE, index and partial unique index. Downgrade drops them.
+- Existing deployments that were created by `drizzle-kit push` (CloudHike) are adopted with `alembic stamp 0002` after a manual check; document this in PROJECT_SETUP.md. Never run destructive SQL against them.
+- Secrets per container (Compose `env_file`, all git-ignored, each with a committed `*.example`):
+  - `infra/env/db.env` — `POSTGRES_PASSWORD`, `BLYZK_OWNER_PASSWORD`, `TWIN_APP_PASSWORD`, `BLYZK_APP_PASSWORD` (db container only)
+  - `infra/env/mosquitto.env` — `MOSQUITTO_USERNAME`, `MOSQUITTO_PASSWORD` (mosquitto only)
+  - `infra/env/migrate.env` — `BLYZK_OWNER_PASSWORD` (migrate only)
+  - `infra/env/twin-app.env` — `TWIN_APP_PASSWORD` (rca-api, ingest-mqtt, collector-opcua, replay)
+  - `services/rca-service/.env` — non-database settings and the MQTT/bus credentials (rca-api, ingest-mqtt, collector-opcua, replay); no Postgres passwords.
+  The entrypoints build `RCA_DATABASE_URL=postgresql+asyncpg://twin_app:…@db:5432/blyzk` and `MIGRATION_DATABASE_URL=postgresql+asyncpg://blyzk_owner:…@db:5432/blyzk`. `db` and `mosquitto` never see `RCA_SHARED_SECRET`.
+- New Compose volume name `blyzk-db` (the old `twin-db` volume is left alone; README says how to remove it).
+- `dev-replay.ps1` and `make up` refuse to start while any env file still contains `REPLACE_ME`; they copy missing `.env` files from their examples first.
+- Next.js: remove drizzle-kit and its scripts; add `"db:migrate": "docker compose run --rm migrate"`. `db/index.ts` is unchanged (Drizzle stays as a query library until the follow-up plan). Root `.env.example`: `DATABASE_URL=postgresql://blyzk_app:REPLACE_ME@127.0.0.1:5432/blyzk` for the laptop; drop `DIRECT_URL` from the example (keep the `create-admin` fallback code). The setup wizard's "create tables" step runs `uv run alembic upgrade head` in `services/rca-service` with `MIGRATION_DATABASE_URL` from `DIRECT_URL || DATABASE_URL`; its error text and `setup-screen.tsx` point to `npm run db:migrate`.
+
+- [ ] **Step 1: Failing test** `tests/integration/test_schemas.py` (marked `integration`): after `alembic upgrade head` on a fresh database, the `twin` schema holds `tag_points`, `alarm_events`, `mode_events`, `tag_names`; `public` holds every table in `db/schema.ts` (users, sessions, dashboards, agents, agent_browsers, widgets, agent_schedules, agent_tasks, agent_messages, agent_approvals, ai_usage); connecting as `twin_app` can insert into `twin.tag_points` but gets permission denied on `public.users`; `blyzk_app` the reverse. Run → FAIL.
+- [ ] **Step 2:** Implement the init script, migrations, store schema qualification and env split. Run the Task 4 contract tests and the new test against a fresh database → PASS.
+- [ ] **Step 3:** Next.js changes; `npm test` and `npm run build` → pass.
+- [ ] **Step 4: End-to-end:** `docker compose down` (no `-v`), `scripts/dev-replay.ps1` → stack healthy on volume `blyzk-db`; `/v1/assets` shows stacker 7 not `unconfirmed` within 60 s; `docker compose exec rca-api env` shows no `POSTGRES_PASSWORD`, `BLYZK_OWNER_PASSWORD` or `BLYZK_APP_PASSWORD`; `docker compose exec mosquitto env` shows no `RCA_SHARED_SECRET`; with `DATABASE_URL` pointed at the local `blyzk` database, `npm run create-admin` creates an admin and `npm run dev` signs in.
+- [ ] **Step 5: Commit** `feat(db): one database, Alembic only, per-container secrets`
+
 ### Task 12: Next.js contract, token and BFF routes
 
 **Files:**

@@ -55,7 +55,7 @@ Anti-goals (a failure even if it works)
 | Theme | Blue theme tokens in `app/globals.css`, dark tokens exist, no ThemeProvider | Status colours as new tokens next to the existing ones |
 | Shell | `AppSidebar` + `DashboardHeader` in `app/dashboard/(workspace)/layout.tsx` | Add a "Plant" sidebar group; same header |
 | Auth | In-app sessions (`lib/session.ts`), roles `admin` / `member`, `requireUser`, `requireAdmin` | Roles become `admin` / `engineer` / `operator`; add `requireRole` |
-| DB | Drizzle 0.45 + postgres-js, CloudHike Postgres, `schemaFilter: public` | On the laptop, a local Postgres serves blyzk; the twin has its own database on the same server |
+| DB | Drizzle 0.45 + postgres-js, CloudHike Postgres, `schemaFilter: public` | One system, one database (decided 2026-12-07, see "Data ownership" in section 4) |
 | State | No client state library; server components + small fetch/poll hooks | Same pattern: `useRcaStream` hook for the WebSocket, no new store |
 | LLM | OpenRouter (OpenAI-compatible), `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | rca-api uses the same key and base URL through the `openai` Python SDK, configurable |
 | Tests | `node --test` over `lib/**/*.test.ts` | Keep; pure TS helpers under `lib/rca/` get tests there |
@@ -105,6 +105,17 @@ Both are on the engineer's review list.
 ```
 
 All containers run on the laptop. Only OpenRouter and Composio are reached over HTTPS.
+
+### Data ownership (decided 2026-12-07)
+blyzk is one system: frontend (Next.js), backend (FastAPI), database (one Postgres database `blyzk`).
+- **One database, one migration tool.** Alembic (in `services/rca-service/alembic`) owns every table: app tables in schema
+  `public` (converted once from `db/schema.ts`), plant tables in schema `twin`. drizzle-kit is removed. Done in Phase 1 (Task 11b).
+- **Target: only the backend touches the database.** FastAPI becomes the single gateway to all data, and Next.js becomes
+  frontend + a thin API proxy with no database credentials. This is a separate plan right after Phase 1 ("Data access moves to
+  FastAPI"); until it lands, Next.js still queries `public` through Drizzle as a query library only, with its own limited role.
+- **Roles:** `blyzk_owner` runs migrations; `twin_app` (rca-service runtime) reads and writes `twin` only; `blyzk_app`
+  (Next.js runtime, interim) reads and writes `public` only and is removed by the follow-up plan. Each container receives
+  only its own secret.
 
 ### Approaches considered for the Python side
 - **A. One codebase, several processes (chosen 2026-12-07).** One `uv` project in `services/rca-service` with shared
@@ -261,7 +272,7 @@ components/plant/                 stacker-grid, alarms-per-stacker, top-alarms, 
 ## 8. Infrastructure
 
 `docker-compose.yml` at the repo root:
-- `db` — `timescale/timescaledb-ha:pg17` (TimescaleDB + pgvector); databases `blyzk` and `twin`, separate users (least privilege).
+- `db` — `timescale/timescaledb-ha:pg17` (TimescaleDB + pgvector); one database `blyzk`, schemas `public` and `twin`, roles per "Data ownership" (least privilege).
 - `mosquitto` — dev broker (password file + optional TLS listener); not used when pointing at Cybus.
 - `opcua-sim` — IndustriAgents mock plant, built by `infra/opcua-sim/Dockerfile` from commit `57797962` (MIT), profile `opcua`.
 - `ingest-mqtt`, `collector-opcua` (profile `opcua`), `rca-api`, `replay` (profile `replay`), `web` (Next.js production build).
@@ -393,7 +404,8 @@ pilot connection, MQTT carrying the same MAA envelope as the CSV · CSV replay f
 design scales to all stackers · Overview shows all stackers, only 7 clickable · blyzk navbar, colours and themes ·
 Success = 50% less downtime through faster root cause, no baseline period · Firewall allows Cybus + internet together ·
 A PowerCo engineer reviews the causal graph · Documents: build and test the pipeline, wait for real PowerCo docs (option B) · Python side: option A ·
-Native MQTT and OPC UA clients, not MCP · Roles `admin` / `engineer` / `operator`, `member` removed.
+Native MQTT and OPC UA clients, not MCP · Roles `admin` / `engineer` / `operator`, `member` removed ·
+One database `blyzk`, Alembic only; FastAPI becomes the only database client in a follow-up plan after Phase 1.
 
 ## 14. My calls (correct any)
 roles `admin` / `engineer` / `operator` with `member → operator` migration, and the permission matrix in section 7 · stop = PackML state leaves Execute (counter stall as fallback), not alarms · multilingual local embeddings · no write flag (no write path exists) · approved action = human task · incident triggers in section 5 ·
