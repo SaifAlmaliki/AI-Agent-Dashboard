@@ -13,11 +13,11 @@ stations:
   - code: A
     name: Anode feed
     tag_pattern: '^anode_(?!production_rate)'
-    alarm_pattern: 'GVL_A\.'
+    alarm_pattern: '(?i)GVL_A\.'
   - code: K
     name: Cathode feed
     tag_pattern: '^cathode_(?!production_rate)'
-    alarm_pattern: 'GVL_K\.'
+    alarm_pattern: '(?i)GVL_K\.'
   - code: C
     name: C stacking
     tag_pattern: '^c_stacking_'
@@ -33,7 +33,7 @@ stations:
   - code: G
     name: Robot
     tag_pattern: '^robot_'
-    alarm_pattern: 'GVL_G\.'
+    alarm_pattern: '(?i)GVL_G\.'
   - code: M
     name: Machine
     tag_pattern: '^machine_|_production_rate$|belt'

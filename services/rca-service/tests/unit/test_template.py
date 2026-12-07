@@ -68,6 +68,9 @@ def test_station_for_tag(tpl):
         ("A/The negative belt 4 has exceeded the deviation correction range", "M"),
         ("A/The negative belt 4 has exceeded the deviation correction range/GVL_", "M"),
         ("Alarm/GVL_K.Alm001", "K"),
+        ("alarm/gvl_a.something", "A"),
+        ("alarm/gvl_k.something", "K"),
+        ("alarm/robot system failure/gvl_g.alm_motor000", "G"),
         ("", "M"),
     ],
 )
@@ -102,5 +105,5 @@ def test_load_template_rejects_bad_regex(tmp_path):
         "packml: {running: [6], stopped: [], suspended: [], suspended_modes: []}\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"invalid regex '\(': .*missing \)"):
         load_template(bad)

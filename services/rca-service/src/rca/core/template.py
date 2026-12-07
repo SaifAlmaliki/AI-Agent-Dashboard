@@ -12,7 +12,7 @@ def _check_regex(value: str) -> str:
     try:
         re.compile(value)
     except re.error as exc:
-        raise ValueError("invalid regex {value!r}: {exc}") from exc
+        raise ValueError(f"invalid regex {value!r}: {exc}") from exc
     return value
 
 
