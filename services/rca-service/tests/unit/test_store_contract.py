@@ -1,0 +1,348 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from rca.core.models import AlarmEvent, ModeEvent, TagBatch, TagPoint
+from rca.ingest.memory import InMemoryStore
+from rca.ingest.store import TimeSeriesStore
+
+BASE = datetime.now(UTC).replace(minute=0, second=0, microsecond=0) - timedelta(days=2)
+M7 = "de.sz/cp/stacking/7/M"
+E7 = "de.sz/cp/stacking/7/E"
+M8 = "de.sz/cp/stacking/8/M"
+
+
+def ms(ts: datetime) -> int:
+    return int(ts.timestamp() * 1000)
+
+
+def point(asset: str, tag: str, value, ts: datetime, unit: str | None = None) -> TagPoint:
+    return TagPoint(
+        asset_path=asset,
+        tag=tag,
+        value=value,
+        unit=unit,
+        quality="good",
+        timestamp=ts,
+        gateway_ts=ts,
+        source="replay",
+        raw_key=tag,
+    )
+
+
+def tags(*points: TagPoint) -> TagBatch:
+    return TagBatch(items=list(points))
+
+
+def alarm(
+    number: int,
+    ts: datetime,
+    state: str = "active",
+    stacker: int = 7,
+    alert_type: str = "alarm",
+    text: str | None = None,
+    station: str = "E",
+    event_id: str | None = None,
+) -> AlarmEvent:
+    return AlarmEvent(
+        asset_path=f"de.sz/cp/stacking/{stacker}/{station}",
+        stacker=stacker,
+        station=station,
+        alert_number=number,
+        alert_type=alert_type,
+        text=text or f"alert {number}",
+        state=state,
+        timestamp=ts,
+        event_id=event_id or f"evt-{stacker}-{number}",
+        source="replay",
+    )
+
+
+def mode(name: str, ts: datetime, state: str = "activated", stacker: int = 7) -> ModeEvent:
+    return ModeEvent(
+        asset_path=f"de.sz/cp/stacking/{stacker}/M",
+        stacker=stacker,
+        mode=name,
+        state=state,
+        timestamp=ts,
+        source="replay",
+    )
+
+
+@pytest.fixture
+async def store():
+    yield InMemoryStore()
+
+
+def test_in_memory_store_satisfies_protocol():
+    assert isinstance(InMemoryStore(), TimeSeriesStore)
+
+
+async def test_series_buckets_average(store):
+    t = BASE + timedelta(minutes=3)
+    await store.write(
+        [
+            tags(point(E7, "e_stacking_speed", 10, t + timedelta(seconds=5))),
+            tags(point(E7, "e_stacking_speed", 20, t + timedelta(seconds=40))),
+        ]
+    )
+    result = await store.series(
+        E7, ["e_stacking_speed"], BASE, BASE + timedelta(hours=1), step_s=60
+    )
+    assert len(result) == 1
+    assert result[0].tag == "e_stacking_speed"
+    assert result[0].points == [(ms(t), 15.0)]
+
+
+async def test_series_omits_gaps_excludes_non_numeric_and_sorts(store):
+    await store.write(
+        [
+            tags(
+                point(E7, "x", 3, BASE + timedelta(minutes=10)),
+                point(E7, "x", 1, BASE + timedelta(minutes=1)),
+                point(E7, "x", "text", BASE + timedelta(minutes=5)),
+                point(E7, "x", True, BASE + timedelta(minutes=6)),
+                point(E7, "flag", True, BASE + timedelta(minutes=1)),
+                point(E7, "x", 99, BASE + timedelta(hours=2)),
+            )
+        ]
+    )
+    result = await store.series(E7, ["x", "flag", "missing"], BASE, BASE + timedelta(hours=1), 60)
+    by_tag = {s.tag: s.points for s in result}
+    assert by_tag["x"] == [
+        (ms(BASE + timedelta(minutes=1)), 1.0),
+        (ms(BASE + timedelta(minutes=10)), 3.0),
+    ]
+    assert by_tag["flag"] == []
+    assert by_tag["missing"] == []
+
+
+async def test_series_end_is_exclusive(store):
+    end = BASE + timedelta(minutes=10)
+    await store.write([tags(point(E7, "x", 1, end), point(E7, "x", 2, BASE))])
+    (series,) = await store.series(E7, ["x"], BASE, end, 60)
+    assert series.points == [(ms(BASE), 2.0)]
+
+
+async def test_top_alarms_counts_and_buckets(store):
+    end = BASE + timedelta(hours=24)
+    await store.write(
+        [
+            alarm(11024, BASE + timedelta(hours=1, minutes=5), event_id="a1"),
+            alarm(11024, BASE + timedelta(hours=1, minutes=6), state="reset", event_id="a1"),
+            alarm(11024, BASE + timedelta(hours=5, minutes=30), event_id="a2"),
+            alarm(11024, BASE + timedelta(hours=23, minutes=59), event_id="a3"),
+            alarm(11030, BASE + timedelta(hours=2, minutes=30), event_id="b1"),
+            alarm(11024, BASE + timedelta(hours=3, minutes=30), stacker=8, event_id="c1"),
+        ]
+    )
+    top = await store.top_alarms(7, BASE, end, limit=10, buckets=24)
+    assert [t.alert_number for t in top] == [11024, 11030]
+    first = top[0]
+    assert first.count == 3
+    assert len(first.buckets) == 24
+    assert sum(first.buckets) == 3
+    assert first.buckets[1] == 1 and first.buckets[5] == 1 and first.buckets[23] == 1
+    assert top[1].count == 1
+    assert top[1].buckets[2] == 1
+
+
+async def test_top_alarms_ordering_text_and_limit(store):
+    end = BASE + timedelta(hours=4)
+    await store.write(
+        [
+            alarm(30, BASE + timedelta(minutes=1), text="old", station="A", event_id="x1"),
+            alarm(
+                30,
+                BASE + timedelta(minutes=50),
+                text="new",
+                station="K",
+                alert_type="warning",
+                event_id="x2",
+            ),
+            alarm(20, BASE + timedelta(minutes=2), event_id="y1"),
+            alarm(20, BASE + timedelta(minutes=3), event_id="y2"),
+            alarm(10, BASE + timedelta(minutes=4), alert_type="info", event_id="z1"),
+            alarm(10, BASE + timedelta(minutes=5), alert_type="info", event_id="z2"),
+            alarm(5, BASE + timedelta(minutes=6), event_id="w1"),
+            alarm(40, end, event_id="outside"),
+        ]
+    )
+    top = await store.top_alarms(7, BASE, end, limit=3, buckets=4)
+    assert [(t.alert_number, t.count) for t in top] == [(10, 2), (20, 2), (30, 2)]
+    thirty = top[2]
+    assert (thirty.text, thirty.station, thirty.alert_type) == ("new", "K", "warning")
+    assert thirty.buckets == [2, 0, 0, 0]
+
+
+async def test_alarm_counts_per_stacker_ignores_resets(store):
+    end = BASE + timedelta(hours=2)
+    await store.write(
+        [
+            alarm(1, BASE + timedelta(minutes=1), event_id="a"),
+            alarm(1, BASE + timedelta(minutes=2), state="reset", event_id="a"),
+            alarm(2, BASE + timedelta(minutes=3), alert_type="warning", event_id="b"),
+            alarm(3, BASE + timedelta(minutes=4), stacker=8, event_id="c"),
+            alarm(3, BASE + timedelta(minutes=5), stacker=8, state="reset", event_id="c"),
+            alarm(4, BASE + timedelta(minutes=6), stacker=9, state="reset", event_id="d"),
+            alarm(5, end, stacker=8, event_id="e"),
+        ]
+    )
+    assert await store.alarm_counts_per_stacker(BASE, end) == {7: 2, 8: 1}
+
+
+async def test_alarms_newest_first_with_filters(store):
+    end = BASE + timedelta(hours=2)
+    await store.write(
+        [
+            alarm(1, BASE + timedelta(minutes=1), event_id="a"),
+            alarm(2, BASE + timedelta(minutes=5), alert_type="warning", event_id="b"),
+            alarm(3, BASE + timedelta(minutes=3), stacker=8, event_id="c"),
+            alarm(4, end, event_id="outside"),
+        ]
+    )
+    everything = await store.alarms(None, BASE, end, None, 10)
+    assert [a.alert_number for a in everything] == [2, 3, 1]
+    assert [a.alert_number for a in await store.alarms(7, BASE, end, None, 10)] == [2, 1]
+    assert [a.alert_number for a in await store.alarms(None, BASE, end, "warning", 10)] == [2]
+    assert [a.alert_number for a in await store.alarms(None, BASE, end, None, 2)] == [2, 3]
+    assert everything[0] == alarm(
+        2, BASE + timedelta(minutes=5), alert_type="warning", event_id="b"
+    )
+
+
+async def test_list_tags_has_last_value(store):
+    await store.write(
+        [
+            tags(
+                point(E7, "e_stacking_speed", 10, BASE, unit="m/s"),
+                point(E7, "e_stacking_speed", 12.5, BASE + timedelta(minutes=1), unit="m/s"),
+                point(E7, "e_stacking_mode", "auto", BASE),
+                point(M7, "machine_packml_state", 6, BASE),
+                point(M8, "machine_packml_state", 2, BASE),
+            )
+        ]
+    )
+    listed = await store.list_tags("de.sz/cp/stacking/7")
+    assert [(t.asset_path, t.tag) for t in listed] == [
+        (E7, "e_stacking_mode"),
+        (E7, "e_stacking_speed"),
+        (M7, "machine_packml_state"),
+    ]
+    speed = next(t for t in listed if t.tag == "e_stacking_speed")
+    assert speed.last_value == 12.5
+    assert speed.last_ts == BASE + timedelta(minutes=1)
+    assert speed.unit == "m/s"
+    assert speed.name is None
+    assert next(t for t in listed if t.tag == "e_stacking_mode").last_value == "auto"
+
+
+async def test_list_tags_prefix_is_path_segment_aware(store):
+    await store.write(
+        [
+            tags(
+                point("de.sz/cp/stacking/1/M", "a", 1, BASE),
+                point("de.sz/cp/stacking/13/M", "a", 1, BASE),
+            )
+        ]
+    )
+    assert [t.asset_path for t in await store.list_tags("de.sz/cp/stacking/1")] == [
+        "de.sz/cp/stacking/1/M"
+    ]
+    assert len(await store.list_tags("de.sz/cp/stacking/1/M")) == 1
+    assert len(await store.list_tags("de.sz/cp/stacking")) == 2
+
+
+async def test_late_older_point_does_not_replace_last_value(store):
+    await store.write([tags(point(E7, "x", 2, BASE + timedelta(minutes=5)))])
+    await store.write([tags(point(E7, "x", 1, BASE))])
+    (info,) = await store.list_tags(E7)
+    assert info.last_value == 2
+    assert info.last_ts == BASE + timedelta(minutes=5)
+
+
+async def test_latest_state_inputs(store):
+    await store.write(
+        [
+            tags(
+                point(M7, "machine_packml_state", 2, BASE),
+                point(M7, "machine_packml_state", 6, BASE + timedelta(seconds=30)),
+                point(M7, "machine_packml_mode", 1, BASE + timedelta(seconds=10)),
+                point(E7, "anode_cut_count", 100, BASE + timedelta(seconds=20)),
+                point(E7, "anode_cut_count", 105, BASE + timedelta(seconds=40)),
+                point(E7, "cathode_cut_count", 90, BASE + timedelta(seconds=25)),
+                point(E7, "unrelated", 1, BASE + timedelta(minutes=9)),
+                point(M8, "machine_packml_state", 7, BASE + timedelta(hours=1)),
+            ),
+            mode("manual", BASE + timedelta(seconds=5), "deactivated"),
+            mode("automatic", BASE + timedelta(seconds=15)),
+            alarm(11024, BASE + timedelta(seconds=1), event_id="a1"),
+            alarm(11024, BASE + timedelta(seconds=2), state="reset", event_id="a1"),
+            alarm(11030, BASE + timedelta(seconds=3), event_id="b1"),
+            alarm(11031, BASE + timedelta(seconds=4), event_id="c1"),
+            alarm(11031, BASE + timedelta(seconds=50), state="reset", event_id="c1"),
+            alarm(11040, BASE + timedelta(seconds=3), stacker=8, event_id="d1"),
+        ]
+    )
+    inputs = await store.latest_state_inputs(7)
+    assert inputs.packml_state == 6
+    assert inputs.packml_state_at == BASE + timedelta(seconds=30)
+    assert inputs.packml_mode == 1
+    assert inputs.counters == {
+        "anode_cut_count": (105.0, BASE + timedelta(seconds=40)),
+        "cathode_cut_count": (90.0, BASE + timedelta(seconds=25)),
+    }
+    assert inputs.last_mode is not None
+    assert (inputs.last_mode.mode, inputs.last_mode.state) == ("automatic", "activated")
+    assert list(inputs.active_alarms) == [11030]
+    assert inputs.active_alarms[11030].state == "active"
+    assert inputs.last_seen == BASE + timedelta(minutes=9)
+
+
+async def test_latest_state_inputs_empty(store):
+    inputs = await store.latest_state_inputs(7)
+    assert inputs.packml_state is None
+    assert inputs.packml_state_at is None
+    assert inputs.packml_mode is None
+    assert inputs.counters == {}
+    assert inputs.last_mode is None
+    assert inputs.active_alarms == {}
+    assert inputs.last_seen is None
+
+
+async def test_last_seen_covers_alarms_and_modes(store):
+    await store.write(
+        [
+            tags(point(E7, "x", 1, BASE)),
+            alarm(1, BASE + timedelta(minutes=1), event_id="a"),
+            mode("automatic", BASE + timedelta(minutes=2)),
+        ]
+    )
+    assert (await store.latest_state_inputs(7)).last_seen == BASE + timedelta(minutes=2)
+
+
+async def test_write_twice_is_idempotent(store):
+    end = BASE + timedelta(hours=2)
+    events = [
+        tags(
+            point(E7, "x", 10, BASE + timedelta(minutes=1)),
+            point(E7, "x", 20, BASE + timedelta(minutes=1, seconds=10)),
+        ),
+        alarm(7, BASE + timedelta(minutes=2), event_id="a"),
+        alarm(7, BASE + timedelta(minutes=3), state="reset", event_id="a"),
+        mode("automatic", BASE + timedelta(minutes=4)),
+    ]
+    await store.write(events)
+    await store.write(events)
+    (series,) = await store.series(E7, ["x"], BASE, end, 60)
+    assert series.points == [(ms(BASE + timedelta(minutes=1)), 15.0)]
+    assert await store.alarm_counts_per_stacker(BASE, end) == {7: 1}
+    assert len(await store.alarms(None, BASE, end, None, 10)) == 2
+    top = await store.top_alarms(7, BASE, end, 10, 2)
+    assert [(t.alert_number, t.count) for t in top] == [(7, 1)]
+
+
+async def test_write_empty_is_noop(store):
+    await store.write([])
+    await store.write([tags()])
+    assert await store.list_tags("de.sz") == []

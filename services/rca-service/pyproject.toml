@@ -39,6 +39,7 @@ packages = ["src/rca"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+pythonpath = ["."]
 markers = ["integration: needs docker compose services"]
 addopts = "-m 'not integration'"
 
