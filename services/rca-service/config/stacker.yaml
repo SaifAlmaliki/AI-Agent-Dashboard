@@ -1,0 +1,56 @@
+# Stacker type template. Station rules are the first draft and are on the engineer review list.
+# Rules are tried in order; the first match wins and "M" (Machine) is the default.
+area_code: OP100
+area_name: Stacking area
+site: de.sz
+stacker_count: 32
+
+aliases: {}
+alias_prefixes:
+  - deprecated_
+
+stations:
+  - code: A
+    name: Anode feed
+    tag_pattern: '^anode_(?!production_rate)'
+    alarm_pattern: 'GVL_A\.'
+  - code: K
+    name: Cathode feed
+    tag_pattern: '^cathode_(?!production_rate)'
+    alarm_pattern: 'GVL_K\.'
+  - code: C
+    name: C stacking
+    tag_pattern: '^c_stacking_'
+    alarm_pattern: '(?i)GVL_C\.|/C[ _-]?stacking'
+  - code: D
+    name: D stacking
+    tag_pattern: '^d_stacking_'
+    alarm_pattern: '(?i)GVL_D\.|/D[ _-]?stacking'
+  - code: E
+    name: E stacking
+    tag_pattern: '^e_stacking_'
+    alarm_pattern: '(?i)GVL_E\.|/E[ _-]?stacking'
+  - code: G
+    name: Robot
+    tag_pattern: '^robot_'
+    alarm_pattern: 'GVL_G\.'
+  - code: M
+    name: Machine
+    tag_pattern: '^machine_|_production_rate$|belt'
+    alarm_pattern: '(?i)belt'
+
+# ISA-TR88 PackML state numbers; modes: 1 = Production, 2 = Maintenance, 3 = Manual.
+packml:
+  state_tag: machine_packml_state
+  mode_tag: machine_packml_mode
+  running: [6]
+  stopped: [2, 7, 8, 9, 10, 11]
+  suspended: [1, 3, 4, 5, 12, 13, 14, 15]
+  suspended_modes: [2, 3]
+
+counter_tags:
+  - anode_cut_count
+  - cathode_cut_count
+counter_stall_s: 60
+
+units: {}
