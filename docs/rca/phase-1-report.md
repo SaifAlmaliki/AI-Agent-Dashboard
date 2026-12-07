@@ -92,7 +92,7 @@ The replay was already running, so I did not restart it (a restart would play th
    - Stacker 7: station values change live; "Open trends" links open the right station.
    - Trends: lines render and move at 10x replay; UTC axis readable; tooltip shows time and each series; Brush drag shows the "paused" note and "Reset zoom"; changing range while zoomed; 11th tag is refused with the message; selection and range survive a reload and the URL updates without a reload or a second server request; sidebar "Live trends" click resets to defaults; stop rca-api to see the inline error and "Try again"; dark mode and 390 px (legend wrap, picker below the chart); dashed lines for series 6 to 10; keyboard use of the picker and chart; "Live updates on" / "Reconnecting…" text; hydration warnings in the console.
 4. **OPC UA through the Cybus endpoint** is not decided. The client works against the simulator only; the real endpoint, security policy, certificates and a read-only account have to come from PowerCo / Cybus.
-5. **Follow-up plan "Data access moves to FastAPI"** has to be written and done before Phase 2: Next.js stops querying `public` through Drizzle, and `blyzk_app` goes away.
+5. **Follow-up plan "Data access moves to FastAPI"** follows Phase 2 (re-sequenced 2026-12-07, because Phase 2 touches no Next.js tables): Next.js stops querying `public` through Drizzle, and `blyzk_app` goes away.
 
 ## Known limitations
 

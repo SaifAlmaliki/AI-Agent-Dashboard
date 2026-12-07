@@ -4,7 +4,8 @@ Date: 2026-12-07 · Status: approved 2026-12-07 · Phase 0 deliverable
 
 Phase 1 complete (2026-12-07, commits `76b323b..173b7a5` plus the docs commit; report: [phase-1-report.md](phase-1-report.md)).
 Task 11b (one database, Alembic only, per-container secrets) was added to Phase 1 and is done. The follow-up plan "Data
-access moves to FastAPI" (section 4, "Data ownership") still has to be written and done before Phase 2 starts.
+access moves to FastAPI" (section 4, "Data ownership") follows Phase 2 (re-sequenced 2026-12-07: Phase 2 touches no
+Next.js tables). Phase 2 design: [phase-2-design.md](phase-2-design.md).
 
 ## 1. Intent
 
