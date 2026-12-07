@@ -12,7 +12,8 @@
     "lint": "next lint",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"lib/**/*.test.ts\"",
     "create-admin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/create-admin.ts",
-    "db:migrate": "docker compose run --rm migrate"
+    "db:migrate": "docker compose run --rm migrate",
+    "rca:types": "openapi-typescript services/rca-service/openapi.json -o lib/rca/api-types.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
@@ -54,6 +55,7 @@
     "@types/react-dom": "^19.0.10",
     "eslint": "^9.16.0",
     "eslint-config-next": "^16.2.6",
+    "openapi-typescript": "^7.13.0",
     "shadcn": "^4.19.0",
     "tailwindcss": "4.2.4",
     "typescript": "^5.6.3"
