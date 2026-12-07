@@ -195,6 +195,14 @@ def test_defaults(tpl):
     assert rule.threshold is None
 
 
+def test_detector_params_have_a_std_floor(tpl):
+    rule = tpl.anomaly_rule("x")
+    assert rule is not None and rule.zscore is not None and rule.ewma is not None
+    assert (rule.zscore.min_std, rule.ewma.min_std) == (0.01, 0.01)
+    assert ZScoreParams(min_std=0).min_std == 0
+    assert EwmaParams(min_std=0.5).min_std == 0.5
+
+
 def test_anomaly_rule_is_the_first_match():
     tpl = StackerTemplate.model_validate(
         {

@@ -1,9 +1,10 @@
 import random
+from datetime import datetime
 
 import pytest
 from tests.fixtures.stacker_events import at, point
 
-from rca.core.models import Anomaly, TagPoint, anomaly_id
+from rca.core.models import Anomaly, DetectorName, TagPoint, anomaly_id
 from rca.core.template import (
     AnomalyConfig,
     AnomalyRule,
@@ -12,7 +13,7 @@ from rca.core.template import (
     ThresholdParams,
     ZScoreParams,
 )
-from rca.detect.anomaly import AnomalyEngine, Ewma, RollingZScore, Threshold
+from rca.detect.anomaly import AnomalyEngine, Ewma, RollingZScore, Score, Threshold, _Run
 
 TAG = "anode_tension"
 TENSION = "e_stacking_separator_tension"
@@ -82,15 +83,19 @@ def test_zscore_below_min_samples_is_undefined():
 
 
 def test_zscore_window_forgets_old_samples():
-    values = noise(60)
-    recent, stale = RollingZScore(ZScoreParams()), RollingZScore(ZScoreParams())
-    for i, v in enumerate(values):
-        recent.observe(at(i), v)
-        stale.observe(at(i), v)
-    assert recent.observe(at(100), 50.0) is not None
+    def primed(n: int) -> RollingZScore:
+        detector = RollingZScore(ZScoreParams())
+        for i, v in enumerate(noise(n)):
+            detector.observe(at(i), v)
+        return detector
+
+    assert primed(60).observe(at(100), 50.0) is not None
     # 31 min later every sample is older than the 30-min window
-    assert stale.observe(at(31 * 60 + 59), 50.0) is None
-    assert stale.observe(at(31 * 60 + 60), 50.0) is None
+    assert primed(60).observe(at(31 * 60 + 60), 50.0) is None
+    # 100 samples seen, only 50 (t = 50..99) still inside the window -> below min_samples
+    assert primed(100).observe(at(1800 + 50), 50.0) is None
+    # 61 still inside (t = 39..99)
+    assert primed(100).observe(at(1800 + 39), 50.0) is not None
 
 
 def test_zscore_keeps_only_the_window():
@@ -111,17 +116,56 @@ def test_zscore_window_edge_is_inclusive():
     assert primed().observe(at(10.001), 3.0) is None  # t=0 fell out, 2 samples left
 
 
-def test_ewma_flags_drift(template: StackerTemplate):
-    engine = engine_with(template, AnomalyRule(tag_pattern=".*", zscore=None))
+def ewma_only(template: StackerTemplate) -> AnomalyEngine:
+    return engine_with(template, AnomalyRule(tag_pattern=".*", zscore=None))
+
+
+def test_ewma_flags_fast_ramp(template: StackerTemplate):
+    engine = ewma_only(template)
     assert feed(engine, TAG, noise(100)) == []
     ramp = [10.0 + 0.5 * i for i in range(1, 60)]
-    emitted = feed(engine, TAG, ramp, start=100)
-    assert emitted
-    anomaly = emitted[0]
+    (anomaly,) = feed(engine, TAG, ramp, start=100)
     assert anomaly.detector == "ewma"
     assert anomaly.direction == "high"
     assert anomaly.ended_at is None
     assert anomaly.score > 4.0
+
+
+def test_ewma_flags_level_shift(template: StackerTemplate):
+    engine = ewma_only(template)
+    assert feed(engine, TAG, noise(100)) == []  # 10 sigma step, held for 10 samples
+    (opened,) = feed(engine, TAG, [11.0] * 10, start=100)
+    assert opened.detector == "ewma"
+    assert opened.direction == "high"
+    assert opened.started_at == at(100)
+    assert opened.ended_at is None
+    assert opened.peak == 11.0
+    assert opened.score > 8.0
+    (closed,) = feed(engine, TAG, noise(5, seed=2), start=110)
+    assert closed.id == opened.id
+    assert closed.ended_at == at(110)
+
+
+def test_ewma_slow_ramp_is_not_detected(template: StackerTemplate):
+    # Known limit (engineer review): the EWMA follows a drift of 0.05 sigma/sample, so it never
+    # leaves the band. 400 samples = 20 sigma in total.
+    engine = ewma_only(template)
+    assert feed(engine, TAG, noise(100)) == []
+    ramp = [10.0 + 0.005 * i for i in range(1, 401)]
+    assert feed(engine, TAG, ramp, start=100) == []
+
+
+def test_ewma_baseline_is_frozen_while_flagged():
+    detector = Ewma(EwmaParams(alpha=0.5, min_samples=2, sigma=1.0, consecutive=1, min_std=0.0))
+    detector.observe(at(0), 0.0)
+    detector.observe(at(1), 2.0)  # mean = 1, var = 1
+    first = detector.observe(at(2), 4.0)
+    assert first is not None and first.flagged
+    again = detector.observe(at(3), 4.0)
+    assert again is not None
+    assert again.score == pytest.approx(first.score)  # baseline untouched by the flagged sample
+    inside = detector.observe(at(4), 1.5)
+    assert inside is not None and not inside.flagged
 
 
 def test_ewma_update_rule():
@@ -144,13 +188,19 @@ def test_anomaly_ends_at_first_sample_back_inside(template: StackerTemplate):
     assert opened.started_at == at(1)
     assert opened.ended_at is None
     assert feed(engine, TAG, [8.0, 7.0], start=2) == []
-    (closed,) = feed(engine, TAG, [4.0, 9.0], start=4)[:1]
+    closed, reopened = feed(engine, TAG, [4.0, 9.0], start=4)
     assert closed.id == opened.id
     assert closed.ended_at == at(4)
     assert closed.peak == 8.0
     assert closed.score == pytest.approx(3.0)
-    # the next violation is a new anomaly
-    assert feed(engine, TAG, [1.0], start=6)[0].started_at == at(5)
+    # the next violation is a new anomaly, closed by the following sample inside
+    assert reopened.id != opened.id
+    assert reopened.started_at == at(5)
+    assert reopened.ended_at is None
+    (reclosed,) = feed(engine, TAG, [1.0], start=6)
+    assert reclosed.id == reopened.id
+    assert reclosed.started_at == at(5)
+    assert reclosed.ended_at == at(6)
 
 
 def test_threshold_rule(template: StackerTemplate):
@@ -258,3 +308,112 @@ def test_results_depend_only_on_the_points(template: StackerTemplate):
 
     first, second = run(), run()
     assert first and first == second
+
+
+FLAGGED = Score(True, 9.0, "high")
+INSIDE = Score(False, 0.5, "high")
+
+
+class Scripted:
+    name: DetectorName = "zscore"
+    consecutive = 3
+
+    def __init__(self, scores: list[Score | None]) -> None:
+        self._scores = iter(scores)
+
+    def observe(self, ts: datetime, value: float) -> Score | None:
+        return next(self._scores)
+
+
+def test_undefined_score_resets_a_pending_streak_only():
+    run = _Run(Scripted([FLAGGED, FLAGGED, None, FLAGGED, FLAGGED, FLAGGED]), 7, "a", TAG)
+    emitted = [run.feed(at(i), 1.0, "live") for i in range(6)]
+    assert emitted[:5] == [None] * 5
+    opened = emitted[5]
+    assert opened is not None
+    assert opened.started_at == at(3)
+
+
+def test_undefined_score_never_closes_an_open_anomaly(template: StackerTemplate):
+    rule = AnomalyRule(tag_pattern=".*", ewma=None, zscore=ZScoreParams(window_s=100))
+    engine = engine_with(template, rule)
+    assert feed(engine, TAG, noise(60)) == []
+    (opened,) = feed(engine, TAG, [20.0] * 3, start=60)
+    # the gap empties the window: every score is undefined until 60 samples are back inside
+    assert feed(engine, TAG, noise(60, seed=5), start=200) == []
+    (closed,) = feed(engine, TAG, [10.0], start=260)
+    assert closed.id == opened.id
+    assert closed.ended_at == at(260)
+    assert closed.peak == 20.0
+
+
+def test_duplicate_sample_is_not_counted_twice(template: StackerTemplate):
+    engine = zscore_only(template)
+    feed(engine, TAG, noise(60))
+    assert feed(engine, TAG, [20.0, 20.0], start=60) == []
+    assert engine.observe(point(TAG, 20.0, at(61)), True, "replay") == []
+    assert engine.skipped == 1
+    (opened,) = feed(engine, TAG, [20.0], start=62)
+    assert opened.started_at == at(60)
+
+
+def test_late_sample_is_ignored_and_never_closes_before_it_started(template: StackerTemplate):
+    engine = zscore_only(template)
+    feed(engine, TAG, noise(60))
+    (opened,) = feed(engine, TAG, [20.0] * 3, start=60)
+    assert engine.observe(point(TAG, 10.0, at(30)), True, "replay") == []
+    assert engine.skipped == 1
+    (closed,) = feed(engine, TAG, [10.0], start=63)
+    assert closed.id == opened.id
+    assert closed.ended_at == at(63)
+    assert closed.ended_at >= closed.started_at
+
+
+def test_timestamp_order_is_tracked_per_tag(template: StackerTemplate):
+    engine = AnomalyEngine(template, stacker=7)
+    feed(engine, TAG, [1.0] * 5, start=10)
+    feed(engine, "cathode_tension", [1.0] * 5, start=0)
+    assert engine.skipped == 0
+
+
+def test_zscore_effective_std_has_a_floor():
+    detector = RollingZScore(ZScoreParams(min_samples=3, min_std=0.5))
+    for i in range(3):
+        detector.observe(at(i), 0.0)
+    score = detector.observe(at(3), 1.0)
+    assert score is not None
+    assert score.score == pytest.approx(2.0)  # 1 / max(0, 0.5)
+
+
+def test_without_a_floor_a_constant_window_is_undefined():
+    zscore = RollingZScore(ZScoreParams(min_samples=3, min_std=0.0))
+    ewma = Ewma(EwmaParams(min_samples=2, min_std=0.0))
+    for i in range(5):
+        zscore.observe(at(i), 1.0)
+        ewma.observe(at(i), 1.0)
+    assert zscore.observe(at(5), 2.0) is None
+    assert ewma.observe(at(5), 2.0) is None
+
+
+def test_ewma_effective_std_has_a_floor():
+    detector = Ewma(EwmaParams(alpha=0.5, min_samples=2, min_std=0.5))
+    detector.observe(at(0), 0.0)
+    detector.observe(at(1), 0.0)
+    score = detector.observe(at(2), 1.0)
+    assert score is not None
+    assert score.score == pytest.approx(2.0)
+
+
+def test_quantised_signal_never_flags(template: StackerTemplate):
+    engine = AnomalyEngine(template, stacker=7)
+    assert feed(engine, TAG, [3.12 + 0.01 * (i % 2) for i in range(200)]) == []
+    # a single quantisation step of a flat signal, held
+    assert feed(engine, "cathode_tension", [3.12] * 100 + [3.13] * 10) == []
+    assert feed(engine, "separator_tension", [0.0] * 200) == []
+
+
+def test_ten_sigma_step_of_a_noisy_signal_is_still_flagged(template: StackerTemplate):
+    engine = AnomalyEngine(template, stacker=7)
+    assert feed(engine, TAG, noise(100)) == []
+    emitted = feed(engine, TAG, [11.0] * 3, start=100)
+    assert {a.detector for a in emitted} == {"zscore", "ewma"}

@@ -115,7 +115,7 @@ Each page task lists the strings to find and the human browser checks for the ph
 - Produces in `core/template.py` (all frozen):
   - `AlarmIgnoreRule(pattern: str | None = None, alert_number: int | None = None, reason: str)` — exactly one of `pattern`/`alert_number`; `pattern` must compile with `re.IGNORECASE` and must not contain `(?` (keeps Python `re` and Postgres `~*` in step, Task 10).
   - `IgnoreSpec(patterns: tuple[str, ...] = (), numbers: tuple[int, ...] = ())`.
-  - `ZScoreParams(window_s: int = 1800, min_samples: int = 60, z: float = 4.0, consecutive: int = 3)`, `EwmaParams(alpha: float = 0.05, sigma: float = 4.0, consecutive: int = 3, min_samples: int = 60)`, `ThresholdParams(min: float | None = None, max: float | None = None)`.
+  - `ZScoreParams(window_s: int = 1800, min_samples: int = 60, z: float = 4.0, consecutive: int = 3, min_std: float = 0.01)`, `EwmaParams(alpha: float = 0.05, sigma: float = 4.0, consecutive: int = 3, min_samples: int = 60, min_std: float = 0.01)`, `ThresholdParams(min: float | None = None, max: float | None = None)`.
   - `AnomalyRule(tag_pattern: str, zscore: ZScoreParams | None = ZScoreParams(), ewma: EwmaParams | None = EwmaParams(), threshold: ThresholdParams | None = None)`; `AnomalyConfig(exclude_patterns: list[str], rules: list[AnomalyRule])`.
   - `StackerTemplate` gains `stop_min_s: int = 30`, `incident_merge_s: int = 120`, `alarm_ignore: list[AlarmIgnoreRule] = []`, `anomaly: AnomalyConfig` (default: excludes below, one rule `.*`), and methods `ignore_reason(alert_number: int, text: str) -> str | None` (first matching rule's reason), `ignore_spec -> IgnoreSpec` (property), `is_process_tag(tag: str) -> bool` (False for `packml.state_tag`, `packml.mode_tag`, `counter_tags`, and any `anomaly.exclude_patterns` match), `anomaly_rule(tag: str) -> AnomalyRule | None` (first `rules` match).
 - `config/stacker.yaml` additions (on the engineer review list, comment says so): `stop_min_s: 30`, `incident_merge_s: 120`, `alarm_ignore` with reasons for the four drafts `duplex detection not enabled`, `double[- ]sheet detection not`, `camera (is )?not (on|turned on|running automatically)`, `not in auto(matic)? operation`; `anomaly.exclude_patterns: ['_production_rate$', '_count$', 'remaining|_quantity$']`, `anomaly.rules: [{tag_pattern: '.*'}]`.
@@ -295,8 +295,8 @@ def test_incident_title(text, title): assert incident_title(text, 7) == title
 - Consumes: `ZScoreParams`, `EwmaParams`, `ThresholdParams`, `AnomalyRule`, `StackerTemplate.is_process_tag/anomaly_rule/station_for_tag`, `Anomaly`, `anomaly_id`.
 - Produces:
   - `Score(flagged: bool, score: float, direction: Literal["high","low"])`; `Detector` Protocol: `name: DetectorName`, `consecutive: int`, `observe(ts: datetime, value: float) -> Score | None` (None while warming up or undefined).
-  - `RollingZScore(params)`: z against the window **before** adding the sample (population std); window = samples within `window_s` of `ts`; None below `min_samples` or when std < 1e-9; then adds the sample.
-  - `Ewma(params)`: mean starts at the first value, var 0; score = |x − mean| / sqrt(var) before updating; `diff = x − mean; mean += α·diff; var = (1 − α)(var + α·diff²)`; None below `min_samples` or var < 1e-18.
+  - `RollingZScore(params)`: z against the window **before** adding the sample (population std); window = samples within `window_s` of `ts`; None below `min_samples` or when `max(std, min_std)` < 1e-9; then adds the sample.
+  - `Ewma(params)`: mean starts at the first value, var 0; score = |x − mean| / sqrt(var) before updating; `diff = x − mean; mean += α·diff; var = (1 − α)(var + α·diff²)`; None below `min_samples` or when `max(sqrt(var), min_std)` < 1e-9. Level-shift detector: mean/var are not updated while the sample is flagged; slow drift is a known gap.
   - `Threshold(params)`: flagged while outside `[min, max]`, score = distance to the violated limit, `consecutive = 1`.
   - `AnomalyEngine(template, stacker: int)`: `observe(point: TagPoint, running: bool, source: DerivedSource) -> list[Anomaly]` and `stop_running(at: datetime) -> list[Anomaly]`. Skips non-process tags, non-numeric/bool values and `quality == "bad"`; samples while not running are ignored (and close open anomalies via `stop_running`). An anomaly opens at the first of `consecutive` flagged samples (emitted once, `ended_at=None`), tracks `peak` (value at max score) and `score` (max), and closes at the first un-flagged sample (`ended_at` = that sample's time, emitted again).
 
@@ -307,7 +307,7 @@ def test_constant_signal_never_flags():  # 500 samples of 0.0 then 0.0 → no Sc
 def test_zscore_needs_60_samples_and_3_consecutive():
     # 60 samples N(10, 0.1) (seeded), then 2 samples at 20 → nothing; 3rd → one Anomaly(detector="zscore", direction="high", started_at = first of the 3)
 def test_zscore_window_forgets_old_samples()  # samples older than 30 min don't count toward min_samples
-def test_ewma_flags_drift()   # slow ramp after warm-up crosses 4σ → Anomaly(detector="ewma")
+def test_ewma_flags_level_shift()   # 10σ step after warm-up stays flagged → Anomaly(detector="ewma"); a slow ramp is not detected
 def test_anomaly_ends_at_first_sample_back_inside()
 def test_threshold_rule():  # rule {tag_pattern: '^e_stacking_separator_tension$', threshold: {max: 5}} → flagged while > 5, score = value - 5
 def test_engine_ignores_non_process_and_not_running()  # packml/counter tags and running=False → nothing

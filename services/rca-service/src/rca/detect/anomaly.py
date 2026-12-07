@@ -1,3 +1,9 @@
+"""Anomaly detectors: rolling z-score (spikes), EWMA (level shifts), threshold (hard limits).
+
+The EWMA is a level-shift detector. Slow drift is a known gap: the mean follows it and the
+variance absorbs it (engineer review list).
+"""
+
 import math
 from collections import deque
 from dataclasses import dataclass
@@ -15,7 +21,6 @@ from rca.core.template import (
 
 Direction = Literal["high", "low"]
 MIN_STD = 1e-9
-MIN_VAR = 1e-18
 
 
 @dataclass(frozen=True)
@@ -65,7 +70,7 @@ class RollingZScore:
         if n < self._params.min_samples or n == 0:
             return None
         mean = sum(self._values) / n
-        std = math.sqrt(sum((x - mean) ** 2 for x in self._values) / n)
+        std = max(math.sqrt(sum((x - mean) ** 2 for x in self._values) / n), self._params.min_std)
         if std < MIN_STD:
             return None
         z = (value - mean) / std
@@ -73,7 +78,12 @@ class RollingZScore:
 
 
 class Ewma:
-    """Distance from an exponentially weighted mean, in exponentially weighted deviations."""
+    """Level-shift detector: distance from an exponentially weighted mean, in weighted deviations.
+
+    The baseline (mean, variance) is frozen while a sample is flagged, so a step stays flagged until
+    the signal is back inside the band. Known gap (engineer review list): a slow drift is followed
+    by the mean and absorbed by the variance, so it is never flagged.
+    """
 
     name: DetectorName = "ewma"
 
@@ -90,15 +100,23 @@ class Ewma:
             self._seen = 1
             return None
         diff = value - self._mean
-        score = None
-        if self._seen >= self._params.min_samples and self._var >= MIN_VAR:
-            sigmas = abs(diff) / math.sqrt(self._var)
-            score = Score(sigmas > self._params.sigma, sigmas, _direction(diff))
+        score = self._score(diff)
+        if score is not None and score.flagged:
+            return score
         alpha = self._params.alpha
         self._mean += alpha * diff
         self._var = (1 - alpha) * (self._var + alpha * diff * diff)
         self._seen += 1
         return score
+
+    def _score(self, diff: float) -> Score | None:
+        if self._seen < self._params.min_samples:
+            return None
+        std = max(math.sqrt(self._var), self._params.min_std)
+        if std < MIN_STD:
+            return None
+        sigmas = abs(diff) / std
+        return Score(sigmas > self._params.sigma, sigmas, _direction(diff))
 
 
 class Threshold:
@@ -147,7 +165,11 @@ class _Run:
 
     def feed(self, ts: datetime, value: float, source: DerivedSource) -> Anomaly | None:
         score = self._detector.observe(ts, value)
-        if score is None or not score.flagged:
+        if score is None:
+            if not self._open:
+                self._reset()
+            return None
+        if not score.flagged:
             return self.close(ts)
         if self._streak == 0:
             self._started_at = ts
@@ -161,14 +183,18 @@ class _Run:
 
     def close(self, at: datetime) -> Anomaly | None:
         anomaly = self._anomaly(at) if self._open else None
+        self._reset()
+        return anomaly
+
+    def _reset(self) -> None:
         self._streak = 0
         self._started_at = None
         self._best = None
         self._open = False
-        return anomaly
 
     def _anomaly(self, ended_at: datetime | None) -> Anomaly:
-        assert self._started_at is not None and self._best is not None
+        if self._started_at is None or self._best is None:
+            raise RuntimeError("anomaly requested before any sample was flagged")
         name = self._detector.name
         return Anomaly(
             id=anomaly_id(self._stacker, self._tag, name, self._started_at),
@@ -190,13 +216,19 @@ class AnomalyEngine:
 
     Only samples taken while the stacker is running count. An anomaly opens (and is emitted with
     `ended_at=None`) at the first of `consecutive` flagged samples and is emitted again, closed,
-    at the first sample that is not flagged, or when the stacker stops running.
+    at the first defined sample that is not flagged, or when the stacker stops running. An
+    undefined score (detector still warming up) neither closes nor changes an open anomaly.
+
+    Per (asset, tag) the samples must arrive in strictly increasing time: a sample at or before the
+    last one fed is skipped and counted in `skipped`.
     """
 
     def __init__(self, template: StackerTemplate, stacker: int) -> None:
         self._template = template
         self._stacker = stacker
         self._runs: dict[tuple[str, str], list[_Run]] = {}
+        self._last_ts: dict[tuple[str, str], datetime] = {}
+        self.skipped = 0
 
     def observe(self, point: TagPoint, running: bool, source: DerivedSource) -> list[Anomaly]:
         value = point.value
@@ -209,7 +241,16 @@ class AnomalyEngine:
             or not self._template.is_process_tag(point.tag)
         ):
             return []
-        results = (run.feed(point.timestamp, float(value), source) for run in self._runs_for(point))
+        runs = self._runs_for(point)
+        if not runs:
+            return []
+        key = (point.asset_path, point.tag)
+        last = self._last_ts.get(key)
+        if last is not None and point.timestamp <= last:
+            self.skipped += 1
+            return []
+        self._last_ts[key] = point.timestamp
+        results = (run.feed(point.timestamp, float(value), source) for run in runs)
         return [anomaly for anomaly in results if anomaly is not None]
 
     def stop_running(self, at: datetime) -> list[Anomaly]:

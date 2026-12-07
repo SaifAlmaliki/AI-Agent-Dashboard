@@ -89,6 +89,7 @@ class ZScoreParams(BaseModel):
     min_samples: int = 60
     z: float = 4.0
     consecutive: int = 3
+    min_std: float = 0.01
 
 
 class EwmaParams(BaseModel):
@@ -98,6 +99,7 @@ class EwmaParams(BaseModel):
     sigma: float = 4.0
     consecutive: int = 3
     min_samples: int = 60
+    min_std: float = 0.01
 
 
 class ThresholdParams(BaseModel):
