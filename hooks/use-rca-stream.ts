@@ -5,6 +5,7 @@ import * as React from "react"
 import {
   applyStreamMessage,
   initialStreamData,
+  isStreamStale,
   parseStreamMessage,
   streamUrl,
   type SourceMode,
@@ -20,6 +21,8 @@ const MIN_BACKOFF_MS = 1000
 const MAX_BACKOFF_MS = 30_000
 const HIDDEN_PAUSE_MS = 60_000
 const FLUSH_MS = 150
+const STALE_CHECK_MS = 5000
+const DEFAULT_FRESHNESS_S = 300
 
 const EMPTY = initialStreamData()
 
@@ -27,6 +30,8 @@ export type RcaStream = {
   connected: boolean
   /** True once the server refused the token (signed out). The hook doesn't retry. */
   signedOut: boolean
+  /** True once the socket has been down for longer than `freshnessS`: last known states can no longer be trusted. */
+  stale: boolean
   states: Map<number, StackerState>
   lastTags: Map<string, TagPoint>
   sourceMode: SourceMode | null
@@ -37,12 +42,18 @@ export type RcaStream = {
 /**
  * The live WebSocket to rca-api. Asks the server for a fresh 60 s token before every connection,
  * reconnects with a 1 → 30 s backoff, and pauses after the tab has been hidden for a minute.
- * State changes are applied to the data at once but handed to React every 150 ms at most.
+ * State changes are applied to the data at once but handed to React every 150 ms at most. A `lagged` notice
+ * (the server dropped messages for this client) reconnects at once, which brings a fresh `hello` snapshot.
  */
-export function useRcaStream({ assets }: { assets?: string[] } = {}): RcaStream {
+export function useRcaStream({
+  assets,
+  freshnessS = DEFAULT_FRESHNESS_S,
+}: { assets?: string[]; freshnessS?: number } = {}): RcaStream {
   const [data, setData] = React.useState<StreamData>(EMPTY)
   const [connected, setConnected] = React.useState(false)
   const [signedOut, setSignedOut] = React.useState(false)
+  const [downSince, setDownSince] = React.useState<number | null>(() => Date.now())
+  const [stale, setStale] = React.useState(false)
   const subscribers = React.useRef(new Set<(msg: StreamMessage) => void>())
   const assetsKey = (assets ?? []).join(",")
 
@@ -52,6 +63,20 @@ export function useRcaStream({ assets }: { assets?: string[] } = {}): RcaStream 
       subscribers.current.delete(fn)
     }
   }, [])
+
+  React.useEffect(() => {
+    if (connected) {
+      setDownSince(null)
+      setStale(false)
+      return
+    }
+    const since = downSince ?? Date.now()
+    if (downSince === null) setDownSince(since)
+    const check = () => setStale(isStreamStale(since, Date.now(), freshnessS))
+    check()
+    const timer = setInterval(check, STALE_CHECK_MS)
+    return () => clearInterval(timer)
+  }, [connected, downSince, freshnessS])
 
   React.useEffect(() => {
     const assetList = assetsKey === "" ? [] : assetsKey.split(",")
@@ -94,6 +119,11 @@ export function useRcaStream({ assets }: { assets?: string[] } = {}): RcaStream 
         } catch {
           // One failing subscriber must not stop the others or the stream.
         }
+      }
+      if (msg.type === "lagged" && !disposed && !paused) {
+        closeSocket()
+        backoff = MIN_BACKOFF_MS
+        void connect()
       }
     }
 
@@ -187,6 +217,7 @@ export function useRcaStream({ assets }: { assets?: string[] } = {}): RcaStream 
   return {
     connected,
     signedOut,
+    stale,
     states: data.states,
     lastTags: data.lastTags,
     sourceMode: data.sourceMode,

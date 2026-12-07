@@ -62,6 +62,7 @@ export default async function StackerPage({ params }: Props) {
         initialState={detail.data.state}
         stations={detail.data.stations}
         serverNow={meta.data.now}
+        freshnessS={meta.data.freshness_s}
       />
     </div>
   );

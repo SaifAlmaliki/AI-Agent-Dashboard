@@ -3,6 +3,7 @@
 import * as React from "react"
 import { usePathname } from "next/navigation"
 
+import { StreamStatus } from "@/components/plant/stream-status"
 import { TagPicker } from "@/components/plant/tag-picker"
 import { TrendChart, type TrendSeries } from "@/components/plant/trend-chart"
 import { Button } from "@/components/ui/button"
@@ -10,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useRcaStream } from "@/hooks/use-rca-stream"
 import type { components } from "@/lib/rca/api-types"
 import { plantCopy } from "@/lib/rca/copy"
+import { streamHealth } from "@/lib/rca/stream"
 import {
   RANGE_MS,
   applyLive,
@@ -72,11 +74,7 @@ function LiveFeed({ asset, onTags }: { asset: string; onTags: (items: TagPoint[]
       }),
     [subscribe, onTags],
   )
-  return (
-    <p role="status" className="text-xs text-muted-foreground">
-      {stream.signedOut ? plantCopy.stream.signedOut : stream.connected ? plantCopy.stream.connected : plantCopy.stream.reconnecting}
-    </p>
-  )
+  return <StreamStatus health={streamHealth(stream)} />
 }
 
 /**

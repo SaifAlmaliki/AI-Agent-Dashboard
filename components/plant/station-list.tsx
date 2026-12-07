@@ -5,13 +5,14 @@ import Link from "next/link"
 import { LineChart } from "lucide-react"
 
 import { StatusIcon } from "@/components/plant/status-icon"
+import { StreamStatus } from "@/components/plant/stream-status"
 import { buttonVariants } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useRcaStream } from "@/hooks/use-rca-stream"
 import type { components } from "@/lib/rca/api-types"
 import { plantCopy } from "@/lib/rca/copy"
 import { STATUS_META, formatFreshness, formatUtcTime, type StackerState } from "@/lib/rca/status"
-import { tagKey } from "@/lib/rca/stream"
+import { displayStates, streamHealth, tagKey } from "@/lib/rca/stream"
 import { cn } from "@/lib/utils"
 
 type StationSummary = components["schemas"]["StationSummary"]
@@ -42,6 +43,7 @@ export function StationList({
   initialState,
   stations,
   serverNow,
+  freshnessS,
 }: {
   stacker: number
   stackerPath: string
@@ -49,9 +51,11 @@ export function StationList({
   stations: StationSummary[]
   /** `meta.now`: the source clock when the page was rendered. */
   serverNow: string
+  /** `meta.freshness_s`: after the socket has been down this long, the state shows "No data". */
+  freshnessS: number
 }) {
-  const stream = useRcaStream({ assets: [stackerPath] })
-  const state = stream.states.get(stacker) ?? initialState
+  const stream = useRcaStream({ assets: [stackerPath], freshnessS })
+  const state = displayStates([stream.states.get(stacker) ?? initialState], stream.stale)[0]
   const meta = STATUS_META[state.status]
 
   const [elapsedMs, setElapsedMs] = React.useState(0)
@@ -64,6 +68,10 @@ export function StationList({
 
   return (
     <div className="space-y-6">
+      <StreamStatus
+        health={streamHealth(stream)}
+        note={stream.stale ? plantCopy.stream.staleNoteStacker : undefined}
+      />
       <Card>
         <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-4">
           <div

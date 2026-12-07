@@ -88,3 +88,24 @@ export function parseStreamMessage(raw: string): StreamMessage | null {
   }
   return value as StreamMessage;
 }
+
+export type StreamHealth = "connected" | "reconnecting" | "signed-out";
+
+export function streamHealth(input: { connected: boolean; signedOut: boolean }): StreamHealth {
+  if (input.signedOut) return "signed-out";
+  return input.connected ? "connected" : "reconnecting";
+}
+
+/**
+ * True once the socket has been down for longer than the freshness window (`meta.freshness_s`).
+ * `downSince` is a `Date.now()` value, or null while connected.
+ */
+export function isStreamStale(downSince: number | null, now: number, freshnessS: number): boolean {
+  return downSince !== null && now - downSince > freshnessS * 1000;
+}
+
+/** What the tiles show while the socket is down for too long: the last state can't be confirmed any more, so "No data". */
+export function displayStates(states: StackerState[], stale: boolean): StackerState[] {
+  if (!stale) return states;
+  return states.map((state) => (state.status === "unconfirmed" ? state : { ...state, status: "unconfirmed" }));
+}

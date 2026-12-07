@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { components } from "./api-types.ts";
-import { applyStreamMessage, initialStreamData, parseStreamMessage, streamUrl, tagKey } from "./stream.ts";
+import {
+  applyStreamMessage,
+  displayStates,
+  initialStreamData,
+  isStreamStale,
+  parseStreamMessage,
+  streamHealth,
+  streamUrl,
+  tagKey,
+} from "./stream.ts";
 
 type StackerState = components["schemas"]["StackerState"];
 type TagPoint = components["schemas"]["TagPoint"];
@@ -133,4 +142,28 @@ test("streamUrl adds the token and leaves out empty assets", () => {
     "ws://127.0.0.1:8000/v1/stream?token=t&assets=stacking/7,stacking/8",
   );
   assert.equal(streamUrl("wss://x.test/s?v=1", "t", []), "wss://x.test/s?v=1&token=t");
+});
+
+
+test("streamHealth names the three situations", () => {
+  assert.equal(streamHealth({ connected: true, signedOut: false }), "connected");
+  assert.equal(streamHealth({ connected: false, signedOut: false }), "reconnecting");
+  assert.equal(streamHealth({ connected: false, signedOut: true }), "signed-out");
+  assert.equal(streamHealth({ connected: true, signedOut: true }), "signed-out");
+});
+
+test("isStreamStale only after the socket was down longer than the freshness window", () => {
+  assert.equal(isStreamStale(null, 1_000_000, 300), false);
+  assert.equal(isStreamStale(1_000_000, 1_000_000 + 300_000, 300), false);
+  assert.equal(isStreamStale(1_000_000, 1_000_000 + 300_001, 300), true);
+});
+
+test("displayStates turns every status into unconfirmed once stale, and keeps the rest", () => {
+  const states = [state(1, "running", 2), state(2, "stopped"), state(3, "unconfirmed")];
+  assert.equal(displayStates(states, false), states);
+  const shown = displayStates(states, true);
+  assert.deepEqual(shown.map((s) => s.status), ["unconfirmed", "unconfirmed", "unconfirmed"]);
+  assert.equal(shown[0].active_alarms, 2);
+  assert.equal(states[0].status, "running");
+  assert.equal(shown[2], states[2]);
 });

@@ -86,6 +86,8 @@ export const plantCopy = {
     reconnecting: "Reconnecting…",
     signedOut: "Sign in again to see live updates.",
     lagged: "Some updates were skipped. Showing the latest values.",
+    staleNote: "The live connection has been down too long to trust the last values. Tiles show No data until it returns.",
+    staleNoteStacker: "The live connection has been down too long to trust the last values. The state shows No data until it returns.",
   },
   unavailable: {
     title: "Plant data is unavailable",

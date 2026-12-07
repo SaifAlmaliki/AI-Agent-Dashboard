@@ -43,6 +43,7 @@ export default async function PlantOverviewPage() {
         initialStates={assets.data.stackers.map((stacker) => stacker.state)}
         pilotStackers={meta.data.rca_stackers}
         serverNow={meta.data.now}
+        freshnessS={meta.data.freshness_s}
       />
 
       <div className="grid gap-6 lg:grid-cols-2">

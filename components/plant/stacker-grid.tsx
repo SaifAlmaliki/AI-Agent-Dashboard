@@ -4,11 +4,13 @@ import * as React from "react"
 import Link from "next/link"
 
 import { StatusIcon } from "@/components/plant/status-icon"
+import { StreamStatus } from "@/components/plant/stream-status"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useRcaStream } from "@/hooks/use-rca-stream"
 import { plantCopy } from "@/lib/rca/copy"
 import { STATUS_META, STATUS_ORDER, formatFreshness, statusCounts, type StackerState } from "@/lib/rca/status"
+import { displayStates, streamHealth } from "@/lib/rca/stream"
 import { cn } from "@/lib/utils"
 
 const TICK_MS = 5000
@@ -42,13 +44,16 @@ export function StackerGrid({
   initialStates,
   pilotStackers,
   serverNow,
+  freshnessS,
 }: {
   initialStates: StackerState[]
   pilotStackers: number[]
   /** `meta.now`: the source clock when the page was rendered. */
   serverNow: string
+  /** `meta.freshness_s`: after the socket has been down this long, tiles show "No data". */
+  freshnessS: number
 }) {
-  const stream = useRcaStream({ assets: [] })
+  const stream = useRcaStream({ assets: [], freshnessS })
 
   // The page's own clock offset, so "5 s ago" is measured on the source clock (also during a replay).
   const [elapsedMs, setElapsedMs] = React.useState(0)
@@ -64,7 +69,8 @@ export function StackerGrid({
     return [...merged.values()].sort((a, b) => a.stacker - b.stacker)
   }, [initialStates, stream.states])
 
-  const counts = statusCounts(states)
+  const shown = displayStates(states, stream.stale)
+  const counts = statusCounts(shown)
   const now = new Date(Date.parse(serverNow) + elapsedMs)
   const freshness = formatFreshness(newestSeen(states), now)
   const pilot = new Set(pilotStackers)
@@ -78,6 +84,10 @@ export function StackerGrid({
             {states.length} {plantCopy.overview.mapped} · {freshness}
           </p>
         </div>
+        <StreamStatus
+          health={streamHealth(stream)}
+          note={stream.stale ? plantCopy.stream.staleNote : undefined}
+        />
         <ul aria-label={plantCopy.overview.summaryLabel} className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
           {STATUS_ORDER.map((status) => (
             <li key={status} className="flex items-center gap-2">
@@ -90,7 +100,7 @@ export function StackerGrid({
       </CardHeader>
       <CardContent>
         <ul aria-label={plantCopy.overview.gridLabel} className="grid grid-cols-4 gap-2 sm:grid-cols-8">
-          {states.map((state) => {
+          {shown.map((state) => {
             const name = `Stacker ${pad(state.stacker)} — ${STATUS_META[state.status].label}`
             const content = (
               <>
