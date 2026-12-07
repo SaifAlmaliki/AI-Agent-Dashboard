@@ -112,7 +112,7 @@ async def test_emergency_stop_is_observed_as_a_mode_change(calm_plant):
 @asynccontextmanager
 async def no_bus():
     class Bus:
-        async def publish(self, events):
+        async def send(self, events):
             return None
 
     yield Bus()

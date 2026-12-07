@@ -71,12 +71,41 @@ def test_publisher_refuses_the_source_broker_in_live_mode():
         )
 
 
-def test_publisher_allows_same_host_in_replay_mode_and_distinct_hosts():
-    BusPublisher(
-        settings(TWIN_SOURCE_MODE="replay", MQTT_HOST="plant.example", BUS_HOST="plant.example")
-    )
+def test_publisher_allows_same_local_host_in_replay_mode_and_distinct_hosts():
+    BusPublisher(settings(TWIN_SOURCE_MODE="replay", MQTT_HOST="localhost", BUS_HOST="localhost"))
     BusPublisher(settings(TWIN_SOURCE_MODE="live", MQTT_HOST="plant.example", BUS_HOST="mosquitto"))
     BusPublisher(settings(TWIN_SOURCE_MODE="live", BUS_HOST="mosquitto"))
+
+
+@pytest.mark.parametrize(
+    "host", ["mosquitto", "Mosquitto", "localhost", "127.0.0.1", "::1", "[::1]"]
+)
+def test_publisher_accepts_local_hosts(host):
+    BusPublisher(settings(BUS_HOST=host))
+
+
+@pytest.mark.parametrize(
+    "host", ["plant.example", "10.0.0.5", "broker.mosquitto.example", "0.0.0.0"]
+)
+def test_publisher_refuses_a_non_local_bus_host(host):
+    with pytest.raises(ValueError, match="not a local broker"):
+        BusPublisher(settings(TWIN_SOURCE_MODE="replay", BUS_HOST=host))
+
+
+def test_publisher_allows_a_non_local_host_only_with_the_process_override(monkeypatch):
+    monkeypatch.setenv("TWIN_ALLOW_NONLOCAL_BUS", "1")
+    BusPublisher(settings(BUS_HOST="bus.lab.example"))
+    with pytest.raises(ValueError, match="source broker"):  # the source check still applies
+        BusPublisher(settings(MQTT_HOST="bus.lab.example", BUS_HOST="bus.lab.example"))
+
+
+def test_the_override_is_not_read_from_a_dotenv_file(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text("TWIN_ALLOW_NONLOCAL_BUS=1\nBUS_HOST=bus.lab.example\n")
+    monkeypatch.setenv("RCA_DATABASE_URL", "postgresql+asyncpg://u:p@localhost/twin")
+    monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)
+    with pytest.raises(ValueError, match="not a local broker"):
+        BusPublisher(Settings(_env_file=env_file))
 
 
 class _Message:
@@ -170,5 +199,5 @@ async def test_publisher_skips_empty_batches(monkeypatch):
     _FakeClient.script = [[]]
     monkeypatch.setattr(bus.aiomqtt, "Client", _Pub)
     async with BusPublisher(settings()) as pub:
-        await pub.publish([TagBatch(items=[]), alarm()])
+        await pub.send([TagBatch(items=[]), alarm()])
     assert [t for t, _ in published] == ["twin/v1/de.sz/cp/stacking/7/E/alarm"]

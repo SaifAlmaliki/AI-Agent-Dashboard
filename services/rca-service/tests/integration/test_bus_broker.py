@@ -54,7 +54,7 @@ async def test_alarm_roundtrip_through_mosquitto():
         async with BusPublisher(settings) as pub:
             # QoS 0, no ack visible from the iterator: republish until the subscriber is live
             for _ in range(50):
-                await pub.publish([alarm])
+                await pub.send([alarm])
                 if received:
                     break
                 await asyncio.sleep(0.1)

@@ -62,7 +62,7 @@ class FakePublisher:
 
         return opened()
 
-    async def publish(self, events: Sequence[BusEvent]) -> None:
+    async def send(self, events: Sequence[BusEvent]) -> None:
         if self.block:
             await asyncio.Event().wait()
         if self.fail_publishes:

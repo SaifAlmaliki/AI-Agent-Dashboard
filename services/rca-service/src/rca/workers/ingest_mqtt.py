@@ -32,7 +32,7 @@ _END = object()
 
 
 class Publisher(Protocol):
-    def publish(self, events: Sequence[BusEvent]) -> Awaitable[None]: ...
+    def send(self, events: Sequence[BusEvent]) -> Awaitable[None]: ...
 
 
 PublisherFactory = Callable[[], AbstractAsyncContextManager[Publisher]]
@@ -214,7 +214,7 @@ class IngestWorker:
                         log.exception("bus_open_failed_unexpected")
                         continue
                 try:
-                    await publisher.publish(batch)
+                    await publisher.send(batch)
                 except (aiomqtt.MqttError, OSError) as exc:
                     self._bus_errors += 1
                     log.warning("bus_publish_failed", error=str(exc), events=len(batch))

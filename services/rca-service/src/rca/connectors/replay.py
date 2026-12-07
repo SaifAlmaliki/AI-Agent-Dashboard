@@ -18,6 +18,7 @@ import duckdb
 import pyarrow.parquet as pq
 import structlog
 
+from rca.core.local_only import require_local_broker
 from rca.core.settings import Settings, get_settings
 
 DEFAULT_SOURCE_LIKE = "de.sz.cp:1.stacking:%"
@@ -66,7 +67,8 @@ def prepare(csv_path: Path, out_path: Path, source_like: str = DEFAULT_SOURCE_LI
 
 
 class RawPublisher:
-    """Publishes raw MAA payloads to the replay broker. Refuses the plant broker."""
+    """Publishes raw MAA payloads to the replay broker. Only local brokers are accepted
+    (core/local_only.py); MQTT_LIVE_HOST is a second check on top of that."""
 
     def __init__(self, settings: Settings) -> None:
         if settings.TWIN_SOURCE_MODE != "replay":
@@ -77,6 +79,10 @@ class RawPublisher:
             raise ReplayTargetError(
                 "REPLAY_BROKER_HOST must not be the live broker (MQTT_LIVE_HOST)"
             )
+        try:
+            require_local_broker(settings.REPLAY_BROKER_HOST, "REPLAY_BROKER_HOST")
+        except ValueError as exc:
+            raise ReplayTargetError(str(exc)) from exc
         self._settings = settings
         self._client: aiomqtt.Client | None = None
 

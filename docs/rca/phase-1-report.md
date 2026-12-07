@@ -4,14 +4,19 @@ Date: 2026-12-07 · Commits: `76b323b..173b7a5` (Tasks 1 to 15 and 11b) plus the
 Plan: [PLAN.md](PLAN.md). Task plan: [phase-1-plan.md](phase-1-plan.md).
 
 Phase 1 delivers a working read-only knowledge twin on a laptop: recorded plant data (19 Nov 2026) flows through a local
-broker into TimescaleDB, and the Next.js app shows the stacking area overview, the pilot stacker 7 and live trends. Nothing
-in the code can write to the plant.
+broker into TimescaleDB, and the Next.js app shows the stacking area overview, the pilot stacker 7 and live trends.
+What keeps it read-only: no write code path exists in `src/` (no OPC UA write or call, no publish to the source broker); the
+source clients (`connectors/mqtt.py`, `connectors/opcua.py`) are subscribe/read-only by construction; the internal bus and the
+replay only accept local broker hosts (`mosquitto`, `localhost`, `127.0.0.1`, `::1`) unless `TWIN_ALLOW_NONLOCAL_BUS=1` is set in
+the process environment; and a tripwire test (`tests/unit/test_no_plant_writes.py`) fails on write calls, stray `.publish(`,
+asyncua imports outside the OPC UA connector and MQTT clients outside the three allowed modules. A reviewer should still check
+the source account on the plant side is read-only.
 
 ## What changed
 
 **rca-service** (`services/rca-service`, Python, FastAPI)
 - Settings, logging, source clock, JWT auth (`src/rca/core/`). "Now" is the wall clock in `live` mode and the latest ingested event time in `replay` mode.
-- MAA parser with tag aliases, scope filter and the timestamp rule (`connectors/maa.py`); read-only MQTT source (`connectors/mqtt.py`); CSV replay `prepare` / `play`, which refuses to publish to the live broker (`connectors/replay.py`).
+- MAA parser with tag aliases, scope filter and the timestamp rule (`connectors/maa.py`); read-only MQTT source (`connectors/mqtt.py`); CSV replay `prepare` / `play`, which only publishes to a local broker and refuses the live one (`connectors/replay.py`, `core/local_only.py`).
 - Read-only OPC UA client (browse, read, subscribe; `connectors/opcua.py`) and a simulator image (`infra/opcua-sim`). Off by default.
 - TimescaleDB store (`ingest/timescale.py`), internal MQTT bus and WebSocket hub with a per-client queue that drops the oldest message (`ingest/bus.py`, `ingest/hub.py`).
 - PackML-based stacker state: running, stopped, suspended, unconfirmed (`detect/state.py`, config in `config/stacker.yaml`).

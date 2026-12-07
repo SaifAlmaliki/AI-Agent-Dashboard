@@ -27,6 +27,11 @@ _END = object()
 
 
 @pytest.fixture(autouse=True)
+def _no_ambient_bus_override(monkeypatch):
+    monkeypatch.delenv("TWIN_ALLOW_NONLOCAL_BUS", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _reset_structlog():
     # configure_logging() binds sys.stdout; don't leave a closed pytest capture behind
     yield

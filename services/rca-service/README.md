@@ -102,7 +102,7 @@ Every event is tagged with its source, and `/v1/meta` reports `source_mode`.
 - Playback speed: `REPLAY_SPEED` (default `10`) from the shell or the root `.env`, for example `$env:REPLAY_SPEED=30; docker compose --profile replay up -d replay` or `make replay SPEED=30`. The pause between two messages is capped at 5 s.
 - Another CSV file name: `REPLAY_CSV` (default `_Clone__MAA_Query.csv`, looked up in `nov 19 all signals/`).
 - "Now" in replay mode is the latest ingested event time, so the UI shows the 2026-11-19 data as current.
-- Replay refuses to publish when `REPLAY_BROKER_HOST` equals `MQTT_LIVE_HOST`, or when `TWIN_SOURCE_MODE` is not `replay`.
+- Replay refuses to publish unless `TWIN_SOURCE_MODE=replay` and `REPLAY_BROKER_HOST` is a local broker (`mosquitto`, `localhost`, `127.0.0.1`, `::1`); it also refuses a host equal to `MQTT_LIVE_HOST`. The internal bus publisher has the same local-only rule for `BUS_HOST`. To use another host on purpose (a lab broker, never the plant), set `TWIN_ALLOW_NONLOCAL_BUS=1` in the process environment; it is not read from `.env`.
 - Stop it with `docker compose --profile replay stop replay`. To replay from the start, empty only the plant tables, then run the script again:
 
   ```powershell
@@ -139,7 +139,8 @@ All are read by `src/rca/core/settings.py`. Values in `.env` are the defaults of
 | `BUS_USERNAME`, `BUS_PASSWORD` | unset | Internal bus login. |
 | `REPLAY_BROKER_HOST`, `REPLAY_BROKER_PORT` | `mosquitto`, `1883` | Where replay publishes. Dev broker only. |
 | `REPLAY_BROKER_USERNAME`, `REPLAY_BROKER_PASSWORD` | unset | Replay broker login. |
-| `MQTT_LIVE_HOST` | unset | Plant broker host. Replay refuses to publish to it. |
+| `MQTT_LIVE_HOST` | unset | Plant broker host. A second check: replay and the bus refuse to publish to it. |
+| `TWIN_ALLOW_NONLOCAL_BUS` | unset | Process environment only (not `.env`). `1` lets the bus and replay publish to a non-local host. Leave unset. |
 | `OPCUA_ENABLED` | `false` | Turns the collector on. |
 | `OPCUA_ENDPOINT` | unset | `opc.tcp://host:port/path`. Required when enabled. |
 | `OPCUA_SECURITY_POLICY` | `None` | `None`, `Basic256Sha256`, `Aes128_Sha256_RsaOaep`, ... |
@@ -179,7 +180,7 @@ All are read by `src/rca/core/settings.py`. Values in `.env` are the defaults of
    MQTT_LIVE_HOST=<cybus-broker-host>
    ```
 
-   `MQTT_LIVE_HOST` must be the same host as `MQTT_HOST`. It makes the replay refuse to publish there, so recorded data can never reach the plant broker. `BUS_*` stays on the local Mosquitto.
+   `MQTT_LIVE_HOST` must be the same host as `MQTT_HOST`. Replay and the bus only publish to local hosts anyway; this is a second check, so recorded data can never reach the plant broker. `BUS_*` stays on the local Mosquitto.
 4. Do not start the `replay` profile in live mode. Restart with `docker compose up -d ingest-mqtt rca-api`.
 
 ## Connect OPC UA later
@@ -258,6 +259,6 @@ Integration tests need Docker services and these variables (skipped when unset):
 - **`password authentication failed for user "twin_app"` (or `blyzk_owner`)**: the volume was created with an older password, or the password differs between `db.env` and `twin-app.env` / `migrate.env`. See the note under "What runs".
 - **`/v1/assets` shows everything `unconfirmed`**: the replay has not reached those stackers yet, or no PackML message arrived within 300 s of source time. Wait, or raise `REPLAY_SPEED`. Check `docker compose logs ingest-mqtt` for the `ingest_stats` lines (`received`, `skipped`, `written`).
 - **`docker compose logs` seems to hang** on Windows PowerShell: use `docker logs --tail 50 <container>` instead.
-- **Replay: `refusing to replay`**: `TWIN_SOURCE_MODE` is not `replay`, or `REPLAY_BROKER_HOST` equals `MQTT_LIVE_HOST`.
+- **Replay: `refusing to replay`**: `TWIN_SOURCE_MODE` is not `replay`, or `REPLAY_BROKER_HOST` is not a local broker (or equals `MQTT_LIVE_HOST`).
 - **Replay: `prepare` fails or takes very long**: it reads the whole 5 GB CSV. It needs about 4 GB of free memory and disk space for temporary files next to the Parquet file.
 - **Files in `data/` not writable on Linux**: the container user has uid 1000. `chmod -R a+rwX services/rca-service/data` or run as that uid.

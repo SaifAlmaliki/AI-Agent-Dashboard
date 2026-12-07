@@ -7,6 +7,7 @@ import aiomqtt
 import structlog
 from pydantic import TypeAdapter, ValidationError
 
+from rca.core.local_only import require_local_broker
 from rca.core.models import BusEvent, TagBatch
 from rca.core.settings import Settings
 
@@ -45,6 +46,7 @@ class BusPublisher:
         bus_host = settings.BUS_HOST.strip().lower()
         if settings.TWIN_SOURCE_MODE == "live" and mqtt_host and mqtt_host == bus_host:
             raise ValueError("BUS_HOST must not be the plant source broker (MQTT_HOST)")
+        require_local_broker(settings.BUS_HOST, "BUS_HOST")
         self._settings = settings
         self._client: aiomqtt.Client | None = None
 
@@ -58,7 +60,7 @@ class BusPublisher:
         if client is not None:
             await client.__aexit__(*exc_info)
 
-    async def publish(self, events: Sequence[BusEvent]) -> None:
+    async def send(self, events: Sequence[BusEvent]) -> None:
         if self._client is None:
             raise RuntimeError("BusPublisher must be used as an async context manager")
         for event in events:

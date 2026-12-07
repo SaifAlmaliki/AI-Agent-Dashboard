@@ -374,7 +374,7 @@ async def test_worker_ingests_opcua_points_through_the_shared_pipeline():
     published = []
 
     class Bus:
-        async def publish(self, events):
+        async def send(self, events):
             published.extend(events)
 
     class Opened:

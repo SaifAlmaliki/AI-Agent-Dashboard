@@ -153,3 +153,20 @@ def test_replay_refuses_non_replay_mode():
 def test_replay_accepts_local_broker():
     RawPublisher(settings(REPLAY_BROKER_HOST="localhost", MQTT_LIVE_HOST="broker.plant.example"))
     RawPublisher(settings())
+    for host in ("mosquitto", "LOCALHOST", "127.0.0.1", "::1"):
+        RawPublisher(settings(REPLAY_BROKER_HOST=host))
+
+
+@pytest.mark.parametrize("host", ["broker.plant.example", "10.20.30.40", "mosquitto.example"])
+def test_replay_refuses_a_non_local_broker_even_without_a_live_host(host):
+    with pytest.raises(ReplayTargetError, match="not a local broker"):
+        RawPublisher(settings(REPLAY_BROKER_HOST=host))
+
+
+def test_replay_allows_a_non_local_broker_only_with_the_process_override(monkeypatch):
+    monkeypatch.setenv("TWIN_ALLOW_NONLOCAL_BUS", "1")
+    RawPublisher(settings(REPLAY_BROKER_HOST="broker.lab.example"))
+    with pytest.raises(ReplayTargetError, match="live broker"):
+        RawPublisher(
+            settings(REPLAY_BROKER_HOST="broker.lab.example", MQTT_LIVE_HOST="broker.lab.example")
+        )
