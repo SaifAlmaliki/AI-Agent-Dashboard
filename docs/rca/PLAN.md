@@ -5,7 +5,8 @@ Date: 2026-12-07 · Status: approved 2026-12-07 · Phase 0 deliverable
 Phase 1 complete (2026-12-07, commits `76b323b..173b7a5` plus the docs commit; report: [phase-1-report.md](phase-1-report.md)).
 Task 11b (one database, Alembic only, per-container secrets) was added to Phase 1 and is done. The follow-up plan "Data
 access moves to FastAPI" (section 4, "Data ownership") follows Phase 2 (re-sequenced 2026-12-07: Phase 2 touches no
-Next.js tables). Phase 2 design: [phase-2-design.md](phase-2-design.md).
+Next.js tables) and must land before Phase 5. Order: Phase 2 → data access → Phases 3–5. Phase 2 design:
+[phase-2-design.md](phase-2-design.md).
 
 ## 1. Intent
 
@@ -286,7 +287,7 @@ Env (both `.env.example` files updated, no secrets committed):
 - Next.js: `RCA_API_URL`, `RCA_WS_PUBLIC_URL`, `RCA_SHARED_SECRET`.
 - rca-service: `RCA_DATABASE_URL`, `RCA_SHARED_SECRET`, `MQTT_HOST/PORT/USERNAME/PASSWORD/CLIENT_ID/TOPICS/TLS_CA/TLS_CERT/TLS_KEY`,
   `OPCUA_ENABLED=false`, `OPCUA_ENDPOINT`, `OPCUA_SECURITY_POLICY`, `OPCUA_CLIENT_CERT/KEY`, `OPCUA_SERVER_CERT`, `OPCUA_USERNAME/PASSWORD`, `OPCUA_NODES_FILE`,
-  `TWIN_OVERVIEW_SCOPE`, `TWIN_RCA_SCOPE`, `TWIN_SOURCE_MODE=live|replay`, `RETENTION_DAYS=14`,
+  `TWIN_OVERVIEW_SCOPE`, `TWIN_RCA_SCOPE`, `TWIN_SOURCE_MODE=live|replay`, `RETENTION_DAYS=30` (was 14; changed 2026-12-07),
   `RCA_LLM_BASE_URL=https://openrouter.ai/api/v1`, `RCA_LLM_API_KEY`, `RCA_LLM_MODEL`, `RCA_EMBEDDINGS=local`,
   `DOCS_STORAGE_DIR`, `UPLOAD_MAX_MB=25`, `ANALYZE_RATE_LIMIT=6/minute`.
 
@@ -415,7 +416,7 @@ One database `blyzk`, Alembic only; FastAPI becomes the only database client in 
 ## 14. My calls (correct any)
 roles `admin` / `engineer` / `operator` with `member → operator` migration, and the permission matrix in section 7 · stop = PackML state leaves Execute (counter stall as fallback), not alarms · multilingual local embeddings · no write flag (no write path exists) · approved action = human task · incident triggers in section 5 ·
 twin's own stop log as the downtime baseline, operators confirm causes · one Postgres server and one database (`blyzk`), plant tables in schema `twin` (decided in Phase 1; no separate `twin` database) ·
-14-day retention · English UI, strings in one place · local embeddings · direct protocol clients instead of MCP for ingest ·
+30-day retention (user, 2026-12-07) · English UI, strings in one place · local embeddings · direct protocol clients instead of MCP for ingest ·
 synthetic stacker generator for the top-3 test · `@xyflow/react` for the causal graph · `openapi-typescript` for TS types.
 
 ## 15. Left to the builder

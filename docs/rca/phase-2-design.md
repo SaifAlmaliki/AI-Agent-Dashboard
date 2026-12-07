@@ -1,9 +1,10 @@
 # Phase 2 — Stops, anomalies, incidents, alarm journal
 
-Date: 2026-12-07 · Status: draft for approval · Parent spec: `docs/rca/PLAN.md` (Phase 2 row) · Builds on Phase 1 (`docs/rca/phase-1-report.md`)
+Date: 2026-12-07 · Status: approved 2026-12-07 (with 30-day retention) · Parent spec: `docs/rca/PLAN.md` (Phase 2 row) · Builds on Phase 1 (`docs/rca/phase-1-report.md`)
 
 Sequencing (decided 2026-12-07): Phase 2 runs **before** the "Data access moves to FastAPI" plan. Phase 2 touches only
-rca-service, its `twin` tables and API-driven pages, so the order costs nothing; that plan follows afterwards.
+rca-service, its `twin` tables and API-driven pages, so the order costs nothing. The data-access plan must land **before
+Phase 5** (roles, approvals and audit build on the `users` table); order: Phase 2 → data access → Phases 3–5.
 
 ## 1. Intent
 
@@ -120,6 +121,8 @@ Anti-goals
   can't. Catch-up on start runs inside the worker, under its lock.
 
 ### 4.6 Retention follows the source clock
+- **Retention is 30 days** (decided 2026-12-07; was 14): `RETENTION_DAYS` defaults to 30 in Settings, every `.env.example`,
+  the README and the `0001` fallback.
 - Replayed data is dated 19 Nov, already older than `RETENTION_DAYS` by the wall clock. Timescale's built-in retention
   policies (wall-clock) would drop it, and a wall-clock purge would delete replayed stops.
 - Migration `0004` removes the `add_retention_policy` jobs created by `0001`. rca-detect (the single maintenance writer)
