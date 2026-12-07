@@ -92,20 +92,21 @@ Put it in `AGENT_SECRETS_KEY`, then add `OPENROUTER_API_KEY` and any optional ke
 
 ### 4.4 Create the database tables
 
-Alembic (in `services/rca-service`) is the only migration tool. It creates the app tables in schema `public` and the
-plant (RCA twin) tables in schema `twin`.
+Alembic (in `services/rca-service`) is the only migration tool. It has two independent branches: `app` creates the app
+tables in schema `public` (plain Postgres is enough), `twin` creates the plant (RCA twin) tables in schema `twin`
+(needs TimescaleDB).
 
-- **Docker stack on your laptop:** `npm run db:migrate` (`docker compose run --rm migrate`) runs `alembic upgrade head`
-  as the owner role. The stack does this on every start.
-- **Another Postgres (CloudHike, a server):** from `services/rca-service`, with [uv](https://docs.astral.sh/uv/)
-  installed and an owner login of an empty database:
+- **Docker stack on your laptop:** `npm run db:migrate` (`docker compose run --rm migrate`) runs `alembic upgrade heads`
+  (both branches) as the owner role. The stack does this on every start.
+- **Another Postgres (CloudHike, a server):** the setup wizard runs `uv run alembic upgrade app@head` for you. By hand,
+  from `services/rca-service`, with [uv](https://docs.astral.sh/uv/) installed and the owner login of an empty database:
 
   ```bash
-  MIGRATION_DATABASE_URL="postgresql+asyncpg://OWNER:PASSWORD@HOST:PORT/DB?sslmode=require" uv run alembic upgrade head
+  MIGRATION_DATABASE_URL="postgresql+asyncpg://OWNER:PASSWORD@HOST:PORT/DB?sslmode=require" uv run alembic upgrade app@head
   ```
 
-  (`postgresql://` works too.) The first migration needs the TimescaleDB extension for the plant tables. On a Postgres
-  without it, migration `0001` fails; use the Docker database or a TimescaleDB server instead.
+  (`postgresql://` works too.) This creates the app tables only. Do not run `heads` or `twin@head` there unless the
+  database is TimescaleDB and you want the plant tables: migration `0001` needs that extension and fails without it.
 
 > **Adopt an existing database (created by `drizzle-kit push`, for example on CloudHike).** The tables already exist, so
 > do not run `upgrade`. First check that the live tables match `0002_app_schema` (read-only: compare `\d <table>` in
@@ -114,12 +115,12 @@ plant (RCA twin) tables in schema `twin`.
 >
 > ```bash
 > # from services/rca-service, with MIGRATION_DATABASE_URL set as above
-> uv run alembic stamp 0002
+> uv run alembic stamp app@head
 > ```
 >
-> This only writes the `alembic_version` table; it changes nothing else. It also marks `0001` (the plant tables) as
-> applied, so skip it on a database that does not run the RCA twin. Never run destructive SQL against a live database
-> to "fix" a difference. Ask first.
+> This only writes the `alembic_version` table; it changes nothing else, and it marks only the `app` branch, never
+> `0001`: on a database without TimescaleDB the plant tables do not exist, so they must not be recorded as applied.
+> Never run destructive SQL against a live database to "fix" a difference. Ask first.
 
 > **Upgrading an installation that used the old CloudHike Auth sign-in?** `users.password_hash` and `users.name` are now
 > `NOT NULL`. Clear the users first: run `TRUNCATE users CASCADE;` in the database (this deletes all app data), then
@@ -194,8 +195,8 @@ Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `openai/gpt-5.4`. Age
 1. Deploy to a host that allows long requests (agent and job routes can run 5 to 60 minutes).
    Vercel works if your plan allows long function durations.
 2. Set every variable from section 5 in the host's settings. Set `NEXT_PUBLIC_APP_URL` to `https://blyzk.com`.
-3. Run the Alembic migrations once against the production database (section 4.4: `uv run alembic upgrade head`
-   from `services/rca-service` with `MIGRATION_DATABASE_URL` set), or adopt an existing database with `alembic stamp 0002`.
+3. Run the Alembic migrations once against the production database (section 4.4: `uv run alembic upgrade app@head`
+   from `services/rca-service` with `MIGRATION_DATABASE_URL` set), or adopt an existing database with `alembic stamp app@head`.
 4. Run `npm run create-admin` once against it too (with that `DATABASE_URL` in `.env.local`) to create the first admin.
 5. The setup wizard is off in production. Configure everything through env vars.
 

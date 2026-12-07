@@ -68,7 +68,7 @@ services:
       start_period: 10s
     restart: unless-stopped
 
-  # Runs `alembic upgrade head` as blyzk_owner, the only login that may change the schema.
+  # Runs `alembic upgrade heads` (branches "twin" and "app") as blyzk_owner, the only login that may change the schema.
   # Existing deployment? See PROJECT_SETUP.md ("Adopt an existing database") before running it.
   migrate:
     <<: *rca-service
@@ -78,7 +78,7 @@ services:
       - -c
       - 'export MIGRATION_DATABASE_URL="postgresql+asyncpg://blyzk_owner:$${BLYZK_OWNER_PASSWORD}@db:5432/blyzk"; exec "$$@"'
       - --
-    command: ["alembic", "upgrade", "head"]
+    command: ["alembic", "upgrade", "heads"]
     depends_on:
       db:
         condition: service_healthy

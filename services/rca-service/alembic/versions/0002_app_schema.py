@@ -1,20 +1,23 @@
 """app tables in schema public, exactly as db/schema.ts defined them (converted from drizzle-kit)
 
 Revision ID: 0002
-Revises: 0001
+Revises:
+
+Branch "app": independent of branch "twin" (0001), because it needs plain Postgres only (no TimescaleDB).
+`alembic upgrade heads` runs both; `alembic upgrade app@head` only this one.
 """
 # ruff: noqa: E501  (the SQL is kept as drizzle-kit wrote it)
 
 from alembic import op
 
 revision = "0002"
-down_revision = "0001"
-branch_labels = None
+down_revision = None
+branch_labels = ("app",)
 depends_on = None
 
 # Output of `drizzle-kit export --dialect postgresql --schema ./db/schema.ts` (drizzle-kit 0.31), one
 # statement per entry. `drizzle-kit push` created these tables in existing deployments (CloudHike); adopt
-# those with `alembic stamp 0002` after checking that they match (PROJECT_SETUP.md).
+# those with `alembic stamp app@head` after checking that they match (PROJECT_SETUP.md).
 # The one change: `\\:` in the agent_schedules.permissions default, so that SQLAlchemy does not read
 # `:null` as a bind parameter. The database sees a plain `:`.
 TABLES = [

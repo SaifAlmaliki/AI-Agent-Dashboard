@@ -12,6 +12,7 @@ from sqlalchemy.engine import URL, make_url
 SERVICE_ROOT = Path(__file__).resolve().parents[2]
 INFRA_DB = SERVICE_ROOT.parents[1] / "infra" / "db"
 DB_NAME = "blyzk_test"
+PLAIN_DB_NAME = "blyzk_test_plain"
 PASSWORDS = {
     "blyzk_owner": "test-owner",
     "twin_app": "test-twin-app",
@@ -32,10 +33,22 @@ def _asyncpg_dsn(url: URL) -> str:
     return url.set(drivername="postgresql").render_as_string(hide_password=False)
 
 
-def _role_url(admin: URL, role: str) -> str:
+def _role_url(admin: URL, role: str, database: str = DB_NAME) -> str:
     return admin.set(
-        drivername="postgresql+asyncpg", username=role, password=PASSWORDS[role], database=DB_NAME
+        drivername="postgresql+asyncpg", username=role, password=PASSWORDS[role], database=database
     ).render_as_string(hide_password=False)
+
+
+async def _create_plain_database(admin: URL) -> None:
+    """An empty database owned by blyzk_owner: no grants.sql, so no timescaledb, vector or twin."""
+    conn = await asyncpg.connect(_asyncpg_dsn(admin.set(database="postgres")))
+    try:
+        await conn.execute(f'DROP DATABASE IF EXISTS "{PLAIN_DB_NAME}" WITH (FORCE)')
+        await conn.execute(
+            f'CREATE DATABASE "{PLAIN_DB_NAME}" OWNER blyzk_owner TEMPLATE template0'
+        )
+    finally:
+        await conn.close()
 
 
 async def _provision(admin: URL) -> None:
@@ -60,6 +73,19 @@ async def _provision(admin: URL) -> None:
         await conn.close()
 
 
+def upgrade(owner_url: str, target: str) -> None:
+    """`alembic upgrade <target>` as blyzk_owner."""
+    previous = os.environ.get("MIGRATION_DATABASE_URL")
+    os.environ["MIGRATION_DATABASE_URL"] = owner_url
+    try:
+        command.upgrade(Config(str(SERVICE_ROOT / "alembic.ini")), target)
+    finally:
+        if previous is None:
+            os.environ.pop("MIGRATION_DATABASE_URL")
+        else:
+            os.environ["MIGRATION_DATABASE_URL"] = previous
+
+
 @pytest.fixture(scope="session")
 def database() -> TestDatabase:
     """A fresh `blyzk_test` database with the production roles, migrated to head by blyzk_owner.
@@ -72,20 +98,22 @@ def database() -> TestDatabase:
     admin = make_url(raw)
     asyncio.run(_provision(admin))
     owner_url = _role_url(admin, "blyzk_owner")
-    previous = os.environ.get("MIGRATION_DATABASE_URL")
-    os.environ["MIGRATION_DATABASE_URL"] = owner_url
-    try:
-        command.upgrade(Config(str(SERVICE_ROOT / "alembic.ini")), "head")
-    finally:
-        if previous is None:
-            os.environ.pop("MIGRATION_DATABASE_URL")
-        else:
-            os.environ["MIGRATION_DATABASE_URL"] = previous
+    upgrade(owner_url, "heads")
     return TestDatabase(
         owner_url=owner_url,
         twin_url=_role_url(admin, "twin_app"),
         blyzk_url=_role_url(admin, "blyzk_app"),
     )
+
+
+@pytest.fixture(scope="session")
+def plain_owner_url(database: TestDatabase) -> str:
+    """Owner URL of a plain Postgres database (no TimescaleDB), migrated with `app@head` only."""
+    admin = make_url(os.environ["RCA_TEST_DATABASE_URL"])
+    asyncio.run(_create_plain_database(admin))
+    url = _role_url(admin, "blyzk_owner", PLAIN_DB_NAME)
+    upgrade(url, "app@head")
+    return url
 
 
 @pytest.fixture(scope="session")

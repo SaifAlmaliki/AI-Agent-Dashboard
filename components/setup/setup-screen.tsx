@@ -48,8 +48,10 @@ function ManualSetup() {
         </li>
         <li className="rounded-xl border bg-card p-4">
           <span className="font-semibold">2.</span> Copy its Environment tab into your host&apos;s environment variables
-          (see <code className="font-mono text-xs">.env.example</code> for the rest), then run{" "}
-          <code className="font-mono text-xs">npm run db:migrate</code>.
+          (see <code className="font-mono text-xs">.env.example</code> for the rest), then create the tables: run{" "}
+          <code className="font-mono text-xs">npm run db:migrate</code> on the local Docker stack, or{" "}
+          <code className="font-mono text-xs">uv run alembic upgrade app@head</code> in{" "}
+          <code className="font-mono text-xs">services/rca-service</code> on hosted Postgres.
         </li>
         <li className="rounded-xl border bg-card p-4">
           <span className="font-semibold">3.</span> Restart the app.

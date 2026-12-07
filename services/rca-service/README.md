@@ -69,7 +69,7 @@ The Next.js app runs on the host (`npm run dev`) and reads `RCA_API_URL`, `RCA_W
 | --- | --- | --- |
 | `db` | | `timescale/timescaledb-ha:pg17`, `127.0.0.1:5432`, volume `blyzk-db`. First start creates the one database `blyzk` and three login roles (`infra/db/roles.sql`, `infra/db/grants.sql`): `blyzk_owner` (owns the database and the schemas, runs the migrations), `twin_app` (read/write on schema `twin`, the plant tables; used by this service) and `blyzk_app` (read/write on schema `public`, the app tables; used by the Next.js app until FastAPI is its only database client). `CONNECT` is revoked from `PUBLIC`, and so is `CREATE` on `public`. The extensions `timescaledb` and `vector` are created by the superuser. |
 | `mosquitto` | | Dev broker, `127.0.0.1:1883`, no anonymous access. The password file is generated at start from `MOSQUITTO_USERNAME` / `MOSQUITTO_PASSWORD`. |
-| `migrate` | | One-shot `alembic upgrade head` as `blyzk_owner`: `0001` creates the plant tables in `twin`, `0002` the app tables in `public`. The only login that can change the schema. |
+| `migrate` | | One-shot `alembic upgrade heads` as `blyzk_owner`. Two independent branches: `twin` (`0001`, plant tables in schema `twin`, needs TimescaleDB) and `app` (`0002`, app tables in `public`, plain Postgres). The only login that can change the schema. |
 | `rca-api` | | FastAPI on `127.0.0.1:8080`. |
 | `ingest-mqtt` | | Subscribes to the source broker (read-only), writes time series, publishes events on the internal bus. |
 | `replay` | `replay` | Plays the CSV export into the dev broker. |
@@ -79,8 +79,14 @@ Passwords are read through `env_file`, never from the compose file. The RCA cont
 `RCA_DATABASE_URL` (role `twin_app`) from `TWIN_APP_PASSWORD` at start-up, and `migrate` builds `MIGRATION_DATABASE_URL`
 (role `blyzk_owner`) from `BLYZK_OWNER_PASSWORD`. For commands you run on the host (`uv run alembic ...`, pytest) set
 these two URLs in your shell, not in a file. The database init script (`infra/db/10-init.sh`) runs only on an empty
-volume. After changing a database password, `ALTER ROLE ... PASSWORD` by hand (and change it in the env files), or
-recreate the volume with `docker compose down -v` (this deletes the stored data).
+volume. After changing a database password, `ALTER ROLE ... PASSWORD` by hand and change it in the env files.
+
+> **Warning: `docker compose down -v` deletes the whole database volume.** `blyzk-db` holds the app data too (users,
+> sessions, dashboards, agents, widgets), not only the plant time series. Do not use `-v` to reset the twin; use
+> `make reset-twin` (see "Replay"). Removing the volume is only for one case: the **first start failed** during
+> `10-init.sh` (a wrong or `REPLACE_ME` password, say), which leaves a half-initialised volume that the init script
+> will not retry. Fix the env file, then `docker compose down -v` and start again. That is safe only while no app data
+> exists yet, so never do it on a stack you already signed in to.
 
 **Old `twin-db` volume.** Earlier versions of this stack used two databases (`twin`, `blyzk`) in a volume called
 `twin-db` (Compose project prefix included, for example `ai-agentic-dashboard_twin-db`). The new stack uses a fresh volume
@@ -97,7 +103,13 @@ Every event is tagged with its source, and `/v1/meta` reports `source_mode`.
 - Another CSV file name: `REPLAY_CSV` (default `_Clone__MAA_Query.csv`, looked up in `nov 19 all signals/`).
 - "Now" in replay mode is the latest ingested event time, so the UI shows the 2026-11-19 data as current.
 - Replay refuses to publish when `REPLAY_BROKER_HOST` equals `MQTT_LIVE_HOST`, or when `TWIN_SOURCE_MODE` is not `replay`.
-- Stop it with `docker compose --profile replay stop replay`. To replay from the start, wipe the stored data with `docker compose down -v` and run the script again.
+- Stop it with `docker compose --profile replay stop replay`. To replay from the start, empty only the plant tables, then run the script again:
+
+  ```powershell
+  docker compose exec db psql -U postgres -d blyzk -c "TRUNCATE twin.tag_points, twin.alarm_events, twin.mode_events, twin.tag_names"
+  ```
+
+  or `make reset-twin` on Linux/macOS. Users, dashboards and agents stay. **Never `docker compose down -v` for this: it deletes the app data too.**
 
 Run the steps by hand with uv (stack must be up): `uv run python -m rca.connectors.replay prepare --csv <csv> --out data/replay/stacking.parquet`, then `... play --file data/replay/stacking.parquet --speed 10`. The host reaches the broker on `127.0.0.1:1883`, so set `REPLAY_BROKER_HOST=127.0.0.1` for that.
 
@@ -207,9 +219,13 @@ The token lives 60 seconds. Roles: `admin`, `engineer`, `operator`, `member`. Fr
 
 Alembic is the only migration tool (`alembic/versions/`). From the repository root: `npm run db:migrate`
 (`docker compose run --rm migrate`). Or on the host, with the owner login in your shell:
-`$env:MIGRATION_DATABASE_URL = "postgresql+asyncpg://blyzk_owner:<password>@127.0.0.1:5432/blyzk"; uv run alembic upgrade head`.
-Add a migration with `uv run alembic revision -m "what changed"`; write the SQL by hand with `op.execute`, in schema
-`twin` for plant tables and `public` for app tables. New tables get the right grants for `twin_app` and `blyzk_app`
+`$env:MIGRATION_DATABASE_URL = "postgresql+asyncpg://blyzk_owner:<password>@127.0.0.1:5432/blyzk"; uv run alembic upgrade heads`.
+
+There are two independent branches, so `upgrade head` (singular) refuses to run. Use `heads` for both, `app@head` for the app
+tables only (plain Postgres, no TimescaleDB: this is what the setup wizard runs) or `twin@head` for the plant tables only.
+`uv run alembic current` should list both revisions on the local stack. A new migration extends one branch:
+`uv run alembic revision --head app@head -m "what changed"` (or `twin@head`). Write the SQL by hand with `op.execute`,
+in schema `twin` for plant tables (branch `twin`) and `public` for app tables (branch `app`). New tables get the right grants for `twin_app` and `blyzk_app`
 through the default privileges set in `infra/db/grants.sql`.
 
 ## Development

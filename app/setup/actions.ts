@@ -137,7 +137,11 @@ export async function saveCloudhikeEnvAction(projectId: string): Promise<Result<
   }
 }
 
-/** Creates or updates the database tables with Alembic (`alembic upgrade head`, which never drops data). */
+const TABLES_FAILED =
+  "Couldn't create the tables automatically. On the local Docker stack, run `npm run db:migrate`. " +
+  "On hosted Postgres, run `uv run alembic upgrade app@head` in services/rca-service with MIGRATION_DATABASE_URL set to the database's owner URL (it needs uv).";
+
+/** Creates or updates the app tables with Alembic (branch `app` only, which works on plain Postgres and never drops data). */
 export async function pushDatabaseAction(): Promise<Result<{ output: string }> | { ok: false; error: string; output: string }> {
   try {
     await guard();
@@ -149,7 +153,7 @@ export async function pushDatabaseAction(): Promise<Result<{ output: string }> |
 
   return new Promise((resolve) => {
     let output = "";
-    const child = spawn("uv", ["run", "alembic", "upgrade", "head"], {
+    const child = spawn("uv", ["run", "alembic", "upgrade", "app@head"], {
       cwd: path.join(process.cwd(), "services", "rca-service"),
       env: { ...process.env, MIGRATION_DATABASE_URL: databaseUrl, NO_COLOR: "1" },
       stdio: ["ignore", "pipe", "pipe"],
@@ -167,7 +171,7 @@ export async function pushDatabaseAction(): Promise<Result<{ output: string }> |
       resolve(
         code === 0
           ? { ok: true, output: clean }
-          : { ok: false, error: "Couldn't create the tables automatically. Run `npm run db:migrate` in a terminal.", output: clean },
+          : { ok: false, error: TABLES_FAILED, output: clean },
       );
     };
     child.on("error", () => finish(1));

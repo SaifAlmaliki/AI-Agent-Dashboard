@@ -2,6 +2,9 @@
 
 Revision ID: 0001
 Revises:
+
+Branch "twin": independent of branch "app" (0002), so plain Postgres can run the app tables alone.
+`alembic upgrade heads` runs both; `alembic upgrade twin@head` only this one.
 """
 
 import os
@@ -10,7 +13,7 @@ from alembic import op
 
 revision = "0001"
 down_revision = None
-branch_labels = None
+branch_labels = ("twin",)
 depends_on = None
 
 SCHEMA = "twin"

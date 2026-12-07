@@ -7,7 +7,7 @@ PARQUET := data/replay/stacking.parquet
 # One secrets file per container; see docker-compose.yml.
 ENV_FILES := ../../infra/env/db.env ../../infra/env/mosquitto.env ../../infra/env/migrate.env ../../infra/env/twin-app.env .env
 
-.PHONY: up down test test-int replay-prepare replay openapi
+.PHONY: up down reset-twin test test-int replay-prepare replay openapi
 
 up:
 	@for f in $(ENV_FILES); do test -f $$f || { cp $$f.example $$f; echo "Created $$f from $$f.example"; }; done; \
@@ -17,6 +17,11 @@ up:
 
 down:
 	$(COMPOSE) --profile replay --profile opcua down
+
+# Empties only the plant tables (schema twin), so a replay can start from the beginning. The app tables
+# (users, dashboards, agents, ...) stay. Never use `down -v` for this: it deletes the whole database volume.
+reset-twin:
+	$(COMPOSE) exec -T db psql -U postgres -d blyzk -c "TRUNCATE twin.tag_points, twin.alarm_events, twin.mode_events, twin.tag_names"
 
 test:
 	uv run pytest tests/unit -q

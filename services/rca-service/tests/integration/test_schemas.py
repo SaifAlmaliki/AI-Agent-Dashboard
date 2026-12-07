@@ -1,8 +1,12 @@
+import asyncio
 from datetime import UTC, datetime
 
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
+from tests.integration.conftest import SERVICE_ROOT, upgrade
 
 from rca.core.db import create_engine
 
@@ -64,6 +68,43 @@ async def test_migrations_create_both_schemas(database, as_role):
     assert TWIN_TABLES <= await tables_in(owner, "twin")
     assert APP_TABLES <= await tables_in(owner, "public")
     assert "alembic_version" in await tables_in(owner, "public")
+
+
+async def versions_in(engine) -> set[str]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(text("SELECT version_num FROM public.alembic_version"))
+        return {r[0] for r in rows}
+
+
+def test_the_two_chains_are_independent_branches():
+    config = Config(str(SERVICE_ROOT / "alembic.ini"))
+    script = ScriptDirectory.from_config(config)
+    assert set(script.get_heads()) == {"0001", "0002"}
+    assert script.get_revision("0001").branch_labels == {"twin"}
+    assert script.get_revision("0002").branch_labels == {"app"}
+    assert script.get_revision("0002").down_revision is None
+
+
+async def test_upgrade_heads_leaves_both_branches_at_head(database, as_role):
+    owner = as_role(database.owner_url)
+    assert await versions_in(owner) == {"0001", "0002"}
+    await asyncio.to_thread(upgrade, database.owner_url, "heads")  # nothing left to do
+    assert await versions_in(owner) == {"0001", "0002"}
+
+
+async def test_app_branch_alone_works_on_plain_postgres(plain_owner_url, as_role):
+    """What the setup wizard does on hosted Postgres: no TimescaleDB, no twin schema."""
+    owner = as_role(plain_owner_url)
+    async with owner.connect() as conn:
+        extensions = {r[0] for r in await conn.execute(text("SELECT extname FROM pg_extension"))}
+        twin_schema = (
+            await conn.execute(text("SELECT 1 FROM pg_namespace WHERE nspname = 'twin'"))
+        ).first()
+    assert "timescaledb" not in extensions
+    assert twin_schema is None
+    assert APP_TABLES <= await tables_in(owner, "public")
+    assert not (TWIN_TABLES & await tables_in(owner, "public"))
+    assert await versions_in(owner) == {"0002"}
 
 
 async def test_app_schema_has_the_drizzle_export_constraints(database, as_role):
