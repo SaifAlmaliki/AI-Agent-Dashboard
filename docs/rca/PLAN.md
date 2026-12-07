@@ -209,7 +209,7 @@ pgvector, openai (SDK, pointed at OpenRouter), structlog, PyJWT, slowapi, pytest
 
 ### API (all JSON, Pydantic-validated, versioned under `/v1`)
 `GET /health`, `GET /ready` · `GET /assets` (UNS tree + state) · `GET /tags?asset=` · `GET /series?asset=&tags=&from=&to=&step=`
-· `WS /stream?token=` (tag batches, alarm/mode events, anomaly + incident events, state changes) · `GET /alarms?asset=&from=&to=`
+· `WS /stream?token=` (tag batches, alarm/mode events, anomaly + incident events, state changes) · `GET /alarms?stacker=&hours=` (Phase 1 deviation: `stacker` and `hours` instead of `asset`, `from`, `to`; also `alarms/per-stacker`)
 · `GET /alarms/top?stacker=&hours=24` · `GET /stops?stacker=` · `GET /incidents`, `GET /incidents/{id}`
 · `POST /incidents/{id}/analyze` (rate limited, async job) · `GET /incidents/{id}/rca` · `GET /incidents/{id}/audit`
 · `POST /actions/{id}/approve|reject|done|verify` (comment required on reject) · `POST /docs` (upload), `GET /docs`, `GET /docs/search?q=`.
@@ -279,7 +279,7 @@ components/plant/                 stacker-grid, alarms-per-stacker, top-alarms, 
 - `db` — `timescale/timescaledb-ha:pg17` (TimescaleDB + pgvector); one database `blyzk`, schemas `public` and `twin`, roles per "Data ownership" (least privilege).
 - `mosquitto` — dev broker (password file + optional TLS listener); not used when pointing at Cybus.
 - `opcua-sim` — IndustriAgents mock plant, built by `infra/opcua-sim/Dockerfile` from commit `57797962` (MIT), profile `opcua`.
-- `ingest-mqtt`, `collector-opcua` (profile `opcua`), `rca-api`, `replay` (profile `replay`), `web` (Next.js production build).
+- `ingest-mqtt`, `collector-opcua` (profile `opcua`), `rca-api`, `replay` (profile `replay`), `web` (Next.js production build; not built in Phase 1: Next.js runs on the host with `npm run dev`).
 
 Env (both `.env.example` files updated, no secrets committed):
 - Next.js: `RCA_API_URL`, `RCA_WS_PUBLIC_URL`, `RCA_SHARED_SECRET`.
@@ -413,7 +413,7 @@ One database `blyzk`, Alembic only; FastAPI becomes the only database client in 
 
 ## 14. My calls (correct any)
 roles `admin` / `engineer` / `operator` with `member → operator` migration, and the permission matrix in section 7 · stop = PackML state leaves Execute (counter stall as fallback), not alarms · multilingual local embeddings · no write flag (no write path exists) · approved action = human task · incident triggers in section 5 ·
-twin's own stop log as the downtime baseline, operators confirm causes · one Postgres server, separate `twin` database ·
+twin's own stop log as the downtime baseline, operators confirm causes · one Postgres server and one database (`blyzk`), plant tables in schema `twin` (decided in Phase 1; no separate `twin` database) ·
 14-day retention · English UI, strings in one place · local embeddings · direct protocol clients instead of MCP for ingest ·
 synthetic stacker generator for the top-3 test · `@xyflow/react` for the causal graph · `openapi-typescript` for TS types.
 

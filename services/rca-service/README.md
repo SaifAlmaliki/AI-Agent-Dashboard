@@ -115,7 +115,7 @@ Every event is tagged with its source, and `/v1/meta` reports `source_mode`.
   docker compose exec db psql -U postgres -d blyzk -c "TRUNCATE twin.tag_points, twin.alarm_events, twin.mode_events, twin.tag_names"
   ```
 
-  or `make reset-twin` on Linux/macOS. Users, dashboards and agents stay. **Never `docker compose down -v` for this: it deletes the app data too.**
+  or `make reset-twin` on Linux/macOS, then **restart rca-api** (`docker compose restart rca-api`): it keeps stacker states and the replay clock in memory, so without a restart the tiles show the old states until new events arrive. Users, dashboards and agents stay. **Never `docker compose down -v` for this: it deletes the app data too.**
 
 Run the steps by hand with uv (stack must be up): `uv run python -m rca.connectors.replay prepare --csv <csv> --out data/replay/stacking.parquet`, then `... play --file data/replay/stacking.parquet --speed 10`. The host reaches the broker on `127.0.0.1:1883`, so set `REPLAY_BROKER_HOST=127.0.0.1` for that.
 
@@ -140,7 +140,7 @@ the file named in the table under "What runs": `MQTT_*` in `infra/env/ingest.env
 | `MQTT_HOST` | unset | Source broker host. Unset means no broker. |
 | `MQTT_PORT` | `1883` | Source broker port. |
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | unset | Source broker login. |
-| `MQTT_CLIENT_ID` | `blyzk-twin-ingest` | MQTT client id of the ingest worker. |
+| `MQTT_CLIENT_ID` | `blyzk-twin-ingest` | MQTT client id of the ingest worker. Fixed id and a persistent session: run only **one** ingest instance per broker, a second one with the same id kicks the first off in a loop. |
 | `MQTT_TOPICS` | `maa/#` | Comma-separated subscribe filters. |
 | `MQTT_TLS_CA`, `MQTT_TLS_CERT`, `MQTT_TLS_KEY` | unset | TLS files for the source broker. Cert and key go together. |
 | `BUS_HOST`, `BUS_PORT` | `mosquitto`, `1883` | Internal bus broker (the worker publishes here). |

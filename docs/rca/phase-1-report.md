@@ -40,16 +40,27 @@ the source account on the plant side is read-only.
 2. `scripts\dev-replay.ps1` (Windows) or `make replay` in `services/rca-service`: starts db, mosquitto, migrate, rca-api, ingest-mqtt, then the replay (default 10x; `-Speed 30` for faster). First run builds `data/replay/stacking.parquet` from the CSV in `nov 19 all signals/` (minutes).
 3. Next.js: in the root `.env` set `DATABASE_URL` (role `blyzk_app`), `RCA_API_URL=http://127.0.0.1:8080`, `RCA_WS_PUBLIC_URL=ws://127.0.0.1:8080/v1/stream`, `RCA_SHARED_SECRET` (same as `services/rca-service/.env`). Then `npm run dev`, sign in, open **Plant**.
 4. API by hand: `$t = docker compose exec -T rca-api python -m rca.core.auth dev-token`, then `curl.exe -H "Authorization: Bearer $t" http://127.0.0.1:8080/v1/meta`. Tokens live 60 seconds.
-5. Reset only the plant data: `make reset-twin` or the `TRUNCATE` in the service README. Never `docker compose down -v` on a stack with app data.
+5. Reset only the plant data: `make reset-twin` or the `TRUNCATE` in the service README, then `docker compose restart rca-api` (it holds states in memory). Never `docker compose down -v` on a stack with app data.
 
-## Test results (2026-12-07, commit `173b7a5`)
+## Changes after the final review
+
+One fix wave on top of `a41f988` (`git log a41f988..`):
+- **Warm-up**: the tracker is seeded from the store with retries (1 s to 30 s backoff) and again on every bus (re)subscribe, merging by timestamp so newer in-memory state wins. One bad event is logged and counted, it no longer restarts the subscription. Checked by hand: db stopped, rca-api restarted, db started 20 s later: `warm_failed` retries, then the states came back without restarting rca-api.
+- **Live pages**: a connection indicator (icon and text) on the overview, stacker and trends pages; after the socket has been down longer than `meta.freshness_s` the tiles show "No data" with a note; a `lagged` notice reconnects to get a fresh `hello`.
+- **Read-only guarantees**: bus and replay publish only to local hosts (override `TWIN_ALLOW_NONLOCAL_BUS=1` in the process environment); the tripwire test also covers `.publish(`, asyncua imports, more asyncua write names and MQTT client construction. `BusPublisher.publish` is now `send`.
+- **Secrets**: `MQTT_*` live in `infra/env/ingest.env`, `OPCUA_*` in `collector.env`, `REPLAY_BROKER_*` in `replay.env`. `rca-api` no longer sees any of them.
+- **Alarm timestamps** follow the 300 s skew rule; tag times never move the clock or `last_seen` more than 300 s ahead of their gateway time.
+- Hypertables use 1-day chunks (migration 0003, branch `twin`; 0001 is unchanged and new chunks only), ingest writes time out after 10 s, a dead ingest task ends the container, and the Plant sidebar group needs `RCA_API_URL`.
+- Documentation: one database (`blyzk`, schema `twin`), no `web` container in Phase 1, `/alarms` takes `stacker` and `hours`, one ingest instance per broker (fixed MQTT client id), restart rca-api after `make reset-twin`.
+
+## Test results (2026-12-07, final review fixes)
 
 | Check | Result |
 | --- | --- |
 | `uv run ruff check src tests` | All checks passed |
-| `uv run pytest -q` (unit, no Docker) | 328 passed, 3 skipped, 27 deselected. The 3 skips are the integration modules that need the test containers; with them configured the unit run is 328 passed, 33 deselected |
-| `uv run pytest -m integration -q` | 33 passed, 328 deselected (15.6 s) |
-| `npm test` | 72 tests, 72 pass, 0 fail |
+| `uv run pytest -q` (unit, no Docker) | 370 passed, 3 skipped, 28 deselected. The 3 skips are the integration modules that need the test containers; with them configured the unit run is 370 passed, 34 deselected |
+| `uv run pytest -m integration -q` | 34 passed, 370 deselected (41 s) |
+| `npm test` | 75 tests, 75 pass, 0 fail |
 | `npx tsc --noEmit` | no errors |
 | `npm run build` | succeeded; the three plant routes are listed as dynamic |
 
@@ -91,4 +102,5 @@ The replay was already running, so I did not restart it (a restart would play th
 - The role `member` still exists and rca-api accepts it; it goes with the roles migration in Phase 5.
 - The unavailable state of the plant pages returns HTTP 200 with an alert and a "Try again" link.
 - The live source is untested: ingest was only run against the dev broker fed by the replay. Reconnect, backoff and bad-payload handling are covered by integration and unit tests.
+- The re-warm after a bus outage restores PackML state, counters, mode and active alarms from the store, but it cannot clear an alarm whose "reset" message was lost (the store only returns active alarms); that tile count corrects itself at the next restart of rca-api.
 - Replay data ends where the CSV ends; if the replay restarts at an earlier time, older live points are trimmed from the open trend chart.
