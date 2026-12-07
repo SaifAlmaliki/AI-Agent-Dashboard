@@ -82,6 +82,9 @@ class StateTracker:
         self._clock = clock
         self._records: dict[int, _Record] = {}
 
+    def use_clock(self, clock: SourceClock) -> None:
+        self._clock = clock
+
     def apply(self, event: BusEvent) -> list[StackerState]:
         touched: dict[int, datetime] = {}
         if isinstance(event, TagBatch):

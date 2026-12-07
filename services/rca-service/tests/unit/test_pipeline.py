@@ -1,0 +1,401 @@
+import random
+
+import pytest
+from tests.fixtures.stacker_events import alarm, at, batch, mode, point
+
+from rca.core.clock import SourceClock
+from rca.core.models import BusEvent, Incident, Stop, incident_id, stop_id
+from rca.core.template import AnomalyConfig, AnomalyRule, Scope, StackerTemplate
+from rca.detect.pipeline import DerivedChanges, DetectPipeline
+
+STATE = "machine_packml_state"
+TENSION = "e_stacking_separator_tension"
+
+
+def make(
+    template: StackerTemplate,
+    clock: SourceClock,
+    scope: str = "stacking:7",
+    **window,
+) -> DetectPipeline:
+    return DetectPipeline(template, clock, 300, Scope.parse(scope), **window)
+
+
+def packml(state: int, seconds: float, stacker: int = 7):
+    return batch(point(STATE, state, at(seconds), stacker))
+
+
+def run(pipeline: DetectPipeline, *events: BusEvent) -> DerivedChanges:
+    changes = DerivedChanges()
+    for event in events:
+        changes = changes.merge(pipeline.feed(event))
+    return changes
+
+
+@pytest.fixture
+def zscore_template(template: StackerTemplate) -> StackerTemplate:
+    rule = AnomalyRule(tag_pattern=".*", ewma=None)
+    config = AnomalyConfig(exclude_patterns=template.anomaly.exclude_patterns, rules=[rule])
+    return template.model_copy(update={"anomaly": config})
+
+
+def scripted_fault() -> list[BusEvent]:
+    """Running, 70 calm tension samples, a x3 drift for 3 samples, back to normal, an alarm, a
+    stop at 0 that restarts at 45."""
+    rng = random.Random(1)
+    calm = [rng.gauss(10.0, 0.1) for _ in range(80)]
+    events: list[BusEvent] = [packml(6, -100)]
+    for i, value in enumerate(calm):
+        drifted = value * 3 if 70 <= i < 73 else value
+        events.append(batch(point(TENSION, drifted, at(-99 + i))))
+    events += [alarm(51176, at(-5)), packml(2, 0), packml(6, 45)]
+    return events
+
+
+def test_batch_with_stop_and_restart_records_one_stop(template, clock):
+    pipeline = make(template, clock)
+    out = pipeline.feed(
+        batch(
+            point(STATE, 6, at(50)),
+            point(STATE, 6, at(0)),
+            point(STATE, 2, at(10)),
+        )
+    )
+
+    (stop,) = out.stops
+    assert (stop.started_at, stop.ended_at, stop.duration_s) == (at(10), at(50), 40)
+    (incident,) = out.incidents
+    assert incident.id == incident_id(7, at(10))
+    assert stop.incident_id == incident.id
+    assert incident.ended_at == at(50)
+
+
+def test_stop_and_restart_inside_one_message_with_other_tags(template, clock):
+    pipeline = make(template, clock)
+    out = pipeline.feed(
+        batch(
+            point(STATE, 2, at(10)),
+            point(TENSION, 5.0, at(20)),
+            point(STATE, 6, at(60)),
+            point(STATE, 6, at(0)),
+        )
+    )
+    (stop,) = out.stops
+    assert (stop.started_at, stop.ended_at) == (at(10), at(60))
+
+
+def test_duplicate_events_do_not_double_count(zscore_template, clock):
+    pipeline = make(zscore_template, clock)
+    events = [*scripted_fault(), mode("manual", at(-50))]
+    first = run(pipeline, *events)
+    assert pipeline.duplicates == 0
+
+    second = run(pipeline, *events)
+
+    assert second.empty
+    assert pipeline.duplicates > 0
+    (stop,) = first.stops
+    assert stop.alarm_count == 1
+    assert len(first.incidents) == 1
+    assert len(first.anomalies) == 1
+    assert pipeline.skipped == 0
+
+
+def test_duplicate_alarm_alone_is_dropped_and_counted(template, clock):
+    pipeline = make(template, clock)
+    pipeline.feed(alarm(51176, at(-5)))
+    assert pipeline.duplicates == 0
+    assert pipeline.feed(alarm(51176, at(-5))).empty
+    assert pipeline.duplicates == 1
+
+
+def test_alarm_seen_long_ago_is_not_a_duplicate(template, clock):
+    pipeline = make(template, clock)
+    pipeline.feed(alarm(51176, at(0)))
+    pipeline.feed(alarm(51177, at(16 * 60)))
+    pipeline.feed(alarm(51176, at(0)))
+    assert pipeline.duplicates == 0
+
+
+def test_scripted_fault_gives_one_incident_with_alarm_and_anomaly(zscore_template, clock):
+    pipeline = make(zscore_template, clock)
+    events = scripted_fault()
+    out = run(pipeline, *events[:-1])
+    out = out.merge(pipeline.tick())
+    out = out.merge(pipeline.feed(events[-1]))
+
+    (incident,) = out.incidents
+    assert incident.title == "alarm 51176"
+    assert incident.status == "open"
+    (stop,) = out.stops
+    assert stop.first_alarm == "alarm 51176"
+    assert stop.alarm_count == 1
+    assert stop.incident_id == incident.id
+    (anomaly,) = out.anomalies
+    assert anomaly.tag == TENSION
+    assert anomaly.direction == "high"
+    assert anomaly.ended_at is not None and anomaly.ended_at < at(0)
+
+
+def test_stop_closes_an_open_anomaly_at_its_start(zscore_template, clock):
+    pipeline = make(zscore_template, clock)
+    rng = random.Random(2)
+    out = run(pipeline, packml(6, -100))
+    for i in range(70):
+        out = out.merge(pipeline.feed(batch(point(TENSION, rng.gauss(10.0, 0.1), at(-99 + i)))))
+    for i in range(3):
+        out = out.merge(pipeline.feed(batch(point(TENSION, 30.0, at(-29 + i)))))
+    (opened,) = out.anomalies
+    assert opened.ended_at is None
+
+    closed = pipeline.feed(packml(2, 0))
+    (anomaly,) = closed.anomalies
+    assert anomaly.id == opened.id
+    assert anomaly.ended_at == at(0)
+
+
+def test_emit_from_discards_pre_roll_outputs(template, clock):
+    pipeline = make(template, clock, emit_from={7: at(100)})
+    early = run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40))
+    assert early.empty
+
+    later = run(pipeline, packml(2, 200), packml(6, 240))
+    (stop,) = later.stops
+    assert stop.started_at == at(200)
+    assert [i.started_at for i in later.incidents] == [at(200)]
+
+
+def test_emit_from_applies_per_stacker(template, clock):
+    pipeline = make(template, clock, "stacking:7,8", emit_from={7: at(100)})
+    out = run(pipeline, packml(6, -10, 8), packml(2, 0, 8), packml(6, 40, 8))
+    assert [s.stacker for s in out.stops] == [8]
+
+
+def test_emit_until_discards_later_outputs(template, clock):
+    pipeline = make(template, clock, emit_until=at(200))
+    out = run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40), packml(2, 300), packml(6, 350))
+    assert [s.started_at for s in out.stops] == [at(0)]
+    assert [i.started_at for i in out.incidents] == [at(0)]
+
+
+def test_seeded_incident_before_emit_from_is_still_updated(template, clock):
+    first = Stop(
+        id=stop_id(7, at(-100)),
+        stacker=7,
+        started_at=at(-100),
+        ended_at=at(-50),
+        duration_s=50,
+        packml_state=2,
+        packml_mode=1,
+        source="replay",
+    )
+    stored = Incident(
+        id=incident_id(7, at(-100)),
+        stacker=7,
+        title="Stop on stacker 07",
+        started_at=at(-100),
+        ended_at=at(-50),
+        downtime_s=50,
+        stop_count=1,
+        manual=False,
+        status="open",
+        source="replay",
+    )
+    pipeline = make(template, clock, emit_from={7: at(0)})
+    pipeline.seed(stored, [first])
+
+    out = run(pipeline, packml(6, -20), packml(2, 10), packml(6, 50))
+
+    (incident,) = out.incidents
+    assert incident.id == stored.id
+    assert incident.stop_count == 2
+    assert [s.incident_id for s in out.stops] == [stored.id]
+
+
+def test_out_of_scope_stacker_is_ignored(template, clock):
+    pipeline = make(template, clock)
+    out = run(
+        pipeline,
+        packml(2, 0, 8),
+        batch(point(TENSION, 5.0, at(1), 8)),
+        alarm(51176, at(2), stacker=8),
+        mode("manual", at(3), stacker=8),
+    )
+    assert out.empty
+    assert pipeline.duplicates == 0
+    assert not clock.observed
+
+
+def test_tick_creates_incident_in_replay_clock(template, clock):
+    pipeline = make(template, clock, "stacking:7,8")
+    started = run(pipeline, packml(2, 0))
+    assert [s.ended_at for s in started.stops] == [None]
+    assert started.incidents == []
+
+    out = pipeline.feed(batch(point(TENSION, 1.0, at(31), 8)))
+
+    (incident,) = out.incidents
+    assert incident.id == incident_id(7, at(0))
+    assert incident.status == "open"
+    assert incident.ended_at is None
+
+
+def test_tick_alone_creates_the_incident_when_the_clock_moves(template, clock):
+    pipeline = make(template, clock)
+    run(pipeline, packml(2, 0))
+    assert pipeline.tick().incidents == []
+
+    clock.observe(at(31))
+    out = pipeline.tick()
+
+    (incident,) = out.incidents
+    assert incident.started_at == at(0)
+    assert pipeline.tick().incidents == []
+
+
+def test_use_clock_switches_tracker_and_builder(template, clock):
+    pipeline = make(template, clock)
+    run(pipeline, packml(2, 0))
+    live_clock = SourceClock("replay")
+    live_clock.observe(at(40))
+
+    pipeline.use_clock(live_clock)
+    out = pipeline.tick()
+
+    (incident,) = out.incidents
+    assert incident.started_at == at(0)
+
+
+def test_far_future_timestamp_cannot_block_a_tag_or_advance_the_clock(template, clock):
+    pipeline = make(template, clock)
+    skewed = point(STATE, 6, at(100_000)).model_copy(update={"gateway_ts": at(5)})
+    pipeline.feed(batch(skewed))
+    assert clock.now() == at(5)
+
+    out = run(pipeline, packml(2, 10), packml(6, 50))
+
+    assert pipeline.duplicates == 0
+    (stop,) = out.stops
+    assert (stop.started_at, stop.ended_at) == (at(10), at(50))
+
+
+def test_late_alarm_revision_reaches_the_incident(template, clock):
+    pipeline = make(template, clock)
+    run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40))
+    out = pipeline.feed(alarm(51176, at(-3)))
+
+    (stop,) = out.stops
+    assert stop.alarm_count == 1
+    assert stop.ended_at == at(40)
+    (incident,) = out.incidents
+    assert incident.title == "alarm 51176"
+
+
+def test_short_stop_is_returned_without_an_incident(template, clock):
+    pipeline = make(template, clock)
+    out = run(pipeline, packml(6, -10), packml(2, 0), packml(6, 10))
+    (stop,) = out.stops
+    assert stop.short is True
+    assert stop.incident_id is None
+    assert out.incidents == []
+
+
+def test_stop_changes_for_one_stop_collapse_to_the_latest(template, clock):
+    pipeline = make(template, clock)
+    out = pipeline.feed(batch(point(STATE, 2, at(0)), point(STATE, 6, at(45))))
+    assert len(out.stops) == 1
+    assert out.stops[0].ended_at == at(45)
+
+
+def test_mark_dismissed_and_merge_candidate(template, clock):
+    pipeline = make(template, clock)
+    out = run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40))
+    (incident,) = out.incidents
+    assert pipeline.merge_candidate(7) == incident.id
+
+    pipeline.mark_dismissed(incident.id)
+
+    assert pipeline.merge_candidate(7) is None
+
+
+def test_seeded_dismissed_incident_absorbs_only_its_own_stops(template, clock):
+    old = Stop(
+        id=stop_id(7, at(-100)),
+        stacker=7,
+        started_at=at(-100),
+        ended_at=at(-50),
+        duration_s=50,
+        packml_state=2,
+        packml_mode=1,
+        source="replay",
+    )
+    dismissed = Incident(
+        id=incident_id(7, at(-100)),
+        stacker=7,
+        title="x",
+        started_at=at(-100),
+        ended_at=at(-50),
+        downtime_s=50,
+        stop_count=1,
+        manual=False,
+        status="dismissed",
+        dismissed_by="Ada",
+        dismissed_by_sub="user-1",
+        dismissed_at=at(-40),
+        dismiss_reason="noise",
+        source="replay",
+    )
+    pipeline = make(template, clock)
+    pipeline.seed(dismissed, [old])
+    assert pipeline.merge_candidate(7) is None
+
+    out = run(pipeline, packml(6, -20), packml(2, 10), packml(6, 50))
+
+    (incident,) = out.incidents
+    assert incident.id == incident_id(7, at(10))
+    assert incident.stop_count == 1
+    assert incident.status == "open"
+
+
+def test_seed_open_stop_is_continued(template, clock):
+    pipeline = make(template, clock)
+    open_stop = Stop(
+        id=stop_id(7, at(0)),
+        stacker=7,
+        started_at=at(0),
+        packml_state=2,
+        packml_mode=1,
+        source="replay",
+    )
+    pipeline.seed_open_stop(open_stop)
+
+    out = run(pipeline, packml(6, 45))
+
+    (stop,) = out.stops
+    assert (stop.started_at, stop.ended_at) == (at(0), at(45))
+    assert len(out.incidents) == 1
+
+
+def test_results_do_not_depend_on_the_wall_clock(zscore_template):
+    def ids(events: list[BusEvent]) -> list:
+        pipeline = make(zscore_template, SourceClock("replay"))
+        out = run(pipeline, *events)
+        return [
+            [s.id for s in out.stops],
+            [i.id for i in out.incidents],
+            [a.id for a in out.anomalies],
+        ]
+
+    events = scripted_fault()
+    assert ids(events) == ids(events)
+    assert ids(events)[1] != []
+
+
+def test_derived_changes_merge_keeps_the_latest_copy_in_first_position(template, clock):
+    pipeline = make(template, clock)
+    started = pipeline.feed(packml(2, 0))
+    ended = pipeline.feed(packml(6, 45))
+    merged = started.merge(ended)
+    assert [s.ended_at for s in merged.stops] == [at(45)]
+    assert DerivedChanges().empty
+    assert not merged.empty
