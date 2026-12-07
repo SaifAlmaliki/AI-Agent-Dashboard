@@ -40,6 +40,7 @@ stations:
     alarm_pattern: '(?i)belt'
 
 # ISA-TR88 PackML state numbers; modes: 1 = Production, 2 = Maintenance, 3 = Manual.
+# suspended_modes only turn Execute (6) into "suspended"; stopped states stay "stopped" in any mode.
 packml:
   state_tag: machine_packml_state
   mode_tag: machine_packml_mode
@@ -54,3 +55,29 @@ counter_tags:
 counter_stall_s: 60
 
 units: {}
+
+# Stop and incident parameters. First drafts, on the engineer review list.
+# A stop becomes an incident after stop_min_s; stops closer than incident_merge_s join one incident.
+stop_min_s: 30
+incident_merge_s: 120
+
+# Alarms that are known noise, hidden from incidents and the journal by default. First drafts,
+# on the engineer review list. Patterns are case-insensitive and may not use inline (?...) groups.
+alarm_ignore:
+  - pattern: 'duplex detection not enabled'
+    reason: Duplex detection is not enabled; informational
+  - pattern: 'double[- ]sheet detection not'
+    reason: Double-sheet detection is not enabled; informational
+  - pattern: 'camera (is )?not (on|turned on|running automatically)'
+    reason: Camera is not on; informational
+  - pattern: 'not in auto(matic)? operation'
+    reason: Machine is not in automatic operation; informational
+
+# Anomaly detection runs on numeric process tags only. First drafts, on the engineer review list.
+anomaly:
+  exclude_patterns:
+    - '_production_rate$'
+    - '_count$'
+    - 'remaining|_quantity$'
+  rules:
+    - tag_pattern: '.*'

@@ -1,8 +1,20 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
-from rca.core.template import Scope, StackerTemplate, load_template
+from rca.core.template import (
+    AlarmIgnoreRule,
+    AnomalyConfig,
+    AnomalyRule,
+    EwmaParams,
+    IgnoreSpec,
+    Scope,
+    StackerTemplate,
+    ThresholdParams,
+    ZScoreParams,
+    load_template,
+)
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "config" / "stacker.yaml"
 
@@ -76,6 +88,106 @@ def test_station_for_tag(tpl):
 )
 def test_station_for_alarm(tpl, text, station):
     assert tpl.station_for_alarm(text) == station
+
+
+def test_ignore_reason_matches_drafts_case_insensitive(tpl):
+    assert tpl.ignore_reason(1, "W/Duplex Detection NOT enabled") is not None
+    assert tpl.ignore_reason(1, "Alarm/C stacking_camera is not turned on") is not None
+    assert (
+        tpl.ignore_reason(
+            51176, "Alarm/E-stacking_No.1 separator unwinding correction motor limit alarm"
+        )
+        is None
+    )
+
+
+def test_ignore_by_alert_number():
+    tpl = StackerTemplate.model_validate(
+        {
+            "packml": {"running": [6], "stopped": [], "suspended": [], "suspended_modes": []},
+            "alarm_ignore": [{"alert_number": 42, "reason": "x"}],
+        }
+    )
+    assert tpl.ignore_reason(42, "any") == "x"
+    assert tpl.ignore_reason(43, "any") is None
+    assert tpl.ignore_spec == IgnoreSpec(patterns=(), numbers=(42,))
+
+
+@pytest.mark.parametrize("matchers", [{"pattern": "x", "alert_number": 1}, {}])
+def test_ignore_rule_needs_exactly_one_matcher(matchers):
+    with pytest.raises(ValidationError):
+        AlarmIgnoreRule(reason="r", **matchers)
+
+
+@pytest.mark.parametrize("pattern", ["(?i)duplex", "a(?:b)", "("])
+def test_ignore_pattern_rejects_inline_groups_and_bad_regex(pattern):
+    with pytest.raises(ValidationError):
+        AlarmIgnoreRule(pattern=pattern, reason="r")
+
+
+def test_ignore_spec(tpl):
+    assert len(tpl.ignore_spec.patterns) == 4
+    assert tpl.ignore_spec.numbers == ()
+
+
+def test_is_process_tag(tpl):
+    assert tpl.is_process_tag("e_stacking_separator_tension")
+    assert not any(
+        tpl.is_process_tag(t)
+        for t in (
+            "machine_packml_state",
+            "machine_packml_mode",
+            "anode_cut_count",
+            "anode_production_rate",
+            "e_stacking_remaining",
+            "cathode_good_quantity",
+        )
+    )
+
+
+def test_defaults(tpl):
+    assert (tpl.stop_min_s, tpl.incident_merge_s) == (30, 120)
+    rule = tpl.anomaly_rule("x")
+    assert rule is not None
+    assert rule.zscore == ZScoreParams()
+    assert rule.zscore.z == 4.0
+    assert rule.ewma == EwmaParams()
+    assert rule.threshold is None
+
+
+def test_anomaly_rule_is_the_first_match():
+    tpl = StackerTemplate.model_validate(
+        {
+            "packml": {"running": [6], "stopped": [], "suspended": [], "suspended_modes": []},
+            "anomaly": {
+                "exclude_patterns": [],
+                "rules": [
+                    {"tag_pattern": "^temp_", "zscore": None, "threshold": {"max": 80}},
+                    {"tag_pattern": ".*"},
+                ],
+            },
+        }
+    )
+    first = tpl.anomaly_rule("temp_motor")
+    assert first is not None and first.zscore is None and first.threshold == ThresholdParams(max=80)
+    assert tpl.anomaly_rule("other") == tpl.anomaly.rules[1]
+
+
+def test_anomaly_rule_is_none_without_a_match():
+    tpl = StackerTemplate.model_validate(
+        {
+            "packml": {"running": [6], "stopped": [], "suspended": [], "suspended_modes": []},
+            "anomaly": {"exclude_patterns": [], "rules": [{"tag_pattern": "^temp_"}]},
+        }
+    )
+    assert tpl.anomaly_rule("other") is None
+
+
+def test_anomaly_patterns_must_compile():
+    with pytest.raises(ValidationError):
+        AnomalyConfig(exclude_patterns=["("], rules=[])
+    with pytest.raises(ValidationError):
+        AnomalyRule(tag_pattern="(")
 
 
 def test_scope():

@@ -3,14 +3,14 @@ from pathlib import Path
 from typing import Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 DEFAULT_STATION = "M"
 
 
-def _check_regex(value: str) -> str:
+def _check_regex(value: str, flags: int = 0) -> str:
     try:
-        re.compile(value)
+        re.compile(value, flags)
     except re.error as exc:
         raise ValueError(f"invalid regex {value!r}: {exc}") from exc
     return value
@@ -41,6 +41,105 @@ class PackmlMap(BaseModel):
     suspended_modes: list[int]
 
 
+class AlarmIgnoreRule(BaseModel):
+    """Alarms that are known noise. Exactly one of `pattern` / `alert_number` matches.
+
+    Patterns are matched case-insensitively and may not use inline groups or flags, so Python
+    `re` and Postgres `~*` agree on them.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern: str | None = None
+    alert_number: int | None = None
+    reason: str
+
+    @field_validator("pattern")
+    @classmethod
+    def _portable_regex(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if "(?" in value:
+            raise ValueError(f"inline groups and flags are not allowed in {value!r}")
+        return _check_regex(value, re.IGNORECASE)
+
+    @model_validator(mode="after")
+    def _one_matcher(self) -> Self:
+        if (self.pattern is None) == (self.alert_number is None):
+            raise ValueError("set exactly one of pattern and alert_number")
+        return self
+
+    def matches(self, alert_number: int, text: str) -> bool:
+        if self.pattern is not None:
+            return re.search(self.pattern, text, re.IGNORECASE) is not None
+        return self.alert_number == alert_number
+
+
+class IgnoreSpec(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    patterns: tuple[str, ...] = ()
+    numbers: tuple[int, ...] = ()
+
+
+class ZScoreParams(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    window_s: int = 1800
+    min_samples: int = 60
+    z: float = 4.0
+    consecutive: int = 3
+
+
+class EwmaParams(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    alpha: float = 0.05
+    sigma: float = 4.0
+    consecutive: int = 3
+    min_samples: int = 60
+
+
+class ThresholdParams(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    min: float | None = None
+    max: float | None = None
+
+
+class AnomalyRule(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    tag_pattern: str
+    zscore: ZScoreParams | None = ZScoreParams()
+    ewma: EwmaParams | None = EwmaParams()
+    threshold: ThresholdParams | None = None
+
+    @field_validator("tag_pattern")
+    @classmethod
+    def _valid_regex(cls, value: str) -> str:
+        return _check_regex(value)
+
+
+class AnomalyConfig(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    exclude_patterns: list[str]
+    rules: list[AnomalyRule]
+
+    @field_validator("exclude_patterns")
+    @classmethod
+    def _valid_regexes(cls, values: list[str]) -> list[str]:
+        return [_check_regex(value) for value in values]
+
+
+def _default_anomaly() -> AnomalyConfig:
+    return AnomalyConfig(
+        exclude_patterns=["_production_rate$", "_count$", "remaining|_quantity$"],
+        rules=[AnomalyRule(tag_pattern=".*")],
+    )
+
+
 class StackerTemplate(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -57,6 +156,34 @@ class StackerTemplate(BaseModel):
     )
     counter_stall_s: int = 60
     units: dict[str, str] = Field(default_factory=dict)
+    stop_min_s: int = 30
+    incident_merge_s: int = 120
+    alarm_ignore: list[AlarmIgnoreRule] = Field(default_factory=list)
+    anomaly: AnomalyConfig = Field(default_factory=_default_anomaly)
+
+    def ignore_reason(self, alert_number: int, text: str) -> str | None:
+        for rule in self.alarm_ignore:
+            if rule.matches(alert_number, text):
+                return rule.reason
+        return None
+
+    @property
+    def ignore_spec(self) -> IgnoreSpec:
+        return IgnoreSpec(
+            patterns=tuple(r.pattern for r in self.alarm_ignore if r.pattern is not None),
+            numbers=tuple(r.alert_number for r in self.alarm_ignore if r.alert_number is not None),
+        )
+
+    def is_process_tag(self, tag: str) -> bool:
+        if tag in (self.packml.state_tag, self.packml.mode_tag, *self.counter_tags):
+            return False
+        return not any(re.search(p, tag) for p in self.anomaly.exclude_patterns)
+
+    def anomaly_rule(self, tag: str) -> AnomalyRule | None:
+        for rule in self.anomaly.rules:
+            if re.search(rule.tag_pattern, tag):
+                return rule
+        return None
 
     def canonical_tag(self, raw_key: str) -> str:
         key = raw_key

@@ -115,6 +115,34 @@ def test_maintenance_mode_is_suspended_and_production_mode_is_not(tracker: State
     assert state_of(tracker).status == "running"
 
 
+def test_stopped_in_manual_is_stopped(tracker: StateTracker):
+    tracker.apply(
+        batch(point("machine_packml_state", 2, at(0)), point("machine_packml_mode", 3, at(0)))
+    )
+    assert state_of(tracker).status == "stopped"
+
+
+def test_stopped_in_maintenance_is_stopped(tracker: StateTracker):
+    tracker.apply(
+        batch(point("machine_packml_state", 11, at(0)), point("machine_packml_mode", 2, at(0)))
+    )
+    assert state_of(tracker).status == "stopped"
+
+
+def test_held_in_production_stays_suspended(tracker: StateTracker):
+    tracker.apply(
+        batch(point("machine_packml_state", 4, at(0)), point("machine_packml_mode", 1, at(0)))
+    )
+    assert state_of(tracker).status == "suspended"
+
+
+def test_suspended_state_in_manual_stays_suspended(tracker: StateTracker):
+    tracker.apply(
+        batch(point("machine_packml_state", 4, at(0)), point("machine_packml_mode", 3, at(0)))
+    )
+    assert state_of(tracker).status == "suspended"
+
+
 def test_unknown_packml_state_is_unconfirmed(tracker: StateTracker):
     tracker.apply(batch(point("machine_packml_state", 6, at(0))))
     changed = tracker.apply(batch(point("machine_packml_state", 99, at(5))))

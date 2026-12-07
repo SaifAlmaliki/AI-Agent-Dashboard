@@ -49,6 +49,8 @@ class StateTracker:
 
     Signal priority: PackML state if one has been seen, else the cut-counter fallback, else
     unconfirmed. A stacker silent for longer than `freshness_s` is unconfirmed regardless.
+    PackML rule: a stopped state is `stopped` in any mode, a suspended state is `suspended`
+    in any mode, and Execute is `suspended` only while the mode is in `suspended_modes`.
 
     The tracker is the API's consumer of the bus: `apply()` calls `clock.observe()` with the
     time of every event it sees, so in replay mode the source clock follows the stream.
@@ -204,12 +206,11 @@ class StateTracker:
         if record.packml_state is not None:
             if record.packml_state not in {*packml.running, *packml.stopped, *packml.suspended}:
                 return "unconfirmed"
-            if (
-                record.packml_state in packml.suspended
-                or record.packml_mode in packml.suspended_modes
-            ):
+            if record.packml_state in packml.suspended:
                 return "suspended"
-            return "running" if record.packml_state in packml.running else "stopped"
+            if record.packml_state in packml.running:
+                return "suspended" if record.packml_mode in packml.suspended_modes else "running"
+            return "stopped"
         if record.counters:
             newest_change = max(changed_at for _, changed_at in record.counters.values())
             if now - newest_change > self._stall:
