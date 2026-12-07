@@ -55,3 +55,14 @@ export function formatFreshness(lastSeen: string | null, now: Date): string {
   if (minutes < 60) return `${minutes} min`;
   return `${Math.floor(minutes / 60)} h`;
 }
+
+const UTC_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+/** "19 Nov 14:03 UTC". Read in UTC like every twin timestamp, so server and browser render the same text. */
+export function formatUtcTime(iso: string | null): string {
+  if (iso === null) return "No data";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "No data";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getUTCDate()} ${UTC_MONTHS[date.getUTCMonth()]} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
+}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
-import { Blocks, Bot, Check, ChevronsUpDown, LayoutDashboard, Plus, Settings, Sparkles } from "lucide-react";
+import { Activity, Blocks, Bot, Check, ChevronsUpDown, Factory, LayoutDashboard, Plus, Settings, Sparkles } from "lucide-react";
 import { selectDashboardAction } from "@/app/dashboard/actions";
 import { LogoMark, LogoText } from "@/components/brand/logo";
 import { AgentAvatar } from "@/components/dashboard/agent-avatar";
@@ -123,6 +123,36 @@ export function AppSidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
+          </SidebarGroup>
+
+          <SidebarGroup>
+            <SidebarGroupLabel>Plant</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu className="gap-1">
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    tooltip="Overview"
+                    isActive={pathname === "/dashboard/plant" || pathname.startsWith("/dashboard/plant/stackers")}
+                    className={NAV_ITEM_CLASS}
+                    render={<Link href="/dashboard/plant" onClick={() => setOpenMobile(false)} />}
+                  >
+                    <Factory />
+                    <span>Overview</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    tooltip="Live trends"
+                    isActive={pathname.startsWith("/dashboard/plant/trends")}
+                    className={NAV_ITEM_CLASS}
+                    render={<Link href="/dashboard/plant/trends" onClick={() => setOpenMobile(false)} />}
+                  >
+                    <Activity />
+                    <span>Live trends</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
           </SidebarGroup>
 
           <SidebarGroup>

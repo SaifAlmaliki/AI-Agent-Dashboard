@@ -233,6 +233,8 @@ lib/rca/client.ts                    Server-only rcaFetch + typed getMeta/getAss
 lib/rca/proxy-path.ts (+test)        parseProxyPath(): allowlist + traversal guard for the BFF catch-all
 app/api/rca/[...path]/route.ts       GET-only BFF to rca-api /v1/* (meta, assets, tags, series, alarms); session required, token minted per request, no cookies forwarded
 app/api/rca/stream-token/route.ts    GET → { token, url: RCA_WS_PUBLIC_URL }, no-store; the browser opens the WebSocket itself
+components/plant/                    status-icon, source-badge (Live / Replay), readonly-badge, plant-unavailable (rca-api down or 401), stacker-grid (client: 8x4 tiles from initial states + useRcaStream, only pilot stackers link), alarms-per-stacker + top-alarms (client: server data, then BFF polling every 30 s while visible via hooks/use-polled-json.ts), station-list (client: stacker state + stations/tags live from the stream)
+app/dashboard/(workspace)/plant/page.tsx, plant/stackers/[stacker]/page.tsx  Plant overview (/dashboard/plant) and stacker page (404 unless in meta.rca_stackers); sidebar group "Plant" (Overview, Live trends) + header title
 components/ui/                       shadcn components (do not bulk-read):
   accordion alert alert-dialog aspect-ratio attachment avatar badge breadcrumb bubble button
   button-group calendar card carousel chart checkbox code-block collapsible combobox command
@@ -376,3 +378,4 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-12-07 - One database, Alembic only, least-privilege secrets: database `blyzk` (schemas `public` = app tables via migration 0002, `twin` = plant tables), roles `blyzk_owner` / `twin_app` / `blyzk_app`, drizzle-kit and `db:push|generate|studio` removed (`db:migrate` added), one secrets file per container (infra/env), new volume `blyzk-db`.
 - 2026-12-07 - Migrations split into independent Alembic branches (`twin` = 0001, needs TimescaleDB; `app` = 0002, plain Postgres): compose `migrate` runs `upgrade heads`, the setup wizard runs `upgrade app@head`, adoption is `stamp app@head`. Docs: twin-only reset (`make reset-twin` / TRUNCATE) instead of `down -v`, which also deletes app data.
 - 2026-12-07 - RCA Phase 1 Task 12: typed server-side rca client, HS256 token minting (shared JWT vector), BFF proxy `/api/rca/[...path]` (GET, allowlist) and `/api/rca/stream-token`.
+- 2026-12-07 - RCA Phase 1 Task 14: Plant overview (32 stacker tiles, alarms per stacker, top alarms), stacker 7 page with live stations, sidebar "Plant" group, header title. Browser check (live socket, tooltip, dark mode, 390 px) still open.

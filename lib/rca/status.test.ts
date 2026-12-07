@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { components } from "./api-types.ts";
-import { STATUS_META, STATUS_ORDER, formatFreshness, statusCounts } from "./status.ts";
+import { STATUS_META, STATUS_ORDER, formatFreshness, formatUtcTime, statusCounts } from "./status.ts";
 
 type StackerState = components["schemas"]["StackerState"];
 
@@ -91,4 +91,11 @@ test("unconfirmed tiles are hatched, the others are not", () => {
   for (const status of ["running", "stopped", "suspended"] as const) {
     assert.doesNotMatch(STATUS_META[status].tileClass, /status-hatched/);
   }
+});
+
+test("formatUtcTime reads the time in UTC", () => {
+  assert.equal(formatUtcTime("2026-11-19T14:03:09Z"), "19 Nov 14:03 UTC");
+  assert.equal(formatUtcTime("2026-11-19T23:59:00+02:00"), "19 Nov 21:59 UTC");
+  assert.equal(formatUtcTime(null), "No data");
+  assert.equal(formatUtcTime("later"), "No data");
 });
