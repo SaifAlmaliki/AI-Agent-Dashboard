@@ -4,6 +4,7 @@ import warnings
 
 import httpx
 import pytest
+import structlog
 
 from rca.api.app import create_app
 from rca.core.settings import Settings
@@ -13,6 +14,13 @@ if sys.platform == "win32":
         # deprecated for removal in 3.16; aiomqtt still needs the selector loop on Windows
         warnings.simplefilter("ignore", DeprecationWarning)
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+
+@pytest.fixture(autouse=True)
+def _reset_structlog():
+    # configure_logging() binds sys.stdout; don't leave a closed pytest capture behind
+    yield
+    structlog.reset_defaults()
 
 
 @pytest.fixture
