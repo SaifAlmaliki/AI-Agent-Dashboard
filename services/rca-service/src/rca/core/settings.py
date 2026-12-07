@@ -1,0 +1,56 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    RCA_DATABASE_URL: str
+    RCA_SHARED_SECRET: SecretStr = Field(min_length=32)
+
+    TWIN_SOURCE_MODE: Literal["live", "replay"] = "live"
+    TWIN_OVERVIEW_SCOPE: str = "stacking:*"
+    TWIN_RCA_SCOPE: str = "stacking:7"
+    RETENTION_DAYS: int = 14
+    FRESHNESS_S: int = 300
+
+    MQTT_HOST: str | None = None
+    MQTT_PORT: int = 1883
+    MQTT_USERNAME: str | None = None
+    MQTT_PASSWORD: SecretStr | None = None
+    MQTT_CLIENT_ID: str = "blyzk-twin-ingest"
+    MQTT_TOPICS: str = "maa/#"
+    MQTT_TLS_CA: str | None = None
+    MQTT_TLS_CERT: str | None = None
+    MQTT_TLS_KEY: str | None = None
+
+    BUS_HOST: str = "mosquitto"
+    BUS_PORT: int = 1883
+    BUS_USERNAME: str | None = None
+    BUS_PASSWORD: SecretStr | None = None
+
+    OPCUA_ENABLED: bool = False
+    OPCUA_ENDPOINT: str | None = None
+    OPCUA_SECURITY_POLICY: str = "None"
+    OPCUA_SECURITY_MODE: str = "None"
+    OPCUA_CLIENT_CERT: str | None = None
+    OPCUA_CLIENT_KEY: str | None = None
+    OPCUA_SERVER_CERT: str | None = None
+    OPCUA_USERNAME: str | None = None
+    OPCUA_PASSWORD: SecretStr | None = None
+    OPCUA_NODES_FILE: str | None = None
+
+    TEMPLATE_PATH: str = "config/stacker.yaml"
+    LOG_LEVEL: str = "INFO"
+
+    @property
+    def mqtt_topics(self) -> list[str]:
+        return [t.strip() for t in self.MQTT_TOPICS.split(",") if t.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

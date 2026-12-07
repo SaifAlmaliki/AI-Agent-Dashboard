@@ -35,3 +35,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# rca-service
+services/rca-service/.venv/
+**/__pycache__/
+services/rca-service/data/
