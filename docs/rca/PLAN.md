@@ -2,6 +2,10 @@
 
 Date: 2026-12-07 · Status: approved 2026-12-07 · Phase 0 deliverable
 
+Phase 1 complete (2026-12-07, commits `76b323b..173b7a5` plus the docs commit; report: [phase-1-report.md](phase-1-report.md)).
+Task 11b (one database, Alembic only, per-container secrets) was added to Phase 1 and is done. The follow-up plan "Data
+access moves to FastAPI" (section 4, "Data ownership") still has to be written and done before Phase 2 starts.
+
 ## 1. Intent
 
 PowerCo's stacking area (OP100, 32 stackers) loses production to downtime. Most of a stop is spent working out *why* it

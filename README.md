@@ -16,6 +16,30 @@ that update on a schedule.
 - **Accounts**: email and password sign-in. Admins add people in Settings → Users (roles admin and member); there is no public sign-up.
 - **First-time setup**: a wizard in the browser connects CloudHike.dev, fills in `.env.local` and creates the first admin for you.
 
+## Plant (knowledge twin)
+
+The Plant pages show the stacking area (OP100, stackers 1 to 32) of a battery factory and let you look into one pilot
+stacker (7). A Python service (`services/rca-service`) reads the plant's MQTT stream (and optionally OPC UA), keeps the time
+series in TimescaleDB and tells the app which stackers run, stop or wait. It is **read-only**: nothing is ever written to
+the plant. Until the real broker is connected, a replay of recorded data from 19 Nov 2026 feeds it, and the pages say
+"Replay" in a badge.
+
+Start the stack (Docker Desktop must be running; it needs the git-ignored CSV export in `nov 19 all signals/` for the replay):
+
+```powershell
+scripts\dev-replay.ps1          # Windows. On Linux/macOS: cd services/rca-service; make replay
+npm run dev                     # RCA_API_URL, RCA_WS_PUBLIC_URL, RCA_SHARED_SECRET in .env (see .env.example)
+```
+
+Pages (sign in first, then use the sidebar group **Plant**):
+
+- `/dashboard/plant`: overview with a tile per stacker, alarm reports per stacker and the top five alarms of stacker 7.
+- `/dashboard/plant/stackers/7`: status, active alarms and the live values of each station.
+- `/dashboard/plant/trends`: live multi-tag trend chart (up to 10 tags, 15 min / 1 h / 6 h).
+
+Setup of the secrets, the replay, the real broker and OPC UA: [services/rca-service/README.md](services/rca-service/README.md).
+Design: [docs/rca/PLAN.md](docs/rca/PLAN.md). Phase 1 results: [docs/rca/phase-1-report.md](docs/rca/phase-1-report.md).
+
 ## Tech stack
 
 | Area | Technology |
@@ -28,6 +52,7 @@ that update on a schedule.
 | Browser | Browserbase + Stagehand 3.7.3 |
 | Apps | Composio (hosted MCP) |
 | Background jobs | CloudHike Jobs |
+| Plant twin | Python (FastAPI, Alembic, aiomqtt, asyncua), TimescaleDB, Mosquitto, Docker Compose (`services/rca-service`) |
 
 ## Quick start
 
@@ -64,6 +89,8 @@ components/     UI: dashboard, widgets, schedules, apps, settings, setup, landin
 db/             Drizzle schema and client
 lib/            Server logic: agent-runtime, widgets, schedules, apps, usage, setup
 hooks/          React hooks
+services/       rca-service: the plant twin backend (Python, Docker)
+infra/          Compose support files: database init, dev broker, OPC UA simulator, per-container env examples
 proxy.ts        Route guard (Next 16's replacement for middleware)
 ```
 
