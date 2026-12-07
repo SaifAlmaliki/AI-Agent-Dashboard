@@ -133,9 +133,12 @@ class AnomalyConfig(BaseModel):
         return [_check_regex(value) for value in values]
 
 
+DEFAULT_ANOMALY_EXCLUDES = ["_production_rate$", "_count$", r"_remain(ing)?(_|$)|_quantity$"]
+
+
 def _default_anomaly() -> AnomalyConfig:
     return AnomalyConfig(
-        exclude_patterns=["_production_rate$", "_count$", "remaining|_quantity$"],
+        exclude_patterns=list(DEFAULT_ANOMALY_EXCLUDES),
         rules=[AnomalyRule(tag_pattern=".*")],
     )
 

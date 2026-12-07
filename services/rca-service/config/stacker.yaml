@@ -68,7 +68,7 @@ alarm_ignore:
     reason: Duplex detection is not enabled; informational
   - pattern: 'double[- ]sheet detection not'
     reason: Double-sheet detection is not enabled; informational
-  - pattern: 'camera (is )?not (on|turned on|running automatically)'
+  - pattern: 'camera (is )?not (on|turned on|running automatically)( |/|$)'
     reason: Camera is not on; informational
   - pattern: 'not in auto(matic)? operation'
     reason: Machine is not in automatic operation; informational
@@ -78,6 +78,6 @@ anomaly:
   exclude_patterns:
     - '_production_rate$'
     - '_count$'
-    - 'remaining|_quantity$'
+    - '_remain(ing)?(_|$)|_quantity$'
   rules:
     - tag_pattern: '.*'

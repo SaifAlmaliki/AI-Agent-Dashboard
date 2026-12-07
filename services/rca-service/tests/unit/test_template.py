@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from rca.core.template import (
+    DEFAULT_ANOMALY_EXCLUDES,
     AlarmIgnoreRule,
     AnomalyConfig,
     AnomalyRule,
@@ -90,15 +91,32 @@ def test_station_for_alarm(tpl, text, station):
     assert tpl.station_for_alarm(text) == station
 
 
-def test_ignore_reason_matches_drafts_case_insensitive(tpl):
-    assert tpl.ignore_reason(1, "W/Duplex Detection NOT enabled") is not None
-    assert tpl.ignore_reason(1, "Alarm/C stacking_camera is not turned on") is not None
-    assert (
-        tpl.ignore_reason(
-            51176, "Alarm/E-stacking_No.1 separator unwinding correction motor limit alarm"
-        )
-        is None
-    )
+@pytest.mark.parametrize(
+    "text",
+    [
+        "W/Duplex Detection NOT enabled",
+        "Alarm/C stacking_camera is not turned on",
+        "Information/C stacking_duplex detection not enabled"
+        " / DE: Stacking - Doppelblatterkennung nicht aktiviert",
+        "Alarm/C stacking_camera not on / DE: Stacking - Kamera nicht on /GVL_C.Alm_CCD040",
+        "A/ E Stacking_alignment camera is not in automatic operation/GVL_E.Alm_CCD043",
+        "Warning/Prompt: C Stacking_Current Double Sheet Detection Not Enabled",
+    ],
+)
+def test_ignore_reason_matches_real_texts_case_insensitive(tpl, text):
+    assert tpl.ignore_reason(1, text) is not None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Alarm/E-stacking_No.1 separator unwinding correction motor limit alarm",
+        "Alarm/camera not online",
+        "A/The negative belt 4 has exceeded the deviation correction range/GVL_",
+    ],
+)
+def test_ignore_reason_leaves_real_alarms_alone(tpl, text):
+    assert tpl.ignore_reason(51176, text) is None
 
 
 def test_ignore_by_alert_number():
@@ -130,19 +148,41 @@ def test_ignore_spec(tpl):
     assert tpl.ignore_spec.numbers == ()
 
 
-def test_is_process_tag(tpl):
-    assert tpl.is_process_tag("e_stacking_separator_tension")
-    assert not any(
-        tpl.is_process_tag(t)
-        for t in (
-            "machine_packml_state",
-            "machine_packml_mode",
-            "anode_cut_count",
-            "anode_production_rate",
-            "e_stacking_remaining",
-            "cathode_good_quantity",
-        )
-    )
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "e_stacking_separator_tension",
+        "anode_unwinding_tension",
+        "cathode_main_traction_pipe_air_speed",
+        "anode_traction_pressure",
+    ],
+)
+def test_is_process_tag_accepts_real_process_tags(tpl, tag):
+    assert tpl.is_process_tag(tag)
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "machine_packml_state",
+        "machine_packml_mode",
+        "anode_cut_count",
+        "anode_production_rate",
+        "cathode_good_quantity",
+        "anode_unwinding_a_remain_material",
+        "cathode_unwinding_a_remain_material",
+        "c_stacking_remain_separator_bottom",
+        "d_stacking_remain_separator_top",
+        "e_stacking_remain_separator_bottom",
+        "e_stacking_remaining",
+    ],
+)
+def test_is_process_tag_rejects_non_process_tags(tpl, tag):
+    assert not tpl.is_process_tag(tag)
+
+
+def test_yaml_anomaly_excludes_match_the_default_constant(tpl):
+    assert tpl.anomaly.exclude_patterns == DEFAULT_ANOMALY_EXCLUDES
 
 
 def test_defaults(tpl):
