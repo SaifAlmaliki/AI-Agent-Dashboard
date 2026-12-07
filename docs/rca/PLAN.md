@@ -124,11 +124,17 @@ belt deviation → alarm, etc.). Each stacker is an instance of the template. Un
 ingests full process values and runs detection/RCA. Widening RCA is a config change.
 
 **State rules (overview tiles):** alarms alone never mean "stopped" (stacker 13 raises ~600 activations an hour while
-running). unconfirmed = no message within the freshness window (default 5 min); stopped = the cut counters
-(`anode_cut_count`, `cathode_cut_count`) stall > 60 s, confirmed by mode leaving automatic when a type-34 event exists;
-suspended = manual/step mode; running = counters advancing in automatic. Alarms active around a stop become its context
-and its candidate trigger. Thresholds live in the template. Operators confirm or dismiss each detected stop, so false
-stops don't count as downtime.
+running). The primary signal is **PackML** (ISA-TR88 numbering), published on change in type 46 as `machine_packml_state`
+and `machine_packml_mode` (seen on stacker 13 and other cp machines on 19 Nov: states 2, 4, 6, 11, 15; modes 1, 3):
+- running = state 6 Execute
+- stopped = 2 Stopped, 8 Aborting, 9 Aborted, 10 Holding, 11 Held, 7 Stopping
+- suspended = 4 Idle, 5 Suspended, 13 Suspending, 3 Starting, 1 Clearing, 15 Resetting, 12/14 Un-holding/-suspending, or mode 3 Manual / 2 Maintenance
+- unconfirmed = no message from the stacker within the freshness window (default 5 min), or no PackML value seen yet
+The last PackML value persists until the next change. Fallback when a stacker has no PackML: cut counters stall > 60 s
+(stopped), type-34 mode not automatic (suspended). A stop runs from leaving Execute until Execute again; stops shorter
+than a template minimum (default 30 s) are logged but don't open incidents. Alarms active around a stop become its context
+and candidate trigger. The PackML mapping lives in the template and is on the PowerCo engineer's review list. Operators
+confirm or dismiss each detected stop.
 
 **Field sources on MQTT:** Cybus carries the same `{meta, data}` envelope as the CSV `value` column. Equipment comes from
 `meta.source_id`, event time from `meta.gateway_ts` and per-point `orig_ts`, contract from `meta.payload_type_id`. The MQTT
@@ -179,8 +185,9 @@ pgvector, openai (SDK, pointed at OpenRouter), structlog, PyJWT, slowapi, pytest
 ### Auth between Next.js and rca-api
 - Server-to-server REST: Next.js route handlers mint a 60 s HS256 JWT per request (`sub`, `name`, `role`) with
   `RCA_SHARED_SECRET`; rca-api verifies and enforces roles again. rca-api is not exposed beyond the Compose network except `/v1/stream`.
-- Browser WebSocket: `GET /api/rca/stream-token` returns a 60 s token for the signed-in user; `useRcaStream` connects to
-  `NEXT_PUBLIC_RCA_WS_URL` with it and reconnects with a fresh token.
+- Browser WebSocket: `GET /api/rca/stream-token` returns `{token, url}` — a 60 s token for the signed-in user and the
+  stream URL from the server-side `RCA_WS_PUBLIC_URL` (read at runtime; a `NEXT_PUBLIC_` value would be frozen into the
+  Docker image at build time). `useRcaStream` connects with it and reconnects with a fresh token.
 
 ### Approvals (no plant writes)
 An action is a task for a person (SOP step, maintenance job, check). States: `proposed → pending_approval → approved | rejected
@@ -243,7 +250,7 @@ components/plant/                 stacker-grid, alarms-per-stacker, top-alarms, 
 - `ingest-mqtt`, `collector-opcua` (profile `opcua`), `rca-api`, `replay` (profile `replay`), `web` (Next.js production build).
 
 Env (both `.env.example` files updated, no secrets committed):
-- Next.js: `RCA_API_URL`, `NEXT_PUBLIC_RCA_WS_URL`, `RCA_SHARED_SECRET`.
+- Next.js: `RCA_API_URL`, `RCA_WS_PUBLIC_URL`, `RCA_SHARED_SECRET`.
 - rca-service: `RCA_DATABASE_URL`, `RCA_SHARED_SECRET`, `MQTT_HOST/PORT/USERNAME/PASSWORD/CLIENT_ID/TOPICS/TLS_CA/TLS_CERT/TLS_KEY`,
   `OPCUA_ENABLED=false`, `OPCUA_ENDPOINT`, `OPCUA_SECURITY_POLICY`, `OPCUA_CLIENT_CERT/KEY`, `OPCUA_SERVER_CERT`, `OPCUA_USERNAME/PASSWORD`, `OPCUA_NODES_FILE`,
   `TWIN_OVERVIEW_SCOPE`, `TWIN_RCA_SCOPE`, `TWIN_SOURCE_MODE=live|replay`, `RETENTION_DAYS=14`,
@@ -372,7 +379,7 @@ A PowerCo engineer reviews the causal graph · Documents: build and test the pip
 Native MQTT and OPC UA clients, not MCP · Roles `admin` / `engineer` / `operator`, `member` removed.
 
 ## 14. My calls (correct any)
-roles `admin` / `engineer` / `operator` with `member → operator` migration, and the permission matrix in section 7 · stop = cut counters stall, not alarms · multilingual local embeddings · no write flag (no write path exists) · approved action = human task · incident triggers in section 5 ·
+roles `admin` / `engineer` / `operator` with `member → operator` migration, and the permission matrix in section 7 · stop = PackML state leaves Execute (counter stall as fallback), not alarms · multilingual local embeddings · no write flag (no write path exists) · approved action = human task · incident triggers in section 5 ·
 twin's own stop log as the downtime baseline, operators confirm causes · one Postgres server, separate `twin` database ·
 14-day retention · English UI, strings in one place · local embeddings · direct protocol clients instead of MCP for ingest ·
 synthetic stacker generator for the top-3 test · `@xyflow/react` for the causal graph · `openapi-typescript` for TS types.
