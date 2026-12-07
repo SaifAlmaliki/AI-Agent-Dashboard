@@ -7,6 +7,7 @@ from tests.fixtures.events import T0, alarm, point, tags
 from rca.core.clock import SourceClock
 from rca.detect.state import StateTracker
 from rca.ingest.hub import AlarmMessage, StateMessage, StreamFilter, StreamHub, TagsMessage
+from rca.ingest.store import StateInputs
 from rca.workers.bus_consumer import BusConsumer
 
 pytestmark = pytest.mark.filterwarnings("error")
@@ -148,3 +149,108 @@ async def test_stop_cancels_cleanly_twice(bus, parts):
         consumer.start()
         consumer.start()
     await consumer.stop()
+
+
+# --- warm-up ------------------------------------------------------------------------------------
+
+
+def _warm_inputs(state: int, at):
+    return StateInputs(
+        packml_state=state,
+        packml_state_at=at,
+        packml_mode=None,
+        counters={},
+        last_mode=None,
+        active_alarms={},
+        last_seen=at,
+    )
+
+
+async def test_a_failed_warm_is_retried_until_the_store_answers(bus, parts):
+    _, tracker, hub, queue = parts
+    calls = []
+
+    async def warm():
+        calls.append(1)
+        if len(calls) < 3:
+            raise ConnectionError("db not ready")
+        return tracker.warm(7, _warm_inputs(6, T0))
+
+    consumer = BusConsumer(
+        lambda _status: bus,
+        tracker,
+        hub,
+        warm=warm,
+        tick_s=60,
+        restart_delay_s=0.01,
+        warm_retry_s=0.01,
+    )
+    consumer.request_warm()
+    try:
+        message = await asyncio.wait_for(queue.get(), 2)
+    finally:
+        await consumer.stop()
+    assert len(calls) == 3
+    assert isinstance(message, StateMessage) and message.item.status == "running"
+
+
+async def test_a_lost_bus_event_is_recovered_by_the_rewarm_on_reconnect(bus, parts):
+    clock, tracker, hub, queue = parts
+    stored = [_warm_inputs(6, T0)]
+    statuses = []
+
+    async def warm():
+        return tracker.warm(7, stored[-1])
+
+    def source(status):
+        statuses.append(status)
+        return bus
+
+    consumer = BusConsumer(
+        source, tracker, hub, warm=warm, reports_status=True, tick_s=60, restart_delay_s=0.01
+    )
+    consumer.start()
+    await eventually(lambda: bool(statuses))
+    statuses[0](True)
+    first = await asyncio.wait_for(queue.get(), 2)
+    assert first.item.status == "running"
+    statuses[0](False)
+    stored.append(_warm_inputs(2, T0 + timedelta(seconds=30)))  # the stop event was lost
+    statuses[0](True)
+    try:
+        second = await asyncio.wait_for(queue.get(), 2)
+    finally:
+        await consumer.stop()
+    assert second.item.status == "stopped" and second.item.packml_state == 2
+
+
+async def test_a_throwing_event_does_not_restart_the_subscription(parts, monkeypatch):
+    _, tracker, hub, queue = parts
+    attempts = []
+    real_apply = tracker.apply
+
+    def flaky_apply(event):
+        if getattr(event, "alert_number", None) == 1:
+            raise RuntimeError("bad event")
+        return real_apply(event)
+
+    monkeypatch.setattr(tracker, "apply", flaky_apply)
+
+    def source(_status):
+        attempts.append(1)
+
+        async def events():
+            yield alarm(1, T0)
+            yield alarm(2, T0 + timedelta(seconds=1))
+            await asyncio.sleep(60)
+
+        return events()
+
+    consumer = BusConsumer(source, tracker, hub, tick_s=60, restart_delay_s=0.01)
+    consumer.start()
+    try:
+        message = await asyncio.wait_for(queue.get(), 2)
+    finally:
+        await consumer.stop()
+    assert isinstance(message, AlarmMessage) and message.item.alert_number == 2
+    assert attempts == [1] and consumer.event_errors == 1

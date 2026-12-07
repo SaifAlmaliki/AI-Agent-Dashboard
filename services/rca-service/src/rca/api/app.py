@@ -12,7 +12,7 @@ from rca.api.routers import alarms, assets, health, meta, series, stream, tags
 from rca.core.clock import SourceClock
 from rca.core.db import create_engine
 from rca.core.logging import configure_logging
-from rca.core.models import BusEvent
+from rca.core.models import BusEvent, StackerState
 from rca.core.settings import Settings, get_settings
 from rca.core.template import Scope, StackerTemplate, load_template
 from rca.detect.state import StateTracker
@@ -25,20 +25,20 @@ from rca.workers.bus_consumer import BusConsumer, StatusCallback
 log = structlog.get_logger()
 
 
-async def _warm(runtime: Runtime) -> None:
-    """Seed the tracker and the source clock from the store so a restart is not 'unconfirmed'."""
+async def _warm(runtime: Runtime) -> list[StackerState]:
+    """Merge the store's latest state inputs into the tracker and the source clock, so a restart
+    or a bus outage does not leave stackers 'unconfirmed'. Raises if the store does not answer;
+    returns the states that changed."""
     inputs = {}
-    try:
-        for number in range(1, runtime.template.stacker_count + 1):
-            inputs[number] = await runtime.store.latest_state_inputs(number)
-    except Exception as exc:
-        log.error("warm_failed", error=repr(exc))
-        return
+    for number in range(1, runtime.template.stacker_count + 1):
+        inputs[number] = await runtime.store.latest_state_inputs(number)
     for state in inputs.values():
         if state.last_seen is not None:
             runtime.clock.observe(state.last_seen)
+    changed: list[StackerState] = []
     for number, state in inputs.items():
-        runtime.tracker.warm(number, state)
+        changed.extend(runtime.tracker.warm(number, state))
+    return changed
 
 
 def create_app(
@@ -71,7 +71,10 @@ def create_app(
         def source(_on_status: StatusCallback) -> AsyncIterator[BusEvent]:
             return bus_source
 
-    consumer = BusConsumer(source, tracker, hub, reports_status=bus_source is None)
+    async def warm() -> list[StackerState]:
+        return await _warm(runtime)
+
+    consumer = BusConsumer(source, tracker, hub, warm=warm, reports_status=bus_source is None)
     runtime = Runtime(
         settings=settings,
         template=template,
@@ -86,7 +89,11 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        await _warm(runtime)
+        try:
+            await _warm(runtime)
+        except Exception as exc:
+            log.error("warm_failed", error=repr(exc))
+            consumer.request_warm()
         consumer.start()
         try:
             yield

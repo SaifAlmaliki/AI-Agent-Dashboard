@@ -89,23 +89,56 @@ class StateTracker:
     def snapshot(self) -> list[StackerState]:
         return [self._state(n) for n in range(1, self._template.stacker_count + 1)]
 
-    def warm(self, stacker: int, inputs: StateInputs) -> None:
+    def warm(self, stacker: int, inputs: StateInputs) -> list[StackerState]:
+        """Merge what the store knows into the record, newer timestamp wins, so a re-warm after a
+        bus outage never rolls back a newer in-memory value. Returns the state if it changed
+        from the one last reported (nothing listens at startup; a re-warm broadcasts it)."""
         if not self._in_range(stacker):
-            return
+            return []
         record = self._record(stacker)
-        record.packml_state = inputs.packml_state
-        record.packml_state_at = inputs.packml_state_at
-        record.packml_mode = inputs.packml_mode
-        record.counters = dict(inputs.counters)
-        record.last_mode = inputs.last_mode
-        record.alarms = dict(inputs.active_alarms)
-        record.last_seen = inputs.last_seen
+        self._merge(record, inputs)
         if inputs.last_seen is not None:
             self._clock.observe(inputs.last_seen)
         now = self._clock.now()
-        record.status = self._evaluate(record, now)
-        record.since = self._warm_since(record, now)
-        record.reported = self._build(stacker, record)
+        status = self._evaluate(record, now)
+        if status != record.status or record.since is None:
+            record.since = self._warm_since(record, now)
+        record.status = status
+        state = self._build(stacker, record)
+        changed = _differs(state, record.reported)
+        record.reported = state
+        return [state] if changed else []
+
+    @staticmethod
+    def _merge(record: _Record, inputs: StateInputs) -> None:
+        if inputs.packml_state is not None and (
+            record.packml_state is None
+            or inputs.packml_state_at is None
+            or _newer(inputs.packml_state_at, record.packml_state_at)
+        ):
+            record.packml_state = inputs.packml_state
+            record.packml_state_at = inputs.packml_state_at
+        if inputs.packml_mode is not None and (
+            record.packml_mode is None
+            or inputs.packml_mode_at is None
+            or _newer(inputs.packml_mode_at, record.packml_mode_at)
+        ):
+            record.packml_mode = inputs.packml_mode
+            record.packml_mode_at = inputs.packml_mode_at
+        for tag, (value, changed_at) in inputs.counters.items():
+            current = record.counters.get(tag)
+            if current is None or (value != current[0] and changed_at >= current[1]):
+                record.counters[tag] = (value, changed_at)
+        if inputs.last_mode is not None and (
+            record.last_mode is None or inputs.last_mode.timestamp >= record.last_mode.timestamp
+        ):
+            record.last_mode = inputs.last_mode
+        for number, stored in inputs.active_alarms.items():
+            current_alarm = record.alarms.get(number)
+            if current_alarm is None or stored.timestamp >= current_alarm.timestamp:
+                record.alarms[number] = stored
+        if inputs.last_seen is not None:
+            record.see(inputs.last_seen)
 
     def _in_range(self, stacker: int) -> bool:
         return 1 <= stacker <= self._template.stacker_count

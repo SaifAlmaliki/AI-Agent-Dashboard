@@ -360,7 +360,46 @@ def test_non_numeric_packml_value_is_ignored(tracker: StateTracker):
     assert state_of(tracker).packml_state == 6
 
 
-def test_warm_seeds_state_without_returning(tracker: StateTracker, clock: SourceClock):
+def _inputs(**kw) -> StateInputs:
+    base = {
+        "packml_state": None,
+        "packml_state_at": None,
+        "packml_mode": None,
+        "counters": {},
+        "last_mode": None,
+        "active_alarms": {},
+        "last_seen": None,
+    }
+    return StateInputs(**{**base, **kw})
+
+
+def test_warm_does_not_roll_back_newer_live_state(tracker: StateTracker, clock: SourceClock):
+    tracker.apply(batch(point("machine_packml_state", 6, at(100))))
+    assert tracker.warm(7, _inputs(packml_state=2, packml_state_at=at(50), last_seen=at(50))) == []
+    state = state_of(tracker)
+    assert (state.status, state.packml_state, state.since) == ("running", 6, at(100))
+
+
+def test_warm_recovers_a_state_change_the_stream_missed(tracker: StateTracker, clock: SourceClock):
+    tracker.apply(batch(point("machine_packml_state", 6, at(0))))
+    changed = tracker.warm(
+        7, _inputs(packml_state=2, packml_state_at=at(60), last_seen=at(60), packml_mode=1)
+    )
+    assert [(s.stacker, s.status, s.packml_state, s.since) for s in changed] == [
+        (7, "stopped", 2, at(60))
+    ]
+    assert tracker.warm(7, _inputs(packml_state=2, packml_state_at=at(60), last_seen=at(60))) == []
+
+
+def test_warm_keeps_the_newer_of_stored_and_live_alarms(tracker: StateTracker):
+    tracker.apply(alarm(9, at(100), text="newer"))
+    tracker.warm(7, _inputs(active_alarms={9: alarm(9, at(50), text="older")}, last_seen=at(50)))
+    assert state_of(tracker).top_alarm == "newer"
+    tracker.warm(7, _inputs(active_alarms={4: alarm(4, at(120), text="late")}, last_seen=at(120)))
+    assert state_of(tracker).active_alarms == 2
+
+
+def test_warm_seeds_state_and_baseline(tracker: StateTracker, clock: SourceClock):
     clock.observe(at(100))
     result = tracker.warm(
         7,
@@ -374,7 +413,7 @@ def test_warm_seeds_state_without_returning(tracker: StateTracker, clock: Source
             last_seen=at(90),
         ),
     )
-    assert result is None
+    assert [s.status for s in result] == ["running"]
     state = state_of(tracker)
     assert (state.status, state.packml_state, state.packml_mode) == ("running", 6, 1)
     assert state.since == at(50)

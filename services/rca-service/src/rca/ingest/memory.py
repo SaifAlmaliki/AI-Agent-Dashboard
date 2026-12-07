@@ -184,6 +184,7 @@ class InMemoryStore:
             packml_state=None if state_num is None else int(state_num),
             packml_state_at=None if state_num is None else state.timestamp,
             packml_mode=None if mode_num is None else int(mode_num),
+            packml_mode_at=None if mode_num is None else mode.timestamp,
             counters=counters,
             last_mode=last_mode,
             active_alarms=active,

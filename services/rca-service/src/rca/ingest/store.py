@@ -42,6 +42,7 @@ class StateInputs(_Frozen):
     packml_state: int | None
     packml_state_at: AwareDatetime | None
     packml_mode: int | None
+    packml_mode_at: AwareDatetime | None = None
     counters: dict[str, tuple[float, AwareDatetime]]
     last_mode: ModeEvent | None
     active_alarms: dict[int, AlarmEvent]

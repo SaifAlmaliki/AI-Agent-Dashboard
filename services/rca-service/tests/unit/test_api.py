@@ -403,3 +403,29 @@ def test_module_level_app_is_built_lazily_from_the_environment(monkeypatch):
         )
     finally:
         get_settings.cache_clear()
+
+
+async def test_a_failed_startup_warm_recovers_once_the_store_answers(
+    running_client, replay_settings, store, monkeypatch
+):
+    monkeypatch.setattr("rca.workers.bus_consumer.WARM_RETRY_S", 0.01)
+    await store.write([tags(point(7, "M", "machine_packml_state", 6, T0))])
+    real, calls = store.latest_state_inputs, []
+
+    async def flaky(stacker):
+        calls.append(stacker)
+        if len(calls) <= 2:
+            raise ConnectionError("database is starting")
+        return await real(stacker)
+
+    store.latest_state_inputs = flaky
+    async with running_client(replay_settings) as (c, _):
+
+        async def seven():
+            body = (await c.get("/v1/assets", headers=_auth(replay_settings))).json()
+            return body["stackers"][6]["state"]["status"]
+
+        deadline = asyncio.get_running_loop().time() + 2
+        while await seven() != "running":
+            assert asyncio.get_running_loop().time() < deadline, "warm never recovered"
+            await asyncio.sleep(0.01)
