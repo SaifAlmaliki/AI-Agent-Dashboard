@@ -1,0 +1,48 @@
+from pathlib import Path
+
+from rca.api.export_openapi import DEFAULT_OUT, build_openapi, render
+
+STREAM_MODELS = {
+    "StreamMessage",
+    "HelloMessage",
+    "TagsMessage",
+    "AlarmMessage",
+    "ModeMessage",
+    "StateMessage",
+    "LaggedMessage",
+}
+
+
+def test_committed_openapi_is_current():
+    assert Path(DEFAULT_OUT).read_text(encoding="utf-8") == render(build_openapi()), (
+        "run `uv run python -m rca.api.export_openapi` and commit openapi.json"
+    )
+
+
+def test_contract_includes_the_stream_union_and_its_members():
+    schemas = build_openapi()["components"]["schemas"]
+    assert STREAM_MODELS <= set(schemas)
+    union = schemas["StreamMessage"]
+    assert union["discriminator"]["propertyName"] == "type"
+    assert {ref["$ref"] for ref in union["oneOf"]} == {
+        f"#/components/schemas/{name}" for name in STREAM_MODELS - {"StreamMessage"}
+    }
+    assert "type" in schemas["HelloMessage"]["required"]
+
+
+def test_contract_lists_every_v1_route_with_bearer_security():
+    spec = build_openapi()
+    assert set(spec["paths"]) == {
+        "/v1/health",
+        "/v1/ready",
+        "/v1/meta",
+        "/v1/assets",
+        "/v1/assets/{stacker}",
+        "/v1/tags",
+        "/v1/series",
+        "/v1/alarms",
+        "/v1/alarms/per-stacker",
+        "/v1/alarms/top",
+    }
+    assert "security" not in spec["paths"]["/v1/health"]["get"]
+    assert spec["paths"]["/v1/assets"]["get"]["security"] == [{"HTTPBearer": []}]

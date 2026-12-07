@@ -1,0 +1,41 @@
+import math
+from datetime import timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import AwareDatetime
+
+from rca.api.deps import RuntimeDep
+from rca.api.routers.tags import clean_asset
+from rca.ingest.store import Series
+
+router = APIRouter()
+
+MAX_TAGS = 10
+MAX_BUCKETS = 5000
+DEFAULT_STEP_S = 10
+DEFAULT_WINDOW = timedelta(hours=1)
+
+
+@router.get("/series")
+async def get_series(
+    runtime: RuntimeDep,
+    asset: Annotated[str, Query(min_length=1, description="Exact asset path of the tags")],
+    tags: Annotated[str, Query(description="Comma-separated tag names, 1 to 10")],
+    start: Annotated[AwareDatetime | None, Query(description="Default: end - 1 h")] = None,
+    end: Annotated[AwareDatetime | None, Query(description="Default: source clock now")] = None,
+    step_s: Annotated[
+        int, Query(ge=1, description="Bucket width; raised so a series has at most 5000 buckets")
+    ] = DEFAULT_STEP_S,
+) -> list[Series]:
+    names = list(dict.fromkeys(t.strip() for t in tags.split(",") if t.strip()))
+    if not 1 <= len(names) <= MAX_TAGS:
+        raise HTTPException(422, detail=f"tags must hold 1 to {MAX_TAGS} names")
+    if end is None:
+        end = runtime.window_end()
+    if start is None:
+        start = end - DEFAULT_WINDOW
+    if end <= start:
+        raise HTTPException(422, detail="end must be after start")
+    step = max(step_s, math.ceil((end - start).total_seconds() / MAX_BUCKETS))
+    return await runtime.store.series(clean_asset(asset), names, start, end, step)

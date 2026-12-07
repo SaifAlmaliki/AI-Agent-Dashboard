@@ -71,13 +71,21 @@ async def bus_subscribe(
     settings: Settings,
     *,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    on_status: Callable[[bool], None] | None = None,
 ) -> AsyncIterator[BusEvent]:
+    """Yield bus events forever; `on_status(True/False)` reports subscribed / not connected."""
+
+    def report(connected: bool) -> None:
+        if on_status is not None:
+            on_status(connected)
+
     delay = BACKOFF_START_S
     while True:
         try:
             async with _client(settings, "sub") as client:
                 await client.subscribe(SUBSCRIPTION)
                 delay = BACKOFF_START_S
+                report(True)
                 async for message in client.messages:
                     try:
                         event = _event_adapter.validate_json(message.payload)
@@ -86,9 +94,12 @@ async def bus_subscribe(
                         continue
                     yield event
         except aiomqtt.MqttError as exc:
+            report(False)
             log.warning("bus_reconnect", error=str(exc), retry_in_s=delay)
             await sleep(delay)
             delay = min(delay * 2, BACKOFF_MAX_S)
+        finally:
+            report(False)
 
 
 __all__ = ["BusPublisher", "bus_subscribe", "bus_topic"]

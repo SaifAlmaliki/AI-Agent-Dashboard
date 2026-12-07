@@ -49,6 +49,9 @@ class InMemoryStore:
                 unit = current.unit
             self._names[key] = point.model_copy(update={"unit": unit})
 
+    async def ping(self) -> bool:
+        return True
+
     async def list_tags(self, asset_prefix: str) -> list[TagInfo]:
         found = []
         for (asset_path, tag), point in sorted(self._names.items()):

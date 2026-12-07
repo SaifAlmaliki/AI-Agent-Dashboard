@@ -42,6 +42,10 @@ testpaths = ["tests"]
 pythonpath = ["."]
 markers = ["integration: needs docker compose services"]
 addopts = "-m 'not integration'"
+filterwarnings = [
+    # Starlette 1.x prefers httpx2 for its TestClient; the WebSocket tests run on httpx for now
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
 
 [tool.ruff]
 line-length = 100

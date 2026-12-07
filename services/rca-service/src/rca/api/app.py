@@ -1,15 +1,118 @@
-from fastapi import FastAPI
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import structlog
+from fastapi import Depends, FastAPI
 
 from rca import __version__
-from rca.api.routers import health
+from rca.api.deps import Runtime, require_principal
+from rca.api.routers import alarms, assets, health, meta, series, stream, tags
+from rca.core.clock import SourceClock
+from rca.core.db import create_engine
 from rca.core.logging import configure_logging
+from rca.core.models import BusEvent
 from rca.core.settings import Settings, get_settings
+from rca.core.template import Scope, StackerTemplate, load_template
+from rca.detect.state import StateTracker
+from rca.ingest.bus import bus_subscribe
+from rca.ingest.hub import StreamHub
+from rca.ingest.store import TimeSeriesStore
+from rca.ingest.timescale import TimescaleStore
+from rca.workers.bus_consumer import BusConsumer, StatusCallback
+
+log = structlog.get_logger()
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+async def _warm(runtime: Runtime) -> None:
+    """Seed the tracker and the source clock from the store so a restart is not 'unconfirmed'."""
+    inputs = {}
+    try:
+        for number in range(1, runtime.template.stacker_count + 1):
+            inputs[number] = await runtime.store.latest_state_inputs(number)
+    except Exception as exc:
+        log.error("warm_failed", error=repr(exc))
+        return
+    for state in inputs.values():
+        if state.last_seen is not None:
+            runtime.clock.observe(state.last_seen)
+    for number, state in inputs.items():
+        runtime.tracker.warm(number, state)
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    store: TimeSeriesStore | None = None,
+    bus_source: AsyncIterator[BusEvent] | None = None,
+    template: StackerTemplate | None = None,
+) -> FastAPI:
+    """Build the API. Tests inject an `InMemoryStore` and a fake async iterator as `bus_source`;
+    by default the store is TimescaleDB at RCA_DATABASE_URL and events come from the bus."""
     settings = settings or get_settings()
     configure_logging(settings.LOG_LEVEL)
-    app = FastAPI(title="blyzk knowledge twin", version=__version__)
-    app.state.settings = settings
+    template = template or load_template(Path(settings.TEMPLATE_PATH))
+
+    engine = None
+    if store is None:
+        engine = create_engine(settings.RCA_DATABASE_URL)
+        store = TimescaleStore(engine, template)
+
+    clock = SourceClock(settings.TWIN_SOURCE_MODE)
+    tracker = StateTracker(template, settings.FRESHNESS_S, clock)
+    hub = StreamHub()
+    if bus_source is None:
+
+        def source(on_status: StatusCallback) -> AsyncIterator[BusEvent]:
+            return bus_subscribe(settings, on_status=on_status)
+    else:
+
+        def source(_on_status: StatusCallback) -> AsyncIterator[BusEvent]:
+            return bus_source
+
+    consumer = BusConsumer(source, tracker, hub, reports_status=bus_source is None)
+    runtime = Runtime(
+        settings=settings,
+        template=template,
+        store=store,
+        clock=clock,
+        tracker=tracker,
+        hub=hub,
+        consumer=consumer,
+        overview_scope=Scope.parse(settings.TWIN_OVERVIEW_SCOPE),
+        rca_scope=Scope.parse(settings.TWIN_RCA_SCOPE),
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        await _warm(runtime)
+        consumer.start()
+        try:
+            yield
+        finally:
+            await consumer.stop()
+            if engine is not None:
+                await engine.dispose()
+
+    app = FastAPI(title="blyzk knowledge twin", version=__version__, lifespan=lifespan)
+    app.state.runtime = runtime
     app.include_router(health.router, prefix="/v1")
+    app.include_router(stream.router, prefix="/v1")
+    for router in (meta, assets, tags, series, alarms):
+        app.include_router(router.router, prefix="/v1", dependencies=[Depends(require_principal)])
     return app
+
+
+def __getattr__(name: str) -> Any:
+    """`uvicorn rca.api.app:app` builds the app on first access, so importing this module (as
+    the tests do) needs no environment variables."""
+    if name == "app":
+        global _app
+        if _app is None:
+            _app = create_app()
+        return _app
+    raise AttributeError(name)
+
+
+_app: FastAPI | None = None

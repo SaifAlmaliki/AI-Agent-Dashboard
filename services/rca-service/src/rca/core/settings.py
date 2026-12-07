@@ -49,8 +49,14 @@ class Settings(BaseSettings):
     OPCUA_PASSWORD: SecretStr | None = None
     OPCUA_NODES_FILE: str | None = None
 
+    RCA_ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+
     TEMPLATE_PATH: str = "config/stacker.yaml"
     LOG_LEVEL: str = "INFO"
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.RCA_ALLOWED_ORIGINS.split(",") if o.strip()]
 
     @property
     def mqtt_topics(self) -> list[str]:

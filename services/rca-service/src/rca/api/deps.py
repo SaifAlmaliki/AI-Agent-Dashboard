@@ -1,0 +1,75 @@
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.requests import HTTPConnection
+
+from rca.core.auth import AuthError, Principal, verify_token
+from rca.core.clock import SourceClock
+from rca.core.settings import Settings
+from rca.core.template import Scope, StackerTemplate
+from rca.detect.state import StateTracker
+from rca.ingest.hub import StreamHub
+from rca.ingest.store import TimeSeriesStore
+from rca.workers.bus_consumer import BusConsumer
+
+_bearer = HTTPBearer(auto_error=False, description="HS256 JWT signed by the Next.js app")
+
+
+@dataclass
+class Runtime:
+    settings: Settings
+    template: StackerTemplate
+    store: TimeSeriesStore
+    clock: SourceClock
+    tracker: StateTracker
+    hub: StreamHub
+    consumer: BusConsumer
+    overview_scope: Scope
+    rca_scope: Scope
+
+    def stackers_in(self, scope: Scope) -> list[int]:
+        return [n for n in range(1, self.template.stacker_count + 1) if scope.matches(n)]
+
+    def stacker_path(self, number: int) -> str:
+        return f"{self.template.site}/cp/stacking/{number}"
+
+    def window_end(self) -> datetime:
+        """One microsecond past source-clock 'now', so an event stamped exactly 'now'
+        (replay mode) is inside the half-open `[start, end)` store window."""
+        return self.clock.now() + timedelta(microseconds=1)
+
+    def window(self, hours: int) -> tuple[datetime, datetime]:
+        end = self.window_end()
+        return end - timedelta(hours=hours), end
+
+
+def get_runtime(conn: HTTPConnection) -> Runtime:
+    return conn.app.state.runtime
+
+
+RuntimeDep = Annotated[Runtime, Depends(get_runtime)]
+
+
+def require_principal(
+    runtime: RuntimeDep,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> Principal:
+    if credentials is None:
+        raise _unauthorized("missing bearer token")
+    try:
+        secret = runtime.settings.RCA_SHARED_SECRET.get_secret_value()
+        return verify_token(credentials.credentials, secret)
+    except AuthError as exc:
+        raise _unauthorized(str(exc)) from exc
+
+
+PrincipalDep = Annotated[Principal, Depends(require_principal)]
+
+
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
+        status.HTTP_401_UNAUTHORIZED, detail=detail, headers={"WWW-Authenticate": "Bearer"}
+    )

@@ -93,6 +93,8 @@ class TimeSeriesStore(Protocol):
 
     async def latest_state_inputs(self, stacker: int) -> StateInputs: ...
 
+    async def ping(self) -> bool: ...
+
 
 def epoch_us(ts: datetime) -> int:
     return (ts - EPOCH) // _MICROSECOND

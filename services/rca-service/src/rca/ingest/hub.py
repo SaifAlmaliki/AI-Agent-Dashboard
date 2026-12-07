@@ -16,33 +16,38 @@ from rca.core.models import (
 QUEUE_MAX = 1000
 
 
-class HelloMessage(BaseModel):
+class _Message(BaseModel):
+    # the `type` discriminator is always sent: make it required in the exported schema
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+class HelloMessage(_Message):
     type: Literal["hello"] = "hello"
     source_mode: Literal["live", "replay"]
     states: list[StackerState]
 
 
-class TagsMessage(BaseModel):
+class TagsMessage(_Message):
     type: Literal["tags"] = "tags"
     items: list[TagPoint]
 
 
-class AlarmMessage(BaseModel):
+class AlarmMessage(_Message):
     type: Literal["alarm"] = "alarm"
     item: AlarmEvent
 
 
-class ModeMessage(BaseModel):
+class ModeMessage(_Message):
     type: Literal["mode"] = "mode"
     item: ModeEvent
 
 
-class StateMessage(BaseModel):
+class StateMessage(_Message):
     type: Literal["state"] = "state"
     item: StackerState
 
 
-class LaggedMessage(BaseModel):
+class LaggedMessage(_Message):
     type: Literal["lagged"] = "lagged"
     dropped: int
 

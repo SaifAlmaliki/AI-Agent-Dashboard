@@ -78,6 +78,10 @@ def test_in_memory_store_satisfies_protocol():
     assert isinstance(InMemoryStore(), TimeSeriesStore)
 
 
+async def test_ping_is_true_for_a_healthy_store(store):
+    assert await store.ping() is True
+
+
 async def test_series_buckets_average(store):
     t = BASE + timedelta(minutes=3)
     await store.write(

@@ -1,0 +1,1460 @@
+{
+  "components": {
+    "schemas": {
+      "AlarmEvent": {
+        "properties": {
+          "alert_number": {
+            "title": "Alert Number",
+            "type": "integer"
+          },
+          "alert_type": {
+            "enum": [
+              "alarm",
+              "warning",
+              "info"
+            ],
+            "title": "Alert Type",
+            "type": "string"
+          },
+          "asset_path": {
+            "title": "Asset Path",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "alarm",
+            "default": "alarm",
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "mqtt",
+              "opcua",
+              "replay"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stacker": {
+            "title": "Stacker",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "reset"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "station": {
+            "title": "Station",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_path",
+          "stacker",
+          "station",
+          "alert_number",
+          "alert_type",
+          "text",
+          "state",
+          "timestamp",
+          "event_id",
+          "source"
+        ],
+        "title": "AlarmEvent",
+        "type": "object"
+      },
+      "AlarmMessage": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/AlarmEvent"
+          },
+          "type": {
+            "const": "alarm",
+            "default": "alarm",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "item"
+        ],
+        "title": "AlarmMessage",
+        "type": "object"
+      },
+      "AssetOverview": {
+        "properties": {
+          "area_code": {
+            "title": "Area Code",
+            "type": "string"
+          },
+          "area_name": {
+            "title": "Area Name",
+            "type": "string"
+          },
+          "stackers": {
+            "items": {
+              "$ref": "#/components/schemas/StackerSummary"
+            },
+            "title": "Stackers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "area_code",
+          "area_name",
+          "stackers"
+        ],
+        "title": "AssetOverview",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HelloMessage": {
+        "properties": {
+          "source_mode": {
+            "enum": [
+              "live",
+              "replay"
+            ],
+            "title": "Source Mode",
+            "type": "string"
+          },
+          "states": {
+            "items": {
+              "$ref": "#/components/schemas/StackerState"
+            },
+            "title": "States",
+            "type": "array"
+          },
+          "type": {
+            "const": "hello",
+            "default": "hello",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "source_mode",
+          "states"
+        ],
+        "title": "HelloMessage",
+        "type": "object"
+      },
+      "LaggedMessage": {
+        "properties": {
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "type": {
+            "const": "lagged",
+            "default": "lagged",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "dropped"
+        ],
+        "title": "LaggedMessage",
+        "type": "object"
+      },
+      "Meta": {
+        "properties": {
+          "freshness_s": {
+            "title": "Freshness S",
+            "type": "integer"
+          },
+          "now": {
+            "format": "date-time",
+            "title": "Now",
+            "type": "string"
+          },
+          "overview_stackers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Overview Stackers",
+            "type": "array"
+          },
+          "rca_stackers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Rca Stackers",
+            "type": "array"
+          },
+          "source_mode": {
+            "enum": [
+              "live",
+              "replay"
+            ],
+            "title": "Source Mode",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_mode",
+          "overview_stackers",
+          "rca_stackers",
+          "freshness_s",
+          "version",
+          "now"
+        ],
+        "title": "Meta",
+        "type": "object"
+      },
+      "ModeEvent": {
+        "properties": {
+          "asset_path": {
+            "title": "Asset Path",
+            "type": "string"
+          },
+          "kind": {
+            "const": "mode",
+            "default": "mode",
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "mqtt",
+              "opcua",
+              "replay"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stacker": {
+            "title": "Stacker",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "activated",
+              "deactivated"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_path",
+          "stacker",
+          "mode",
+          "state",
+          "timestamp",
+          "source"
+        ],
+        "title": "ModeEvent",
+        "type": "object"
+      },
+      "ModeMessage": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/ModeEvent"
+          },
+          "type": {
+            "const": "mode",
+            "default": "mode",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "item"
+        ],
+        "title": "ModeMessage",
+        "type": "object"
+      },
+      "Ready": {
+        "properties": {
+          "bus": {
+            "title": "Bus",
+            "type": "boolean"
+          },
+          "db": {
+            "title": "Db",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "db",
+          "bus"
+        ],
+        "title": "Ready",
+        "type": "object"
+      },
+      "Series": {
+        "properties": {
+          "points": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "points"
+        ],
+        "title": "Series",
+        "type": "object"
+      },
+      "StackerAlarmCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "stacker": {
+            "title": "Stacker",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stacker",
+          "count"
+        ],
+        "title": "StackerAlarmCount",
+        "type": "object"
+      },
+      "StackerDetail": {
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/StackerState"
+          },
+          "stations": {
+            "items": {
+              "$ref": "#/components/schemas/StationSummary"
+            },
+            "title": "Stations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "number",
+          "path",
+          "state",
+          "stations"
+        ],
+        "title": "StackerDetail",
+        "type": "object"
+      },
+      "StackerState": {
+        "properties": {
+          "active_alarms": {
+            "title": "Active Alarms",
+            "type": "integer"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen"
+          },
+          "packml_mode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Packml Mode"
+          },
+          "packml_state": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Packml State"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "stacker": {
+            "title": "Stacker",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "stopped",
+              "suspended",
+              "unconfirmed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "top_alarm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Alarm"
+          }
+        },
+        "required": [
+          "stacker",
+          "status",
+          "since",
+          "packml_state",
+          "packml_mode",
+          "active_alarms",
+          "top_alarm",
+          "last_seen"
+        ],
+        "title": "StackerState",
+        "type": "object"
+      },
+      "StackerSummary": {
+        "properties": {
+          "in_rca_scope": {
+            "title": "In Rca Scope",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/StackerState"
+          }
+        },
+        "required": [
+          "number",
+          "path",
+          "in_rca_scope",
+          "state"
+        ],
+        "title": "StackerSummary",
+        "type": "object"
+      },
+      "StateMessage": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/StackerState"
+          },
+          "type": {
+            "const": "state",
+            "default": "state",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "item"
+        ],
+        "title": "StateMessage",
+        "type": "object"
+      },
+      "StationSummary": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagInfo"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "path",
+          "tags"
+        ],
+        "title": "StationSummary",
+        "type": "object"
+      },
+      "StreamMessage": {
+        "discriminator": {
+          "mapping": {
+            "alarm": "#/components/schemas/AlarmMessage",
+            "hello": "#/components/schemas/HelloMessage",
+            "lagged": "#/components/schemas/LaggedMessage",
+            "mode": "#/components/schemas/ModeMessage",
+            "state": "#/components/schemas/StateMessage",
+            "tags": "#/components/schemas/TagsMessage"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/HelloMessage"
+          },
+          {
+            "$ref": "#/components/schemas/TagsMessage"
+          },
+          {
+            "$ref": "#/components/schemas/AlarmMessage"
+          },
+          {
+            "$ref": "#/components/schemas/ModeMessage"
+          },
+          {
+            "$ref": "#/components/schemas/StateMessage"
+          },
+          {
+            "$ref": "#/components/schemas/LaggedMessage"
+          }
+        ]
+      },
+      "TagInfo": {
+        "properties": {
+          "asset_path": {
+            "title": "Asset Path",
+            "type": "string"
+          },
+          "last_ts": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ts"
+          },
+          "last_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Value"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "asset_path",
+          "tag",
+          "name",
+          "unit",
+          "last_value",
+          "last_ts"
+        ],
+        "title": "TagInfo",
+        "type": "object"
+      },
+      "TagPoint": {
+        "properties": {
+          "asset_path": {
+            "title": "Asset Path",
+            "type": "string"
+          },
+          "clock_skew": {
+            "default": false,
+            "title": "Clock Skew",
+            "type": "boolean"
+          },
+          "gateway_ts": {
+            "format": "date-time",
+            "title": "Gateway Ts",
+            "type": "string"
+          },
+          "quality": {
+            "enum": [
+              "good",
+              "uncertain",
+              "bad"
+            ],
+            "title": "Quality",
+            "type": "string"
+          },
+          "raw_key": {
+            "title": "Raw Key",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "mqtt",
+              "opcua",
+              "replay"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "asset_path",
+          "tag",
+          "value",
+          "unit",
+          "quality",
+          "timestamp",
+          "gateway_ts",
+          "source",
+          "raw_key"
+        ],
+        "title": "TagPoint",
+        "type": "object"
+      },
+      "TagsMessage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TagPoint"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "type": {
+            "const": "tags",
+            "default": "tags",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "items"
+        ],
+        "title": "TagsMessage",
+        "type": "object"
+      },
+      "TopAlarm": {
+        "properties": {
+          "alert_number": {
+            "title": "Alert Number",
+            "type": "integer"
+          },
+          "alert_type": {
+            "title": "Alert Type",
+            "type": "string"
+          },
+          "buckets": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Buckets",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "station": {
+            "title": "Station",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alert_number",
+          "alert_type",
+          "text",
+          "station",
+          "count",
+          "buckets"
+        ],
+        "title": "TopAlarm",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "description": "HS256 JWT signed by the Next.js app",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "blyzk knowledge twin",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/alarms": {
+      "get": {
+        "operationId": "list_alarms_v1_alarms_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "stacker",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stacker"
+            }
+          },
+          {
+            "description": "Window ending at the source clock now",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "description": "Window ending at the source clock now",
+              "maximum": 168,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "alarm",
+                    "warning",
+                    "info"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AlarmEvent"
+                  },
+                  "title": "Response List Alarms V1 Alarms Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Alarms"
+      }
+    },
+    "/v1/alarms/per-stacker": {
+      "get": {
+        "description": "Activations in the window, one entry per overview stacker (0 when it had none).",
+        "operationId": "alarms_per_stacker_v1_alarms_per_stacker_get",
+        "parameters": [
+          {
+            "description": "Window ending at the source clock now",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "description": "Window ending at the source clock now",
+              "maximum": 168,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StackerAlarmCount"
+                  },
+                  "title": "Response Alarms Per Stacker V1 Alarms Per Stacker Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Alarms Per Stacker"
+      }
+    },
+    "/v1/alarms/top": {
+      "get": {
+        "operationId": "top_alarms_v1_alarms_top_get",
+        "parameters": [
+          {
+            "description": "Default: the first RCA stacker",
+            "in": "query",
+            "name": "stacker",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default: the first RCA stacker",
+              "title": "Stacker"
+            }
+          },
+          {
+            "description": "Window ending at the source clock now",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "description": "Window ending at the source clock now",
+              "maximum": 168,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "buckets",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 96,
+              "minimum": 1,
+              "title": "Buckets",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TopAlarm"
+                  },
+                  "title": "Response Top Alarms V1 Alarms Top Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Top Alarms"
+      }
+    },
+    "/v1/assets": {
+      "get": {
+        "operationId": "list_assets_v1_assets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Assets"
+      }
+    },
+    "/v1/assets/{stacker}": {
+      "get": {
+        "operationId": "get_stacker_v1_assets__stacker__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stacker",
+            "required": true,
+            "schema": {
+              "title": "Stacker",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackerDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Stacker not in RCA scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Stacker"
+      }
+    },
+    "/v1/health": {
+      "get": {
+        "operationId": "health_v1_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Health V1 Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/v1/meta": {
+      "get": {
+        "operationId": "meta_v1_meta_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Meta"
+      }
+    },
+    "/v1/ready": {
+      "get": {
+        "operationId": "ready_v1_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Ready"
+      }
+    },
+    "/v1/series": {
+      "get": {
+        "operationId": "get_series_v1_series_get",
+        "parameters": [
+          {
+            "description": "Exact asset path of the tags",
+            "in": "query",
+            "name": "asset",
+            "required": true,
+            "schema": {
+              "description": "Exact asset path of the tags",
+              "minLength": 1,
+              "title": "Asset",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated tag names, 1 to 10",
+            "in": "query",
+            "name": "tags",
+            "required": true,
+            "schema": {
+              "description": "Comma-separated tag names, 1 to 10",
+              "title": "Tags",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Default: end - 1 h",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default: end - 1 h",
+              "title": "Start"
+            }
+          },
+          {
+            "description": "Default: source clock now",
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default: source clock now",
+              "title": "End"
+            }
+          },
+          {
+            "description": "Bucket width; raised so a series has at most 5000 buckets",
+            "in": "query",
+            "name": "step_s",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "description": "Bucket width; raised so a series has at most 5000 buckets",
+              "minimum": 1,
+              "title": "Step S",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Series"
+                  },
+                  "title": "Response Get Series V1 Series Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Series"
+      }
+    },
+    "/v1/tags": {
+      "get": {
+        "operationId": "list_tags_v1_tags_get",
+        "parameters": [
+          {
+            "description": "Asset path prefix",
+            "in": "query",
+            "name": "asset",
+            "required": true,
+            "schema": {
+              "description": "Asset path prefix",
+              "minLength": 1,
+              "title": "Asset",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TagInfo"
+                  },
+                  "title": "Response List Tags V1 Tags Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Tags"
+      }
+    }
+  }
+}

@@ -138,6 +138,27 @@ async def test_subscribe_backs_off_exponentially_then_skips_bad_payloads(monkeyp
     assert events == [alarm()]
 
 
+async def test_subscribe_reports_connection_status(monkeypatch):
+    _FakeClient.connects = 0
+    _FakeClient.script = [aiomqtt.MqttError("down"), [alarm().model_dump_json().encode()]]
+    monkeypatch.setattr(bus.aiomqtt, "Client", _FakeClient)
+    statuses: list[bool | str] = []
+
+    async def fake_sleep(_delay: float) -> None:
+        statuses.append("backoff")
+
+    events = bus_subscribe(settings(), sleep=fake_sleep, on_status=statuses.append)
+    assert await anext(events) == alarm()
+    assert statuses == [
+        False,
+        "backoff",
+        False,
+        True,
+    ]  # down before the backoff, up once subscribed
+    await events.aclose()
+    assert statuses[-1] is False
+
+
 async def test_publisher_skips_empty_batches(monkeypatch):
     published: list[tuple[str, bytes]] = []
 

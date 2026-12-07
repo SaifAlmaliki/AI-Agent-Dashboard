@@ -1,0 +1,17 @@
+{
+  "secret": "test-secret-for-the-jwt-vector-0123456789",
+  "header": {
+    "alg": "HS256",
+    "typ": "JWT"
+  },
+  "payload": {
+    "sub": "user-1",
+    "name": "Ada Operator",
+    "role": "operator",
+    "iat": 1795000000,
+    "exp": 1795000060,
+    "iss": "blyzk",
+    "aud": "rca-api"
+  },
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEiLCJuYW1lIjoiQWRhIE9wZXJhdG9yIiwicm9sZSI6Im9wZXJhdG9yIiwiaWF0IjoxNzk1MDAwMDAwLCJleHAiOjE3OTUwMDAwNjAsImlzcyI6ImJseXprIiwiYXVkIjoicmNhLWFwaSJ9.v8xqMFcKfer9yNfKizaHC7XXXDxS4ijvA122pINpkPw"
+}

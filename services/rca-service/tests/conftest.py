@@ -1,13 +1,20 @@
 import asyncio
 import sys
 import warnings
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 import httpx
 import pytest
 import structlog
+from fastapi import FastAPI
 
 from rca.api.app import create_app
+from rca.core.auth import Principal, sign_token
 from rca.core.settings import Settings
+from rca.core.template import StackerTemplate, load_template
+from rca.ingest.memory import InMemoryStore
 
 if sys.platform == "win32":
     with warnings.catch_warnings():
@@ -15,12 +22,20 @@ if sys.platform == "win32":
         warnings.simplefilter("ignore", DeprecationWarning)
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
+ROOT = Path(__file__).resolve().parents[1]
+_END = object()
+
 
 @pytest.fixture(autouse=True)
 def _reset_structlog():
     # configure_logging() binds sys.stdout; don't leave a closed pytest capture behind
     yield
     structlog.reset_defaults()
+
+
+@pytest.fixture(scope="session")
+def template() -> StackerTemplate:
+    return load_template(ROOT / "config" / "stacker.yaml")
 
 
 @pytest.fixture
@@ -33,7 +48,92 @@ def test_settings() -> Settings:
 
 
 @pytest.fixture
-async def client(test_settings: Settings):
-    transport = httpx.ASGITransport(app=create_app(test_settings))
+def replay_settings(test_settings: Settings) -> Settings:
+    return test_settings.model_copy(update={"TWIN_SOURCE_MODE": "replay"})
+
+
+def make_token(
+    settings: Settings, role: str = "operator", now: float | None = None, secret: str | None = None
+) -> str:
+    principal = Principal(sub="user-1", name="Ada Operator", role=role)
+    secret = secret or settings.RCA_SHARED_SECRET.get_secret_value()
+    return sign_token(principal, secret, now=now)
+
+
+@pytest.fixture
+def token(test_settings: Settings) -> str:
+    return make_token(test_settings)
+
+
+@pytest.fixture
+def auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+class FakeBus:
+    """Stands in for the bus subscription: tests `push()` events, `fail()` or `end()` it."""
+
+    def __init__(self) -> None:
+        self.queue: asyncio.Queue = asyncio.Queue()
+
+    def __aiter__(self) -> "FakeBus":
+        return self
+
+    async def __anext__(self):
+        item = await self.queue.get()
+        if item is _END:
+            raise StopAsyncIteration
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    async def push(self, event) -> None:
+        await self.queue.put(event)
+
+    async def fail(self, exc: Exception) -> None:
+        await self.queue.put(exc)
+
+    async def end(self) -> None:
+        await self.queue.put(_END)
+
+
+@pytest.fixture
+def bus() -> FakeBus:
+    return FakeBus()
+
+
+@pytest.fixture
+def store(template: StackerTemplate) -> InMemoryStore:
+    return InMemoryStore(template)
+
+
+@pytest.fixture
+def build_app(test_settings: Settings, template: StackerTemplate, store: InMemoryStore, bus):
+    def build(settings: Settings | None = None, **overrides) -> FastAPI:
+        kwargs = {"store": store, "bus_source": bus, "template": template, **overrides}
+        return create_app(settings or test_settings, **kwargs)
+
+    return build
+
+
+@pytest.fixture
+def running_client(build_app) -> Callable:
+    """`async with running_client(settings) as (client, app)`: lifespan on (warm + bus tasks)."""
+
+    @asynccontextmanager
+    async def run(settings: Settings | None = None, **overrides):
+        app = build_app(settings, **overrides)
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+                yield c, app
+
+    return run
+
+
+@pytest.fixture
+async def client(build_app):
+    """Lifespan off: the bus consumer is not running, so `/v1/ready` reports the bus as down."""
+    transport = httpx.ASGITransport(app=build_app())
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c

@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
@@ -18,6 +19,8 @@ from rca.ingest.store import (
     epoch_us,
     split_value,
 )
+
+PING_TIMEOUT_S = 2
 
 _INSERT_POINT = text(
     """
@@ -161,6 +164,15 @@ class TimescaleStore:
                         for m in modes
                     ],
                 )
+
+    async def ping(self) -> bool:
+        try:
+            async with asyncio.timeout(PING_TIMEOUT_S):
+                async with self._engine.connect() as conn:
+                    await conn.execute(text("SELECT 1"))
+        except Exception:
+            return False
+        return True
 
     async def list_tags(self, asset_prefix: str) -> list[TagInfo]:
         prefix = asset_prefix.rstrip("/")
