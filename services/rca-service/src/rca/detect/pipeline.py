@@ -98,9 +98,11 @@ class DetectPipeline:
     longer than the freshness window, at its last data time.
 
     Emit window: outputs that started before `emit_from[stacker]` or at/after `emit_until` are not
-    returned, so pre-roll only warms state. Incidents seeded with `seed` are stored ones that later
-    stops may extend: they are emitted only while the source clock is inside the window, since
-    before it the replayed pre-roll would only re-derive them from less data than the store has.
+    returned, so pre-roll only warms state. Incidents and stops seeded with `seed` or
+    `seed_open_stop` (and incidents such a stop creates or joins) are stored ones that later
+    events may extend or end: they are emitted whatever their start, but only while the source
+    clock is inside the window, since before it the replayed pre-roll would only re-derive them
+    from less data than the store has.
     """
 
     def __init__(
@@ -131,6 +133,7 @@ class DetectPipeline:
         self._sources: dict[int, DerivedSource] = {}
         self._statuses: dict[int, StackerStatus] = {}
         self._seeded: set[UUID] = set()
+        self._seeded_stops: set[UUID] = set()
         self.duplicates = 0
 
     @property
@@ -170,12 +173,14 @@ class DetectPipeline:
 
     def seed(self, incident: Incident, stops: list[Stop]) -> None:
         self._seeded.add(incident.id)
+        self._seeded_stops.update(stop.id for stop in stops)
         self._builder.seed(incident, stops)
 
     def seed_dismissed(self, incidents: list[Incident]) -> None:
         self._builder.seed_dismissed(incidents)
 
     def seed_open_stop(self, stop: Stop) -> None:
+        self._seeded_stops.add(stop.id)
         self._stops.seed_open(stop)
 
     def _trusted(self, point: TagPoint) -> TagPoint:
@@ -196,7 +201,7 @@ class DetectPipeline:
         last = self._last_point.get(key)
         if last is not None and point.timestamp <= last:
             self.duplicates += 1
-            return DerivedChanges()
+            return self._clock_moved()
         self._last_point[key] = point.timestamp
         source = derived_source(point.source)
         self._sources[stacker] = source
@@ -211,7 +216,7 @@ class DetectPipeline:
             return self._clock_moved()
         if self._is_repeat(event):
             self.duplicates += 1
-            return DerivedChanges()
+            return self._clock_moved()
         source = derived_source(event.source)
         self._sources[event.stacker] = source
         self._tracker.apply(event)
@@ -219,7 +224,8 @@ class DetectPipeline:
         return self._advance(event.stacker, source, event.timestamp, alarm=alarm)
 
     def _clock_moved(self) -> DerivedChanges:
-        """An out-of-scope event advanced the clock: only the builder's time-driven changes."""
+        """An event that is not processed (out of scope, or a duplicate) may still have moved the
+        clock: only the builder's time-driven changes."""
         now = self._clock.now()
         if now == self._ticked_at:
             return DerivedChanges()
@@ -255,6 +261,8 @@ class DetectPipeline:
                 else []
             )
             result = self._builder.on_stop(change, now)
+            if stop.id in self._seeded_stops:
+                self._seeded.update(incident.id for incident in result.incidents)
             changes = changes.merge(
                 DerivedChanges((stop, *result.stops), tuple(result.incidents), tuple(anomalies))
             )
@@ -305,15 +313,13 @@ class DetectPipeline:
         if changes.empty:
             return changes
         return DerivedChanges(
-            tuple(s for s in changes.stops if self._in_window(s.stacker, s.started_at)),
-            tuple(i for i in changes.incidents if self._emits(i)),
+            tuple(s for s in changes.stops if self._emits(s.id in self._seeded_stops, s)),
+            tuple(i for i in changes.incidents if self._emits(i.id in self._seeded, i)),
             tuple(a for a in changes.anomalies if self._in_window(a.stacker, a.started_at)),
         )
 
-    def _emits(self, incident: Incident) -> bool:
-        if incident.id not in self._seeded:
-            return self._in_window(incident.stacker, incident.started_at)
-        return self._in_window(incident.stacker, self._clock.now())
+    def _emits(self, seeded: bool, item: Stop | Incident) -> bool:
+        return self._in_window(item.stacker, self._clock.now() if seeded else item.started_at)
 
     def _in_window(self, stacker: int, at: datetime) -> bool:
         low = self._emit_from.get(stacker)

@@ -322,10 +322,61 @@ def test_seeded_running_incident_is_silent_until_emit_from(template, clock):
 
     out = pipeline.feed(packml(6, 20))
 
-    assert out.stops == ()
     (incident,) = out.incidents
     assert incident.id == stored.id
     assert (incident.stop_count, incident.ended_at, incident.downtime_s) == (2, at(20), 270)
+    (stop,) = out.stops
+    assert (stop.id, stop.started_at, stop.ended_at) == (running.id, at(-200), at(20))
+    assert stop.incident_id == stored.id
+
+
+def test_seeded_open_stop_ending_after_emit_from_is_emitted_with_its_incident(template, clock):
+    pipeline = make(template, clock, emit_from={7: at(0)})
+    pipeline.seed_open_stop(stored_stop(-200))
+
+    pre_roll = run(pipeline, packml(6, -310), packml(2, -200), batch(point(TENSION, 5.0, at(-50))))
+    assert pre_roll.empty
+
+    out = pipeline.feed(packml(6, 20))
+
+    (stop,) = out.stops
+    assert (stop.started_at, stop.ended_at, stop.duration_s) == (at(-200), at(20), 220)
+    (incident,) = out.incidents
+    assert incident.id == incident_id(7, at(-200))
+    assert stop.incident_id == incident.id
+
+
+def test_seeded_open_stop_is_still_bounded_by_emit_until(template, clock):
+    pipeline = make(template, clock, emit_until=at(10))
+    pipeline.seed_open_stop(stored_stop(-200))
+
+    out = run(pipeline, packml(6, -310), packml(2, -200), packml(6, 20))
+
+    assert out.empty
+
+
+def test_duplicate_point_still_ticks_the_builder_with_the_moved_clock(template, clock):
+    pipeline = make(template, clock)
+    run(pipeline, packml(2, 0), batch(point(TENSION, 1.0, at(10))))
+    clock.observe(at(31))
+
+    out = pipeline.feed(batch(point(TENSION, 1.0, at(10))))
+
+    (incident,) = out.incidents
+    assert incident.started_at == at(0)
+    assert pipeline.duplicates == 1
+
+
+def test_duplicate_alarm_still_ticks_the_builder_with_the_moved_clock(template, clock):
+    pipeline = make(template, clock)
+    run(pipeline, packml(2, 0), alarm(51176, at(10)))
+    clock.observe(at(31))
+
+    out = pipeline.feed(alarm(51176, at(10)))
+
+    (incident,) = out.incidents
+    assert incident.started_at == at(0)
+    assert pipeline.duplicates == 1
 
 
 def test_out_of_scope_stacker_is_ignored_but_moves_the_clock(template, clock):
