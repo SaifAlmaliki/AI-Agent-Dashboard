@@ -1,6 +1,6 @@
 # Knowledge Twin RCA — pilot plan
 
-Date: 2026-12-07 · Status: draft, waiting for approval · Phase 0 deliverable
+Date: 2026-12-07 · Status: approved 2026-12-07 · Phase 0 deliverable
 
 ## 1. Intent
 
@@ -97,11 +97,10 @@ All containers run on the laptop. Only OpenRouter and Composio are reached over 
 - C. One FastAPI process with connectors as background tasks. Simplest to run, but a stuck connector slows the API and it
   scales poorly past a few stackers.
 
-### Deviation from the original brief (needs your OK)
-The brief asked for connectors built as **MCP clients** of the IndustriAgents OPC UA and MQTT MCP servers. Those servers
-are stdio tools for an agent's on-demand calls; the stream here is ~5,500 msg/min. Proposal: ingest uses the protocols
-directly (`aiomqtt`, `asyncua`), and the RCA agent may use MCP later for on-demand reads (for example OPC UA history).
-The IndustriAgents mock plant is still used to test the OPC UA adapter.
+### Direct protocol clients, not MCP (approved 2026-12-07)
+Ingest uses a native MQTT client (`aiomqtt`) and a native OPC UA client (`asyncua`), not MCP clients of the IndustriAgents
+servers: MCP servers are stdio tools for an agent's on-demand calls, and the stream here is ~5,500 msg/min. The RCA agent
+may use MCP later for on-demand reads. The IndustriAgents mock plant is still used to test the OPC UA client.
 
 ## 5. Data model (rca-service, Pydantic v2 — source of truth for the TS types)
 
@@ -213,10 +212,12 @@ components/plant/                 stacker-grid, alarms-per-stacker, top-alarms, 
 ```
 
 - Sidebar: new "Plant" group (Overview, Live trends, Incidents, Alarm journal, Documents) in `components/dashboard/app-sidebar.tsx`.
-- Roles: `users.role` becomes `admin | engineer | operator | member`. No data migration: `member` keeps today's meaning
-  (agents, apps, widgets) and doesn't see the Plant group. `lib/auth/policy.ts`, `users-table.tsx`, `add-user-dialog.tsx`,
-  `settings/users/actions.ts` updated; `requireRole(...roles)` in `lib/session.ts`. Operators and engineers keep all
-  member features.
+- Roles: `users.role` becomes `admin | engineer | operator`; the `member` role is removed (decided 2026-12-07). A data
+  migration sets every existing `member` to `operator`, and the column default becomes `operator`. `admin` stays because
+  it manages users (`create-admin`, setup wizard, Settings → Users). `lib/auth/policy.ts` (`Role`, promote/demote between
+  all three), `users-table.tsx`, `add-user-dialog.tsx`, `settings/users/actions.ts` (`isRole`), `db/schema.ts` and
+  `policy.test.ts` updated; `requireRole(...roles)` in `lib/session.ts`. Operators and engineers keep everything a member
+  could do today (agents, apps, widgets).
 - Permission matrix (`lib/rca/roles.ts`, enforced again in rca-api):
 
   | Action | operator | engineer | admin |
@@ -360,17 +361,18 @@ keeps its header. No code from non-permissive sources.
 - **Causal graph quality.** Until the PowerCo engineer has reviewed the skeleton, real-data reports carry a "graph not reviewed" note.
 - **Data leaving the laptop.** LLM prompts carry alarm texts, tag summaries and document excerpts to OpenRouter. Embeddings are local by default.
 - **CloudHike Jobs needs a public URL.** On the laptop, scheduled widget updates only run while the dashboard is open (existing behaviour on localhost).
-- **New roles** touch sign-in-adjacent code (no data migration); covered by `policy.test.ts` updates and a `roles.test.ts` matrix test.
+- **Role change** touches sign-in-adjacent code and migrates `member` rows; covered by `policy.test.ts` updates and a `roles.test.ts` matrix test. The migration runs with the existing pending `db:push` caveat in CLAUDE.md in mind (use a targeted SQL update, not a blind push).
 
 ## 13. Decided in conversation (2026-12-07)
 Pilot laptop, everything local in Docker Compose · OpenRouter for the LLM · Composio stays · Cybus Connectware is the only
 pilot connection, MQTT carrying the same MAA envelope as the CSV · CSV replay for dev · OPC UA adapter ready, off · Stacker 13 pilot,
 design scales to all stackers · Overview shows all stackers, only 13 clickable · blyzk navbar, colours and themes ·
 Success = 50% less downtime through faster root cause, no baseline period · Firewall allows Cybus + internet together ·
-A PowerCo engineer reviews the causal graph · Documents: build and test the pipeline, wait for real PowerCo docs (option B) · Python side: option A.
+A PowerCo engineer reviews the causal graph · Documents: build and test the pipeline, wait for real PowerCo docs (option B) · Python side: option A ·
+Native MQTT and OPC UA clients, not MCP · Roles `admin` / `engineer` / `operator`, `member` removed.
 
 ## 14. My calls (correct any)
-new `operator` and `engineer` roles next to `member` (no migration) and the permission matrix in section 7 · stop = cut counters stall, not alarms · multilingual local embeddings · no write flag (no write path exists) · approved action = human task · incident triggers in section 5 ·
+roles `admin` / `engineer` / `operator` with `member → operator` migration, and the permission matrix in section 7 · stop = cut counters stall, not alarms · multilingual local embeddings · no write flag (no write path exists) · approved action = human task · incident triggers in section 5 ·
 twin's own stop log as the downtime baseline, operators confirm causes · one Postgres server, separate `twin` database ·
 14-day retention · English UI, strings in one place · local embeddings · direct protocol clients instead of MCP for ingest ·
 synthetic stacker generator for the top-3 test · `@xyflow/react` for the causal graph · `openapi-typescript` for TS types.

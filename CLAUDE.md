@@ -240,7 +240,7 @@ components/ui/                       shadcn components (do not bulk-read):
 README.md, PROJECT_SETUP.md            Overview + quick start; full setup guide (wizard, manual, env vars, deploy, troubleshooting)
 docs/superpowers/specs/2026-12-04-landing-knowledge-twin-design.md  Landing rewrite spec (approved). Page not changed until the plan is executed
 docs/superpowers/plans/2026-12-04-landing-knowledge-twin.md  Implementation plan for that landing rewrite
-docs/rca/PLAN.md                     Knowledge Twin RCA pilot design (stacker 13, Cybus MQTT, rca-service FastAPI, phases 1–6). Draft until approved
+docs/rca/PLAN.md                     Knowledge Twin RCA pilot design (stacker 13, Cybus MQTT, rca-service FastAPI, phases 1–6). Approved 2026-12-07
 nov 19 all signals/                  2026-11-19-shopfloor-signals.md (data notes) + the 5.4 GB MAA CSV (git-ignored via *.csv)
 PROMPTS.md                           Numbered build prompts (34 steps, rebuilt from the Progress Log) with what each builds
 drizzle.config.ts                    loads .env.local via @next/env; uses DIRECT_URL; schemaFilter public
