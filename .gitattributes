@@ -1,0 +1,3 @@
+# Scripts and Makefiles run on Linux (containers, make): keep LF on every checkout.
+*.sh text eol=lf
+Makefile text eol=lf

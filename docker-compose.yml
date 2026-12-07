@@ -1,0 +1,146 @@
+# Knowledge twin (rca-service) pilot stack. All ports bind to 127.0.0.1.
+# Setup: copy services/rca-service/.env.example to services/rca-service/.env and replace every REPLACE_ME.
+# The Next.js app runs on the host (npm run dev) in Phase 1.
+#
+#   docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt
+#   docker compose --profile replay up -d --build replay      # feed the CSV export at REPLAY_SPEED
+#   docker compose --profile opcua up -d --build opcua-sim collector-opcua
+
+x-rca-service: &rca-service
+  build:
+    context: services/rca-service
+  image: blyzk/rca-service:dev
+  env_file: services/rca-service/.env
+  # The database URL is built here from TWIN_DB_PASSWORD, so the password lives in one place.
+  entrypoint:
+    - /bin/sh
+    - -c
+    - 'export RCA_DATABASE_URL="postgresql+asyncpg://twin_app:$${TWIN_DB_PASSWORD}@db:5432/twin"; exec "$$@"'
+    - --
+
+services:
+  db:
+    image: timescale/timescaledb-ha:pg17
+    env_file: services/rca-service/.env
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - twin-db:/home/postgres/pgdata
+      - ./infra/db/10-init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d twin"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    env_file: services/rca-service/.env
+    entrypoint: ["/bin/sh", "/mosquitto/entrypoint.sh"]
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infra/mosquitto/entrypoint.sh:/mosquitto/entrypoint.sh:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mosquitto_sub -h 127.0.0.1 -t '$$SYS/broker/uptime' -C 1 -W 3 -u "$$MOSQUITTO_USERNAME" -P "$$MOSQUITTO_PASSWORD"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  migrate:
+    <<: *rca-service
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  rca-api:
+    <<: *rca-service
+    command: ["uvicorn", "rca.api.app:app", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mosquitto:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/v1/health', timeout=3)
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    restart: unless-stopped
+
+  ingest-mqtt:
+    <<: *rca-service
+    command: ["python", "-m", "rca.workers.ingest_mqtt"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mosquitto:
+        condition: service_healthy
+    restart: unless-stopped
+
+  replay:
+    <<: *rca-service
+    profiles: ["replay"]
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        test -f data/replay/stacking.parquet ||
+        python -m rca.connectors.replay prepare
+        --csv "/data/csv/${REPLAY_CSV:-_Clone__MAA_Query.csv}" --out data/replay/stacking.parquet;
+        exec python -m rca.connectors.replay play
+        --file data/replay/stacking.parquet --speed "${REPLAY_SPEED:-10}"
+    volumes:
+      - "./nov 19 all signals:/data/csv:ro"
+      - ./services/rca-service/data:/app/data
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      ingest-mqtt:
+        condition: service_started
+    restart: "no"
+
+  opcua-sim:
+    build:
+      context: infra/opcua-sim
+    image: blyzk/opcua-sim:dev
+    profiles: ["opcua"]
+    ports:
+      - "127.0.0.1:4840:4840"
+    restart: unless-stopped
+
+  collector-opcua:
+    <<: *rca-service
+    profiles: ["opcua"]
+    command: ["python", "-m", "rca.workers.collector_opcua"]
+    environment:
+      OPCUA_ENABLED: "true"
+      OPCUA_ENDPOINT: opc.tcp://opcua-sim:4840/freeopcua/server/
+      OPCUA_NODES_FILE: config/opcua-nodes.sim.yaml
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mosquitto:
+        condition: service_healthy
+      opcua-sim:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  twin-db:

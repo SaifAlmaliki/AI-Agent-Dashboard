@@ -13,6 +13,9 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY src ./src
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY config ./config
 RUN uv sync --frozen --no-dev
 
 RUN useradd --create-home --uid 1000 twin

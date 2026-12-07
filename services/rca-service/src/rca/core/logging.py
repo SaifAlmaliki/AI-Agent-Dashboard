@@ -35,6 +35,8 @@ def configure_logging(level: str) -> None:
     _redact_uvicorn_tokens()
     numeric = logging.getLevelNamesMapping().get(level.upper(), logging.INFO)
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=numeric, force=True)
+    # asyncua logs every subscription publish (a full DataValue dump per second) at INFO
+    logging.getLogger("asyncua").setLevel(max(numeric, logging.WARNING))
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
