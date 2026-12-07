@@ -26,6 +26,7 @@ MAX_QUEUED_BATCHES = 1000
 STATS_INTERVAL_S = 60.0
 BUS_REOPEN_S = 5.0
 DRAIN_TIMEOUT_S = 10.0
+WRITE_TIMEOUT_S = 10.0
 
 log = structlog.get_logger()
 _END = object()
@@ -36,6 +37,10 @@ class Publisher(Protocol):
 
 
 PublisherFactory = Callable[[], AbstractAsyncContextManager[Publisher]]
+
+
+class IngestTaskDied(RuntimeError):
+    """A critical ingest task stopped with an error; the process exits so Docker restarts it."""
 
 
 class Parser(Protocol):
@@ -61,6 +66,7 @@ class IngestWorker:
         bus_reopen_s: float = BUS_REOPEN_S,
         stats_interval_s: float = STATS_INTERVAL_S,
         drain_timeout_s: float = DRAIN_TIMEOUT_S,
+        write_timeout_s: float = WRITE_TIMEOUT_S,
     ) -> None:
         self._source = source
         self._parser = parser
@@ -72,6 +78,10 @@ class IngestWorker:
         self._bus_reopen_s = bus_reopen_s
         self._stats_interval_s = stats_interval_s
         self._drain_timeout_s = drain_timeout_s
+        self._write_timeout_s = write_timeout_s
+        self._main: asyncio.Task[Any] | None = None
+        self._draining = False
+        self._fatal: BaseException | None = None
         self._buffer: list[BusEvent] = []
         self._buffer_since = 0.0
         self._buffer_started = asyncio.Event()
@@ -95,12 +105,13 @@ class IngestWorker:
         }
 
     async def run(self) -> None:
+        self._main = asyncio.current_task()
         tasks = [
             asyncio.create_task(self._write_loop(), name="ingest-writer"),
             asyncio.create_task(self._bus_loop(), name="ingest-bus"),
         ]
         for task in tasks:
-            task.add_done_callback(self._log_task_exit)
+            task.add_done_callback(self._task_done)
         helpers = [
             asyncio.create_task(self._flush_timer()),
             asyncio.create_task(self._log_stats()),
@@ -108,7 +119,12 @@ class IngestWorker:
         try:
             async for item in self._source:
                 self._handle(item)
+        except asyncio.CancelledError:
+            if self._fatal is None:
+                raise
+            self._main.uncancel()
         finally:
+            self._draining = True
             for helper in helpers:
                 helper.cancel()
             self._flush()
@@ -119,14 +135,23 @@ class IngestWorker:
                 task.cancel()
             await asyncio.gather(*tasks, *helpers, return_exceptions=True)
             log.info("ingest_stopped", **self.stats)
+        if self._fatal is not None:
+            raise IngestTaskDied(repr(self._fatal)) from self._fatal
 
-    @staticmethod
-    def _log_task_exit(task: asyncio.Task) -> None:
+    def _task_done(self, task: asyncio.Task) -> None:
+        """Log first, then stop the main loop: a dead writer or bus task would otherwise leave the
+        worker reading messages that are never stored. The process exits and Docker restarts it."""
         if task.cancelled():
             return
         exc = task.exception()
-        if exc is not None:
-            log.error("ingest_task_died", task=task.get_name(), error=repr(exc), exc_info=exc)
+        if exc is None:
+            return
+        log.error("ingest_task_died", task=task.get_name(), error=repr(exc), exc_info=exc)
+        if self._draining or self._fatal is not None:
+            return
+        self._fatal = exc
+        if self._main is not None:
+            self._main.cancel()
 
     def _handle(self, item: Any) -> None:
         self._received += 1
@@ -174,7 +199,8 @@ class IngestWorker:
         delays = iter(WRITE_RETRY_DELAYS_S)
         while True:
             try:
-                await self._store.write(batch)
+                async with asyncio.timeout(self._write_timeout_s):
+                    await self._store.write(batch)
             except Exception as exc:
                 delay = next(delays, None)
                 if delay is None:

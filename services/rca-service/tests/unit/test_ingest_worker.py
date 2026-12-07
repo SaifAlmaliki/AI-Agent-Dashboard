@@ -11,7 +11,7 @@ from rca.connectors.maa import MaaParser
 from rca.core.models import BusEvent
 from rca.core.template import Scope, load_template
 from rca.ingest.memory import InMemoryStore
-from rca.workers.ingest_mqtt import IngestWorker
+from rca.workers.ingest_mqtt import IngestTaskDied, IngestWorker
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = load_template(ROOT / "config" / "stacker.yaml")
@@ -270,3 +270,59 @@ async def test_stats_are_logged_periodically():
     assert stats_logs
     assert stats_logs[-1]["log_level"] == "info"
     assert stats_logs[-1]["received"] == 1
+
+
+class HangingStore(FlakyStore):
+    """The first `hangs` writes never answer, like a dead database connection."""
+
+    def __init__(self, hangs: int) -> None:
+        super().__init__(failures=0)
+        self.hangs = hangs
+
+    async def write(self, events):
+        if self.hangs:
+            self.hangs -= 1
+            self.attempts += 1
+            await asyncio.Event().wait()
+        await super().write(events)
+
+
+async def test_a_hung_write_times_out_and_is_retried():
+    store, publisher = HangingStore(hangs=2), FakePublisher()
+    worker = make_worker(source_of(LINES), store, publisher, write_timeout_s=0.05)
+    await asyncio.wait_for(worker.run(), 5)
+    assert worker.stats["write_dropped"] == 0
+    assert worker.stats["written"] == len(expected_events())
+
+
+async def test_a_write_that_always_hangs_is_dropped_after_the_retries():
+    store, publisher = HangingStore(hangs=100), FakePublisher()
+    worker = make_worker(source_of(LINES), store, publisher, write_timeout_s=0.02)
+    await asyncio.wait_for(worker.run(), 5)
+    assert worker.stats["written"] == 0
+    assert worker.stats["write_dropped"] == len(expected_events())
+    assert store.attempts == 4  # the first try and three retries, then the batch is dropped
+
+
+async def test_a_dead_critical_task_stops_the_run_so_docker_restarts_the_container():
+    async def endless():
+        for payload in LINES:
+            yield payload
+        await asyncio.Event().wait()
+
+    async def broken_sleep(_seconds: float) -> None:
+        raise RuntimeError("sleep blew up")
+
+    store, publisher = FlakyStore(failures=100), FakePublisher()
+    worker = make_worker(endless(), store, publisher, sleep=broken_sleep)
+    with capture_logs() as logs, pytest.raises(IngestTaskDied):
+        await asyncio.wait_for(worker.run(), 5)
+    died = [entry for entry in logs if entry["event"] == "ingest_task_died"]
+    assert [entry["task"] for entry in died] == ["ingest-writer"]
+    assert any(entry["event"] == "ingest_stopped" for entry in logs)
+
+
+async def test_a_clean_end_of_the_source_is_not_a_failure():
+    store, publisher = InMemoryStore(TEMPLATE), FakePublisher()
+    worker = make_worker(source_of(LINES), store, publisher)
+    await worker.run()
