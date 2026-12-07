@@ -177,21 +177,21 @@ class MaaParser:
         if _is_number(value) and not math.isfinite(value):
             return None
         orig_ms = entry.get("orig_ts")
-        if not _is_number(orig_ms):
-            return None
         try:
             orig_ts = _from_ms(orig_ms)
         except _BadBody:
-            return None
-        skewed = abs(orig_ms - gateway_ms) > MAX_SKEW_MS
+            # no usable source time: keep the value, stamped with the gateway time
+            orig_ts = None
+        skewed = orig_ts is not None and abs(orig_ms - gateway_ms) > MAX_SKEW_MS
+        use_gateway = orig_ts is None or skewed
         station = self.template.station_for_tag(tag)
         return TagPoint(
             asset_path=self._asset_path(equipment, station),
             tag=tag,
             value=value,
             unit=self.template.units.get(tag),
-            quality="uncertain" if skewed else "good",
-            timestamp=gateway_ts if skewed else orig_ts,
+            quality="uncertain" if use_gateway else "good",
+            timestamp=gateway_ts if use_gateway else orig_ts,
             gateway_ts=gateway_ts,
             source=self.source,
             raw_key=raw_key,

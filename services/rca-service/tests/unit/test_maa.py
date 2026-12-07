@@ -255,6 +255,21 @@ def test_source_is_stamped_on_every_event():
     assert {e.source for e in events[1:]} == {"replay"}
 
 
+@pytest.mark.parametrize(
+    "entry", [{"value": 3.5}, {"value": 3.5, "orig_ts": None}, {"value": 3.5, "orig_ts": "x"}]
+)
+def test_missing_orig_ts_falls_back_to_gateway_ts(parser, entry):
+    payload = json.loads(L_DEDUP)
+    payload["data"] = {"e_stacking_separator_tension": [entry]}
+    batch = _only_batch(parser, json.dumps(payload).encode())
+    assert len(batch.items) == 1
+    p = batch.items[0]
+    assert p.value == 3.5
+    assert p.timestamp == p.gateway_ts == _ms(1795090972282)
+    assert p.quality == "uncertain"
+    assert p.clock_skew is False
+
+
 def test_bad_points_are_dropped(parser):
     payload = json.loads(L_DEDUP)
     payload["data"] = {
