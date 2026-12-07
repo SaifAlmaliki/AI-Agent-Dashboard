@@ -81,8 +81,11 @@ class Ewma:
     """Level-shift detector: distance from an exponentially weighted mean, in weighted deviations.
 
     The baseline (mean, variance) is frozen while a sample is flagged, so a step stays flagged until
-    the signal is back inside the band. Known gap (engineer review list): a slow drift is followed
-    by the mean and absorbed by the variance, so it is never flagged.
+    the signal is back inside the band. A level that stays changed is a new normal: once samples
+    have been flagged for `rebaseline_s` of data time in a row, that sample is reported as not
+    flagged (which closes the anomaly there) and the detector re-seeds from its value and warms up
+    again. Known gap (engineer review list): a slow drift is followed by the mean and absorbed by
+    the variance, so it is never flagged.
     """
 
     name: DetectorName = "ewma"
@@ -93,21 +96,34 @@ class Ewma:
         self._mean = 0.0
         self._var = 0.0
         self._seen = 0
+        self._flagged_since: datetime | None = None
+        self._rebaseline = timedelta(seconds=params.rebaseline_s)
 
     def observe(self, ts: datetime, value: float) -> Score | None:
         if self._seen == 0:
-            self._mean = value
-            self._seen = 1
+            self._seed(value)
             return None
         diff = value - self._mean
         score = self._score(diff)
         if score is not None and score.flagged:
-            return score
+            if self._flagged_since is None:
+                self._flagged_since = ts
+            if ts - self._flagged_since < self._rebaseline:
+                return score
+            self._seed(value)
+            return Score(False, score.score, score.direction)
+        self._flagged_since = None
         alpha = self._params.alpha
         self._mean += alpha * diff
         self._var = (1 - alpha) * (self._var + alpha * diff * diff)
         self._seen += 1
         return score
+
+    def _seed(self, value: float) -> None:
+        self._mean = value
+        self._var = 0.0
+        self._seen = 1
+        self._flagged_since = None
 
     def _score(self, diff: float) -> Score | None:
         if self._seen < self._params.min_samples:
@@ -182,9 +198,13 @@ class _Run:
         return self._anomaly(None)
 
     def close(self, at: datetime) -> Anomaly | None:
-        anomaly = self._anomaly(at) if self._open else None
+        anomaly = self._anomaly(self._ended_at(at)) if self._open else None
         self._reset()
         return anomaly
+
+    def _ended_at(self, at: datetime) -> datetime:
+        # guard: a close reported before the anomaly's start never ends it before it started
+        return max(at, self._started_at) if self._started_at is not None else at
 
     def _reset(self) -> None:
         self._streak = 0

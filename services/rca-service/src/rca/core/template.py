@@ -100,6 +100,9 @@ class EwmaParams(BaseModel):
     consecutive: int = 3
     min_samples: int = 60
     min_std: float = 0.01
+    # The baseline is frozen while samples are flagged; after this many seconds of data time
+    # continuously flagged, the detector re-seeds from the current value and warms up again.
+    rebaseline_s: float = Field(default=1800, gt=0)
 
 
 class ThresholdParams(BaseModel):

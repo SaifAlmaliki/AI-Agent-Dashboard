@@ -200,6 +200,8 @@ def test_detector_params_have_a_std_floor(tpl):
     assert rule is not None and rule.zscore is not None and rule.ewma is not None
     assert (rule.zscore.min_std, rule.ewma.min_std) == (0.01, 0.01)
     assert ZScoreParams(min_std=0).min_std == 0
+    assert rule.ewma.rebaseline_s == 1800
+    assert EwmaParams(rebaseline_s=60).rebaseline_s == 60
     assert EwmaParams(min_std=0.5).min_std == 0.5
 
 

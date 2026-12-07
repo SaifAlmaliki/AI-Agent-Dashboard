@@ -417,3 +417,55 @@ def test_ten_sigma_step_of_a_noisy_signal_is_still_flagged(template: StackerTemp
     assert feed(engine, TAG, noise(100)) == []
     emitted = feed(engine, TAG, [11.0] * 3, start=100)
     assert {a.detector for a in emitted} == {"zscore", "ewma"}
+
+
+def test_ewma_rebaselines_after_a_held_level_shift(template: StackerTemplate):
+    engine = ewma_only(template)
+    assert feed(engine, TAG, noise(100)) == []
+    held = noise(2400, seed=7, mean=11.0)  # 10 sigma step, held for 40 min
+    (opened,) = feed(engine, TAG, held[:3], start=100)
+    assert opened.started_at == at(100)
+    assert feed(engine, TAG, held[3:1800], start=103) == []
+    (closed,) = feed(engine, TAG, held[1800:1801], start=1900)
+    assert closed.id == opened.id
+    assert closed.ended_at == at(1900)  # first flagged sample + rebaseline_s
+    assert closed.ended_at >= closed.started_at
+    # re-seeded at the new level: warm-up, then inside the band; no repeat anomaly
+    assert feed(engine, TAG, held[1801:], start=1901) == []
+
+
+def test_ewma_does_not_repeat_after_a_stop_at_the_shifted_level(template: StackerTemplate):
+    engine = ewma_only(template)
+    feed(engine, TAG, noise(100))
+    emitted = feed(engine, TAG, noise(2400, seed=7, mean=11.0), start=100)
+    assert [a.ended_at is None for a in emitted] == [True, False]
+    assert engine.stop_running(at(2500)) == []
+    assert feed(engine, TAG, noise(300, seed=8, mean=11.0), start=3000) == []
+
+
+def test_ewma_rebaseline_reseeds_the_detector():
+    params = EwmaParams(
+        alpha=0.5, min_samples=2, sigma=1.0, consecutive=1, min_std=0.5, rebaseline_s=10
+    )
+    detector = Ewma(params)
+    detector.observe(at(0), 0.0)
+    detector.observe(at(1), 2.0)  # mean = 1, var = 1
+    flagged = detector.observe(at(2), 4.0)
+    assert flagged is not None and flagged.flagged
+    still = detector.observe(at(11), 4.0)
+    assert still is not None and still.flagged  # 9 s into the flagged run
+    cut = detector.observe(at(12), 4.0)  # 10 s into the flagged run: re-baseline
+    assert cut is not None and not cut.flagged
+    assert cut.score == pytest.approx(flagged.score)
+    assert detector.observe(at(13), 4.1) is None  # warming up again from mean = 4.0
+    inside = detector.observe(at(14), 4.2)
+    assert inside is not None and not inside.flagged
+
+
+def test_stop_running_never_ends_before_the_start(template: StackerTemplate):
+    engine = zscore_only(template)
+    feed(engine, TAG, noise(60))
+    (opened,) = feed(engine, TAG, [20.0] * 3, start=60)
+    (closed,) = engine.stop_running(at(30))
+    assert closed.id == opened.id
+    assert closed.ended_at == opened.started_at
