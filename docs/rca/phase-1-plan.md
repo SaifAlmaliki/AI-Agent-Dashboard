@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Stacker data flows read-only from MQTT (Cybus, or the 19 Nov CSV replayed into a local broker) into Timescale and a live WebSocket, and blyzk shows the Stacking-area overview (all 32 stackers, only 13 clickable), a stacker-13 station page and live trends.
+**Goal:** Stacker data flows read-only from MQTT (Cybus, or the 19 Nov CSV replayed into a local broker) into Timescale and a live WebSocket, and blyzk shows the Stacking-area overview (all 32 stackers, only 7 clickable), a stacker-7 station page and live trends.
 
 **Architecture:** One `uv` project in `services/rca-service` with shared Pydantic models and three entrypoints run as separate containers: `ingest-mqtt` (MQTT → parse → Timescale + internal bus), `collector-opcua` (built, off by default) and `rca-api` (FastAPI REST + WebSocket; subscribes to the internal bus for state and fan-out). Next.js reaches rca-api only through its own route handlers (signed 60 s JWT); the browser opens the WebSocket with a short-lived token from `/api/rca/stream-token`.
 
@@ -20,7 +20,7 @@
 - Point time = `orig_ts` when `|orig_ts − gateway_ts| ≤ 300 000 ms`, else `gateway_ts` with `quality="uncertain"` and `clock_skew=True`.
 - Freshness window 300 s. Retention `RETENTION_DAYS=14`.
 - PackML (ISA-TR88): running = 6; stopped = 2, 7, 8, 9, 10, 11; suspended = 1, 3, 4, 5, 12, 13, 14, 15 or mode 2/3; unconfirmed = stale or no PackML seen. Fallback without PackML: both cut counters unchanged > 60 s → stopped; last type-34 `mode` not `automatic` → suspended.
-- Overview: stackers 1–32 (`TWIN_OVERVIEW_SCOPE=stacking:*`); full process values and the detail page only for `TWIN_RCA_SCOPE=stacking:13`.
+- Overview: stackers 1–32 (`TWIN_OVERVIEW_SCOPE=stacking:*`); full process values and the detail page only for `TWIN_RCA_SCOPE=stacking:7`.
 - "Now" in every "last N hours" query is the **source clock**: wall clock in `live` mode, latest ingested event time in `replay` mode.
 - JWT: HS256, secret `RCA_SHARED_SECRET` (≥ 32 bytes), claims `sub`, `name`, `role`, `iat`, `exp` (+60 s), `iss="blyzk"`, `aud="rca-api"`, leeway 5 s.
 - Next.js: Server Components by default; shadcn components from `components/ui`; theme tokens, no inline colours; `RouteContext`-style `params: Promise<…>`; no `NEXT_PUBLIC_` for rca URLs (frozen at build).
@@ -55,7 +55,7 @@ services/rca-service/
     api/routers/health.py  meta.py  assets.py  tags.py  series.py  alarms.py  stream.py
     workers/ingest_mqtt.py  workers/collector_opcua.py  workers/bus_consumer.py
   tests/conftest.py
-  tests/fixtures/maa_stacker13.jsonl  tests/fixtures/jwt_vector.json  tests/fixtures/mini_bronze.py
+  tests/fixtures/maa_stacker7.jsonl  tests/fixtures/jwt_vector.json  tests/fixtures/mini_bronze.py
   tests/unit/…  tests/integration/…  (integration tests marked `integration`, need Docker)
   openapi.json                            exported contract, committed
 infra/db/init.sql  infra/mosquitto/mosquitto.conf  infra/opcua-sim/Dockerfile
@@ -80,7 +80,7 @@ Python commands run from `services/rca-service`. Unit tests: `uv run pytest test
 
 **Interfaces:**
 - Produces: `Settings` (pydantic-settings, `env_file=".env"`), `get_settings() -> Settings` (lru-cached), `create_app(settings: Settings | None = None) -> FastAPI`, `configure_logging(level: str) -> None` (structlog JSON to stdout).
-- `Settings` fields (env names verbatim): `RCA_DATABASE_URL: str`, `RCA_SHARED_SECRET: SecretStr` (min 32 chars), `TWIN_SOURCE_MODE: Literal["live","replay"]="live"`, `TWIN_OVERVIEW_SCOPE="stacking:*"`, `TWIN_RCA_SCOPE="stacking:13"`, `RETENTION_DAYS=14`, `FRESHNESS_S=300`, `MQTT_HOST`, `MQTT_PORT=1883`, `MQTT_USERNAME|None`, `MQTT_PASSWORD: SecretStr|None`, `MQTT_CLIENT_ID="blyzk-twin-ingest"`, `MQTT_TOPICS="maa/#"` (comma list), `MQTT_TLS_CA|None`, `MQTT_TLS_CERT|None`, `MQTT_TLS_KEY|None`, `BUS_HOST="mosquitto"`, `BUS_PORT=1883`, `BUS_USERNAME|None`, `BUS_PASSWORD|None`, `OPCUA_ENABLED=False`, `OPCUA_ENDPOINT|None`, `OPCUA_SECURITY_POLICY="None"`, `OPCUA_SECURITY_MODE="None"`, `OPCUA_CLIENT_CERT|None`, `OPCUA_CLIENT_KEY|None`, `OPCUA_SERVER_CERT|None`, `OPCUA_USERNAME|None`, `OPCUA_PASSWORD|None`, `OPCUA_NODES_FILE|None`, `TEMPLATE_PATH="config/stacker.yaml"`, `LOG_LEVEL="INFO"`.
+- `Settings` fields (env names verbatim): `RCA_DATABASE_URL: str`, `RCA_SHARED_SECRET: SecretStr` (min 32 chars), `TWIN_SOURCE_MODE: Literal["live","replay"]="live"`, `TWIN_OVERVIEW_SCOPE="stacking:*"`, `TWIN_RCA_SCOPE="stacking:7"`, `RETENTION_DAYS=14`, `FRESHNESS_S=300`, `MQTT_HOST`, `MQTT_PORT=1883`, `MQTT_USERNAME|None`, `MQTT_PASSWORD: SecretStr|None`, `MQTT_CLIENT_ID="blyzk-twin-ingest"`, `MQTT_TOPICS="maa/#"` (comma list), `MQTT_TLS_CA|None`, `MQTT_TLS_CERT|None`, `MQTT_TLS_KEY|None`, `BUS_HOST="mosquitto"`, `BUS_PORT=1883`, `BUS_USERNAME|None`, `BUS_PASSWORD|None`, `OPCUA_ENABLED=False`, `OPCUA_ENDPOINT|None`, `OPCUA_SECURITY_POLICY="None"`, `OPCUA_SECURITY_MODE="None"`, `OPCUA_CLIENT_CERT|None`, `OPCUA_CLIENT_KEY|None`, `OPCUA_SERVER_CERT|None`, `OPCUA_USERNAME|None`, `OPCUA_PASSWORD|None`, `OPCUA_NODES_FILE|None`, `TEMPLATE_PATH="config/stacker.yaml"`, `LOG_LEVEL="INFO"`.
 - Routes: `GET /v1/health -> {"status":"ok"}`.
 
 - [ ] **Step 1: Write `pyproject.toml`** — `requires-python = ">=3.11"`, package `rca` under `src/`, runtime deps from Tech Stack, dev group `pytest`, `pytest-asyncio`, `httpx`, `ruff`. `[tool.pytest.ini_options]`: `asyncio_mode="auto"`, `markers=["integration: needs docker compose services"]`, `addopts="-m 'not integration'"`. Run `uv sync` → creates `uv.lock`.
@@ -92,7 +92,7 @@ def test_settings_reads_env(monkeypatch):
     monkeypatch.setenv("RCA_DATABASE_URL", "postgresql+asyncpg://u:p@h/twin")
     monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)
     s = Settings()
-    assert s.TWIN_RCA_SCOPE == "stacking:13" and s.RETENTION_DAYS == 14 and s.OPCUA_ENABLED is False
+    assert s.TWIN_RCA_SCOPE == "stacking:7" and s.RETENTION_DAYS == 14 and s.OPCUA_ENABLED is False
 
 def test_settings_rejects_short_secret(monkeypatch):
     monkeypatch.setenv("RCA_SHARED_SECRET", "short")
@@ -126,9 +126,9 @@ async def test_health(client):  # conftest: httpx.AsyncClient(transport=ASGITran
   - `BusEvent = Annotated[TagBatch | AlarmEvent | ModeEvent, Field(discriminator="kind")]` where every event model has `kind: Literal["tags"|"alarm"|"mode"]` and `TagBatch(kind="tags", items: list[TagPoint])`.
   - `StackerTemplate` loaded by `load_template(path: Path) -> StackerTemplate` with: `area_code="OP100"`, `area_name="Stacking area"`, `site="de.sz"`, `stacker_count=32`, `aliases: dict[str,str]`, `alias_prefixes=["deprecated_"]`, `stations: list[StationRule(code, name, tag_pattern, alarm_pattern)]`, `packml: PackmlMap(state_tag="machine_packml_state", mode_tag="machine_packml_mode", running, stopped, suspended, suspended_modes)`, `counter_tags=["anode_cut_count","cathode_cut_count"]`, `counter_stall_s=60`, `units: dict[str,str]` (empty initially).
   - `StackerTemplate.station_for_tag(tag: str) -> str` and `.station_for_alarm(text: str) -> str` (first match, default `"M"`); `.canonical_tag(raw_key: str) -> str`.
-  - `Scope.parse("stacking:13") -> Scope`, `Scope.matches(stacker: int) -> bool` (`stacking:*` matches all; `stacking:1,13` a list).
+  - `Scope.parse("stacking:7") -> Scope`, `Scope.matches(stacker: int) -> bool` (`stacking:*` matches all; `stacking:1,13` a list).
   - `SourceClock(mode)`: `.observe(ts: datetime) -> None`, `.now() -> datetime` (wall clock in live; max observed in replay; wall clock until first observation).
-- `config/stacker.yaml` stations (initial, on the engineer review list): `A` Anode feed `^anode_` / `GVL_A\.`; `K` Cathode feed `^cathode_` / `GVL_K\.`; `C` C stacking `^c_stacking_` / `GVL_C\.|^[A-Z]/C stacking`; `D` likewise; `E` likewise; `G` Robot `^robot_` / `GVL_G\.`; `M` Machine (default: `machine_*`, `*_production_rate`, belts).
+- `config/stacker.yaml` stations (initial, on the engineer review list): `A` Anode feed `^anode_` / `GVL_A\.`; `K` Cathode feed `^cathode_` / `GVL_K\.`; `C` C stacking `^c_stacking_` / `(?i)GVL_C\.|/C[ _-]?stacking`; `D` and `E` likewise (stacker 7 writes `Alarm/E-stacking_…`, `Alarm/C stacking_…`, stacker 13 writes `W/D stacking_…GVL_D.…`); `G` Robot `^robot_` / `GVL_G\.`; `M` Machine (default: `machine_*`, `*_production_rate`, belts).
 
 - [ ] **Step 1: Write failing tests**
 
@@ -141,9 +141,11 @@ def test_station_for_tag(tpl):
 def test_station_for_alarm(tpl):
     assert tpl.station_for_alarm("W/D stacking_Tape cutter usage count approaching upper limitGVL_D.Information061") == "D"
     assert tpl.station_for_alarm("A/Robot system failure/GVL_G.Alm_Motor000") == "G"
+    assert tpl.station_for_alarm("Alarm/E-stacking_No.1 separator unwinding correction motor limit alarm") == "E"
+    assert tpl.station_for_alarm("Alarm/C stacking_camera not on / DE: Stacking - Kamera nicht on") == "C"
     assert tpl.station_for_alarm("A/The negative belt 4 has exceeded the deviation correction range") == "M"
 def test_scope():
-    assert Scope.parse("stacking:*").matches(27) and Scope.parse("stacking:13").matches(13) and not Scope.parse("stacking:13").matches(12)
+    assert Scope.parse("stacking:*").matches(27) and Scope.parse("stacking:7").matches(7) and not Scope.parse("stacking:7").matches(12)
 def test_bus_event_roundtrip():
     e = AlarmEvent(...); assert TypeAdapter(BusEvent).validate_json(e.model_dump_json()) == e
 def test_replay_clock_follows_events():
@@ -157,29 +159,29 @@ def test_replay_clock_follows_events():
 ### Task 3: MAA envelope parser
 
 **Files:**
-- Create: `src/rca/connectors/maa.py`, `tests/fixtures/maa_stacker13.jsonl`, `tests/unit/test_maa.py`
+- Create: `src/rca/connectors/maa.py`, `tests/fixtures/maa_stacker7.jsonl`, `tests/unit/test_maa.py`
 
 **Interfaces:**
 - Consumes: Task 2 models, `StackerTemplate`, `Scope`.
 - Produces:
-  - `parse_equipment(source_id: str) -> Equipment | None` — `"de.sz.cp:1.stacking:13.continuous-data"` → `Equipment(site="de.sz", area="cp", machine_type="stacking", number=13, unit="continuous-data")`; non-stacking or unparsable → `None`.
+  - `parse_equipment(source_id: str) -> Equipment | None` — `"de.sz.cp:1.stacking:7.continuous-data"` → `Equipment(site="de.sz", area="cp", machine_type="stacking", number=7, unit="continuous-data")`; non-stacking or unparsable → `None`.
   - `MaaParser(template, overview_scope: Scope, rca_scope: Scope, source: Source)` with `.parse(payload: bytes) -> ParseResult(events: list[BusEvent], skipped: str | None)` and `.stats -> Counter[str]` of skip reasons: `"not_json"`, `"too_large"` (> 1 048 576 bytes), `"no_meta"`, `"mes_answer"` (`interface_class_id != 0`), `"not_stacking"`, `"out_of_scope"`, `"unsupported_type"` (anything but 33, 34, 46), `"bad_body"`.
-  - Asset path: `f"{site}/{area}/stacking/{number}/{station}"`, e.g. `de.sz/cp/stacking/13/E`.
+  - Asset path: `f"{site}/{area}/stacking/{number}/{station}"`, e.g. `de.sz/cp/stacking/7/E`.
   - Type 46 bodies `data: {raw_key: [{value, name?, orig_ts}]}` → one `TagBatch`; only for stackers in `rca_scope`, **except** the PackML tags and the counter tags, which are kept for every stacker in `overview_scope` (the overview needs them).
   - Type 33 → `AlarmEvent` for `overview_scope` (alarm_type from `alert_type`, time from `alert_timestamp` if parsable else `gateway_ts`).
   - Type 34 → `ModeEvent` (`mode_state` `mode_activated` → `"activated"`).
   - Dedup inside one message: same `(canonical tag, timestamp)` keeps one point, preferring the non-deprecated key.
 
-- [ ] **Step 1: Write the fixture** — 12 JSONL lines covering: a type-46 stacker-13 message with `deprecated_e_stacking_separator_tension` **and** `e_stacking_separator_tension` at the same `orig_ts`; a type-46 with a point lacking `name`; a PackML change `machine_packml_state` value 2 then 6; a type-46 from stacker 8 with a separator tension (out of RCA scope) and a PackML value (kept); a type-33 active and reset on stacker 13 (`alert_number` 11024); a MES answer (`interface_class_id` 1); a type-34 `mode_activated` `manual`; a type-58; a skewed point (`orig_ts` 400 s after `gateway_ts`); a non-stacking source `de.sz.fa:1.final-seal:1.machine`.
+- [ ] **Step 1: Write the fixture** — 12 JSONL lines covering: a type-46 stacker-7 message with `deprecated_e_stacking_separator_tension` **and** `e_stacking_separator_tension` at the same `orig_ts`; a type-46 with a point lacking `name`; a PackML change `machine_packml_state` value 2 then 6; a type-46 from stacker 8 with a separator tension (out of RCA scope) and a PackML value (kept); a type-33 active and reset on stacker 7 (`alert_number` 51176); a MES answer (`interface_class_id` 1); a type-34 `mode_activated` `manual`; a type-58; a skewed point (`orig_ts` 400 s after `gateway_ts`); a non-stacking source `de.sz.fa:1.final-seal:1.machine`.
 - [ ] **Step 2: Write failing tests**
 
 ```python
-def test_parse_equipment(): assert parse_equipment("de.sz.cp:1.stacking:13.continuous-data").number == 13
-def test_type46_to_tagbatch(parser, lines): ...  # asset_path "de.sz/cp/stacking/13/E", tag "e_stacking_separator_tension", source "mqtt"
+def test_parse_equipment(): assert parse_equipment("de.sz.cp:1.stacking:7.continuous-data").number == 7
+def test_type46_to_tagbatch(parser, lines): ...  # asset_path "de.sz/cp/stacking/7/E", tag "e_stacking_separator_tension", source "mqtt"
 def test_deprecated_alias_dedup(parser, lines): assert len([p for p in batch.items if p.tag == "e_stacking_separator_tension"]) == 1
 def test_clock_skew_marks_uncertain(parser, lines): assert p.quality == "uncertain" and p.clock_skew and p.timestamp == p.gateway_ts
 def test_out_of_rca_scope_keeps_only_state_tags(parser, lines): assert {p.tag for p in batch8.items} == {"machine_packml_state"}
-def test_alarm_and_mode(parser, lines): ...  # AlarmEvent station "M", stacker 13, state "active"; ModeEvent mode "manual", state "activated"
+def test_alarm_and_mode(parser, lines): ...  # AlarmEvent station "M", stacker 7, state "active"; ModeEvent mode "manual", state "activated"
 @pytest.mark.parametrize("payload,reason", [(b"{", "not_json"), (b"x" * 1_048_577, "too_large"), (b'{"data":{}}', "no_meta"), (MES_ANSWER, "mes_answer"), (TYPE58, "unsupported_type"), (FINAL_SEAL, "not_stacking")])
 def test_parse_rejects(parser, payload, reason): r = parser.parse(payload); assert r.events == [] and r.skipped == reason and parser.stats[reason] == 1
 ```
@@ -231,7 +233,7 @@ async def test_latest_state_inputs(store)  # last packml 6 after 2 → packml_st
   - `warm(stacker: int, inputs: StateInputs) -> None`.
   - `active_alarms` = active minus reset per `(stacker, alert_number)`; `top_alarm` = text of the most recent still-active `alarm`-type alarm.
 
-- [ ] **Step 1: Write failing tests** with the observed stacker-13 sequence
+- [ ] **Step 1: Write failing tests** with the observed stacker-7 sequence
 
 ```python
 def test_packml_sequence(): # 2 → 4 → 6 → 11 → 6
@@ -253,7 +255,7 @@ def test_since_is_transition_time()
 
 **Interfaces:**
 - Produces:
-  - `bus_topic(event: BusEvent) -> str` — `twin/v1/{asset_path}/{kind}` (asset path for a `TagBatch` = its first item's stacker path `de.sz/cp/stacking/13`).
+  - `bus_topic(event: BusEvent) -> str` — `twin/v1/{asset_path}/{kind}` (asset path for a `TagBatch` = its first item's stacker path `de.sz/cp/stacking/7`).
   - `BusPublisher(settings)` async context manager: `.publish(events: Sequence[BusEvent]) -> None` (aiomqtt to `BUS_HOST`, QoS 0, JSON `model_dump_json()`).
   - `bus_subscribe(settings) -> AsyncIterator[BusEvent]` (topic `twin/v1/#`, reconnect with backoff).
   - `StreamMessage` union sent to browsers: `{"type":"hello","source_mode":…,"states":[StackerState]}`, `{"type":"tags","items":[TagPoint]}`, `{"type":"alarm","item":AlarmEvent}`, `{"type":"mode","item":ModeEvent}`, `{"type":"state","item":StackerState}`, `{"type":"lagged","dropped":int}`.
@@ -285,12 +287,12 @@ Integration: publish one `AlarmEvent` through `BusPublisher` and receive it from
 - [ ] **Step 1: Failing unit tests** with a fake async source, `InMemoryStore` and a fake publisher
 
 ```python
-async def test_worker_writes_and_publishes(): # 12 fixture lines → store has the stacker-13 points; publisher saw the same events
+async def test_worker_writes_and_publishes(): # 12 fixture lines → store has the stacker-7 points; publisher saw the same events
 async def test_worker_survives_bad_payloads(): # interleave b"{" and MES answers → run() completes; stats["skipped"]["not_json"] == 1
 async def test_worker_retries_then_drops_batch(): # store.write raises 4× → stats["write_dropped"] == batch length, later batches still written
 async def test_mqtt_source_has_no_publish(): assert not hasattr(MqttSource, "publish")
 ```
-Integration: publish the fixture lines to Mosquitto `maa/test`, run the worker 3 s against `TimescaleStore`, assert `list_tags("de.sz/cp/stacking/13")` is non-empty.
+Integration: publish the fixture lines to Mosquitto `maa/test`, run the worker 3 s against `TimescaleStore`, assert `list_tags("de.sz/cp/stacking/7")` is non-empty.
 - [ ] **Step 2–4:** fail → implement → pass.
 - [ ] **Step 5: Commit** `feat(rca): read-only MQTT ingest worker`
 
@@ -362,7 +364,7 @@ Integration (`docker compose --profile opcua up -d opcua-sim`): `OpcuaSource` yi
   - `GET /series?asset=&tags=a,b&start=&end=&step_s= -> list[Series]` — ≤ 10 tags (422 otherwise), `step_s` raised so each series has ≤ 5 000 buckets; `start`/`end` default to the last hour of the source clock.
   - `GET /alarms?stacker=&hours=24&type=&limit=200 -> list[AlarmEvent]` (limit ≤ 1 000)
   - `GET /alarms/per-stacker?hours=24 -> list[StackerAlarmCount(stacker, count)]`
-  - `GET /alarms/top?stacker=13&hours=24&limit=5&buckets=24 -> list[TopAlarm]`
+  - `GET /alarms/top?stacker=7&hours=24&limit=5&buckets=24 -> list[TopAlarm]`
   - `WS /stream?token=&assets=<comma list>` — first message `hello` with all states, then hub messages.
 - `jwt_vector.json`: `{secret, header, payload, token}` — a fixed token both the Python and TS tests verify.
 - `python -m rca.api.export_openapi > openapi.json`.
@@ -372,7 +374,7 @@ Integration (`docker compose --profile opcua up -d opcua-sim`): `OpcuaSource` yi
 ```python
 def test_verify_vector(): assert verify_token(v["token"], v["secret"], now=v["payload"]["iat"] + 10).sub == v["payload"]["sub"]
 def test_rejects_expired_wrong_aud_wrong_secret()
-async def test_assets_lists_32_with_13_clickable(client): assert len(body["stackers"]) == 32 and [s["number"] for s in body["stackers"] if s["in_rca_scope"]] == [13]
+async def test_assets_lists_32_with_7_clickable(client): assert len(body["stackers"]) == 32 and [s["number"] for s in body["stackers"] if s["in_rca_scope"]] == [7]
 async def test_stacker_detail_404_outside_scope(client): assert (await client.get("/v1/assets/12", headers=auth)).status_code == 404
 async def test_series_rejects_11_tags(client)
 async def test_requires_token(client): assert (await client.get("/v1/assets")).status_code == 401
@@ -397,7 +399,7 @@ async def test_stream_rejects_bad_token(ws_client)  # close code 1008
 - README: setup with uv and Docker, every env var, connecting a real broker (Cybus host, TLS CA / client cert, least-privilege read-only MQTT user with subscribe ACL only), connecting an OPC UA server later (policy, certs, pinning, read-only account), running the replay. Note: Docker Desktop must be running.
 - `THIRD_PARTY_NOTICES.md`: the seven repos from PLAN.md §11 with licence, URL, commit where pinned, and what is used (patterns only / simulator image / dependency).
 
-- [ ] **Step 1:** Write the files. **Step 2:** `docker compose up -d db mosquitto migrate rca-api ingest-mqtt` → `curl http://127.0.0.1:8080/v1/health` returns `{"status":"ok"}`. **Step 3:** `make replay` (or `scripts/dev-replay.ps1`) with `TWIN_SOURCE_MODE=replay` → after 60 s, `GET /v1/assets` (with a dev token from `python -m rca.core.auth dev-token`) shows stacker 13 not `unconfirmed`. **Step 4:** `uv run pytest -m integration -q` → PASS.
+- [ ] **Step 1:** Write the files. **Step 2:** `docker compose up -d db mosquitto migrate rca-api ingest-mqtt` → `curl http://127.0.0.1:8080/v1/health` returns `{"status":"ok"}`. **Step 3:** `make replay` (or `scripts/dev-replay.ps1`) with `TWIN_SOURCE_MODE=replay` → after 60 s, `GET /v1/assets` (with a dev token from `python -m rca.core.auth dev-token`) shows stacker 7 not `unconfirmed`. **Step 4:** `uv run pytest -m integration -q` → PASS.
 - [ ] **Step 5: Commit** `chore(rca): compose stack, replay script, README and notices`
 
 ### Task 12: Next.js contract, token and BFF routes
@@ -439,15 +441,15 @@ async def test_stream_rejects_bad_token(ws_client)  # close code 1008
 - Modify: `components/dashboard/app-sidebar.tsx` (new `SidebarGroup` labelled "Plant" with Overview `/dashboard/plant` (icon `Factory`) and Live trends `/dashboard/plant/trends` (icon `Activity`), same `NAV_ITEM_CLASS`), `components/dashboard/dashboard-header.tsx` (`pathname.startsWith("/dashboard/plant")` → "Plant")
 
 **Behaviour (from the spec and the approved mock):**
-- Overview server component: `requireUser()`, then `rcaFetch` for `meta`, `assets`, `alarms/per-stacker?hours=24`, `alarms/top?stacker=13&hours=24` in parallel; any failure → `<PlantUnavailable />`. Client children get initial data and update from `useRcaStream`.
+- Overview server component: `requireUser()`, then `rcaFetch` for `meta`, `assets`, `alarms/per-stacker?hours=24`, `alarms/top?stacker=7&hours=24` in parallel; any failure → `<PlantUnavailable />`. Client children get initial data and update from `useRcaStream`.
 - Header row: eyebrow "Battery manufacturing / OP100", title "Stacking area", `<SourceBadge meta>` (Live with a pulsing dot, or Replay with the replayed date), `<ReadonlyBadge>`.
-- `<StackerGrid>`: 8 × 4 tiles numbered 01–32, counts row (Running / Stopped / Suspended / No data), "32 mapped · {freshness}". Tile 13 is a `Link` to `/dashboard/plant/stackers/13` with a focus ring; other tiles are non-interactive with `Tooltip` "Not in pilot" and `aria-disabled`. Each tile shows number + status icon, ≥ 44 px tall.
+- `<StackerGrid>`: 8 × 4 tiles numbered 01–32, counts row (Running / Stopped / Suspended / No data), "32 mapped · {freshness}". Tile 7 is a `Link` to `/dashboard/plant/stackers/7` with a focus ring; other tiles are non-interactive with `Tooltip` "Not in pilot" and `aria-disabled`. Each tile shows number + status icon, ≥ 44 px tall.
 - `<AlarmsPerStacker>`: horizontal bars of the top 8 stackers by count (last 24 h of the source clock), total above.
-- `<TopAlarms>`: five rows for stacker 13 — alert number, station + text, a 24-cell heat strip (`buckets`), count.
+- `<TopAlarms>`: five rows for stacker 7 — alert number, station + text, a 24-cell heat strip (`buckets`), count.
 - Stacker page: 404 unless `stacker` is in `meta.rca_stackers`; state header, `<StationList>` (stations with tags and live last values from the stream), link "Open trends" → `/dashboard/plant/trends?asset=<station path>`.
 
-- [ ] **Step 1:** Implement. **Step 2:** `npm run build` → success. **Step 3: Browser check** with the replay running: overview shows 32 tiles, stacker 13 not "No data", only 13 clickable (keyboard Tab reaches only tile 13), alarm bars and top alarms filled, Replay badge visible; dark mode tokens readable; at 390 px width the grid wraps to 4 columns without overflow. Stop rca-api → page shows the unavailable message, no crash.
-- [ ] **Step 4: Commit** `feat(plant): stacking area overview and stacker 13 page`
+- [ ] **Step 1:** Implement. **Step 2:** `npm run build` → success. **Step 3: Browser check** with the replay running: overview shows 32 tiles, stacker 7 not "No data", only 7 clickable (keyboard Tab reaches only tile 7), alarm bars and top alarms filled, Replay badge visible; dark mode tokens readable; at 390 px width the grid wraps to 4 columns without overflow. Stop rca-api → page shows the unavailable message, no crash.
+- [ ] **Step 4: Commit** `feat(plant): stacking area overview and stacker 7 page`
 
 ### Task 15: Live trends
 
@@ -455,7 +457,7 @@ async def test_stream_rejects_bad_token(ws_client)  # close code 1008
 - Create: `components/plant/trend-chart.tsx`, `components/plant/tag-picker.tsx`, `app/dashboard/(workspace)/plant/trends/page.tsx`
 
 **Interfaces:**
-- Page reads `searchParams: Promise<{ asset?: string; tags?: string }>`; default asset `de.sz/cp/stacking/13`; loads `tags?asset=` and `series` for the chosen tags (default: the three separator tensions); range buttons 15 min / 1 h / 6 h (source clock).
+- Page reads `searchParams: Promise<{ asset?: string; tags?: string }>`; default asset `de.sz/cp/stacking/7`; loads `tags?asset=` and `series` for the chosen tags (default: the three separator tensions); range buttons 15 min / 1 h / 6 h (source clock).
 - `<TrendChart series anomalyBands={[]} />` — recharts `LineChart` via `components/ui/chart.tsx`, one line per tag (≤ 10), `Brush` for zoom, `ReferenceArea` for each band (`{start, end, tag?}`; empty until Phase 2), live points appended from `useRcaStream({ assets: [asset] })` and trimmed to the window.
 - `<TagPicker>`: searchable list (existing `combobox`/`command`) grouped by station, max 10 selected; selection is kept in the URL.
 

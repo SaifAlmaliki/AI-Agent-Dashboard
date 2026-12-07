@@ -20,8 +20,9 @@ internet at the same time. If OpenRouter is unreachable, the RCA still returns t
 **Users:** operators and engineers use the laptop's own browser. The Compose stack binds to localhost only; serving other
 devices on the plant LAN (TLS reverse proxy) is a later option, not built now.
 
-**Pilot scope:** stacker 13 (`de.sz.cp:1.stacking:13.*`). The overview shows all 32 stackers; only stacker 13 is clickable
-and analysed. Everything is configured per stacker type, so widening the scope is a config change.
+**Pilot scope:** stacker 7 (`de.sz.cp:1.stacking:7.*`). The overview shows all 32 stackers; only stacker 7 is clickable
+and analysed. Everything is configured per stacker type, so widening the scope is a config change. Stacker 7 replaced the
+first pick, stacker 13, on 2026-12-07 after a stop-by-stop comparison of all stackers (section 3).
 
 ## 2. Goals, non-goals, anti-goals
 
@@ -61,14 +62,30 @@ Anti-goals (a failure even if it works)
 | Tooling | No `make` on the dev machine; Python 3.13, Docker 29, Compose v5, Node 24 | `Makefile` plus `scripts/demo-rca.ps1`; both call `python -m rca.demo` |
 | Data | `nov 19 all signals/_Clone__MAA_Query.csv` (5.4 GB, 2.04 M rows, not time-sorted), now git-ignored | Replay needs a one-time prepare step (filter + sort) |
 
-### What the data says about stacker 13 (scan of the CSV)
+### What the data says (scans of the CSV, 2026-12-07)
 - Type 46 bodies: `data: { "<tag_key>": [ {value, name?, orig_ts}, … ] }`, several tags per message, mostly `deprecated_…`
   keys (e.g. `deprecated_e_stacking_separator_tension`, `deprecated_anode_unwinding_tension`, cut counts, pipe air speeds).
   Setpoint and limits are 0 on this stream. `orig_ts` can differ from `gateway_ts` by tens of seconds.
+- `machine_packml_state` / `machine_packml_mode` are published on change by the stackers and other cp machines.
 - Type 33 alarms: `alert_number, alert_type (alarm|info|warning), alert_text, alert_state (active|reset), alert_timestamp`.
-  Stacker 13: 3,648 activations in 6 h. Top: hot-knife usage exceeded (E), negative belt 2 and 4 over the deviation-correction limit.
-- Stations are encoded in tag keys and alarm texts: A (anode), C, D, E stacking (`GVL_E…`, `E stacking_…`).
+- Stations are encoded in tag keys and alarm texts: A (anode feed), cathode feed, C, D, E stacking, G robot (`GVL_E…`, `E stacking_…`).
 - Stackers 6, 11, 14–20, 26, 27 are silent in this window; 21–28 publish only `machine` and `continuous-data`.
+
+**Why stacker 7.** Stops = PackML leaving Execute for ≥ 30 s. "Signal precursor" = a non-counter tag whose mean in the
+2 or 5 min before the stop is ≥ 3σ from the 30 min before that. "Lift" = how much more often an `alarm`-class alarm
+appears in the 2 min before a stop than in a random 2-min window.
+
+| Stacker | Process tags | Stops ≥ 30 s | Stop minutes | Real alarm before stop | Signal precursor | Recurring stop alarms |
+|---|---|---|---|---|---|---|
+| **7** | 26 | **32** | 255 | 23 | **9** (separator tension C 5, E 3, D 1) | E separator unwinding correction motor limit (51176, lift 4.3, 3 stops), E motor wrong position (52186, 2), suction-cup vacuum C/D |
+| 4 | 24 | 22 | 137 | 21 | 4 | Mostly camera-not-on alarms (integration noise) and tape surplus |
+| 3 | 25 | 15 | 43 | 15 | 4 | Tape surplus |
+| 13 | 16 | 9 | 28 | 9 | 3 (D separator tension) | Each stop has a different one-off motor fault; its belt-deviation alarms fire constantly and don't separate stops from running |
+
+Stacker 7 has the most stops to learn from, the richest signals (traction pressures and remaining material too — the
+Material branch of 6M), separator tension precursors on 9 stops, and failure modes that repeat. Caveats: four stops last
+31–82 min and are probably planned or integration holds; camera-not-on alarms look like commissioning configuration.
+Both are on the engineer's review list.
 
 ## 4. Architecture
 
@@ -105,7 +122,7 @@ may use MCP later for on-demand reads. The IndustriAgents mock plant is still us
 ## 5. Data model (rca-service, Pydantic v2 — source of truth for the TS types)
 
 - `TagPoint {asset_path, tag, value: float|str|bool, unit?, quality: good|uncertain|bad, timestamp, source_ts?, gateway_ts,
-  source: mqtt|opcua|replay, raw_key}`. `asset_path` is UNS-style: `de.sz/cp/stacking/13/E`. `timestamp` is `orig_ts`
+  source: mqtt|opcua|replay, raw_key}`. `asset_path` is UNS-style: `de.sz/cp/stacking/7/E`. `timestamp` is `orig_ts`
   when within 5 min of `gateway_ts`, else `gateway_ts` with `quality=uncertain` and a `clock_skew` flag.
 - `AlarmEvent {asset_path, alert_number, alert_type, text, state: active|reset, timestamp, event_id}` — active/reset paired
   on `(equipment, alert_number)` into `AlarmInterval`.
@@ -118,14 +135,14 @@ may use MCP later for on-demand reads. The IndustriAgents mock plant is still us
 
 **Stacker type template** (`config/stacker.yaml`): tag alias map (`deprecated_x` → `x`), station regexes (A/C/D/E),
 units, detector settings per tag, alarm classes, causal-graph skeleton (station → unwinding tension → separator tension →
-belt deviation → alarm, etc.). Each stacker is an instance of the template. Unknown tags are kept and listed, not dropped.
+correction motor → alarm → stop, suction-cup vacuum → pick failure → stop, etc.). Each stacker is an instance of the template. Unknown tags are kept and listed, not dropped.
 
-**Scopes:** `TWIN_OVERVIEW_SCOPE=stacking:*` ingests alarms + mode for all stackers (overview). `TWIN_RCA_SCOPE=stacking:13`
+**Scopes:** `TWIN_OVERVIEW_SCOPE=stacking:*` ingests alarms + mode for all stackers (overview). `TWIN_RCA_SCOPE=stacking:7`
 ingests full process values and runs detection/RCA. Widening RCA is a config change.
 
-**State rules (overview tiles):** alarms alone never mean "stopped" (stacker 13 raises ~600 activations an hour while
-running). The primary signal is **PackML** (ISA-TR88 numbering), published on change in type 46 as `machine_packml_state`
-and `machine_packml_mode` (seen on stacker 13 and other cp machines on 19 Nov: states 2, 4, 6, 11, 15; modes 1, 3):
+**State rules (overview tiles):** alarms alone never mean "stopped" (stacker 7 raises ~480 alarm and info activations
+an hour, most while running). The primary signal is **PackML** (ISA-TR88 numbering), published on change in type 46 as `machine_packml_state`
+and `machine_packml_mode` (seen on stackers 7, 13 and other cp machines on 19 Nov; stacker 13 showed states 2, 4, 6, 11, 15 and modes 1, 3):
 - running = state 6 Execute
 - stopped = 2 Stopped, 8 Aborting, 9 Aborted, 10 Holding, 11 Held, 7 Stopping
 - suspended = 4 Idle, 5 Suspended, 13 Suspending, 3 Starting, 1 Clearing, 15 Resetting, 12/14 Un-holding/-suspending, or mode 3 Manual / 2 Maintenance
@@ -199,7 +216,7 @@ who, role, when, comment. Operators and engineers approve; admins manage users o
 
 ```
 app/dashboard/(workspace)/plant/
-  page.tsx                        Stacking area overview (all 32 tiles; only stacker 13 clickable; Live/Replay badge; priority-stop banner)
+  page.tsx                        Stacking area overview (all 32 tiles; only stacker 7 clickable; Live/Replay badge; priority-stop banner)
   stackers/[stacker]/page.tsx     Stations A/C/D/E, health, active anomalies (404 outside RCA scope)
   trends/page.tsx                 Multi-tag chart: recharts Line + ReferenceArea anomaly bands + Brush zoom
   alarms/page.tsx                 Alarm journal (filter by stacker/station/class/time)
@@ -262,13 +279,13 @@ Env (both `.env.example` files updated, no secrets committed):
 | Phase | Delivers | Tests |
 |---|---|---|
 | 1 | rca-service skeleton (settings, logging, health, Alembic), models, MAA parser, replay prepare/play, ingest-mqtt → Timescale + bus, OPC UA adapter (off) + simulator, `/assets`, `/tags`, `/series`, `/alarms`, `WS /stream`, Compose; Next.js BFF + token route + typed client + `useRcaStream`; **Overview** (tiles, alarms per stacker, top 5 alarms) and **Live trends** | MAA parser on fixtures; alias map; timestamp rule; replay ordering; OPC UA read against simulator; WS auth; `node --test` for roles/status helpers |
-| 2 | Detectors (z-score, EWMA, rules, counter-stall), stop log, stacker state, incidents (open/merge/close), priority-stop banner, alarm journal, incident list + timeline | Detector unit tests; stop detection on a replay slice of stacker 13; incident merge rules |
+| 2 | Detectors (z-score, EWMA, rules, counter-stall), stop log, stacker state, incidents (open/merge/close), priority-stop banner, alarm journal, incident list + timeline | Detector unit tests; stop detection on a replay slice of stacker 7; incident merge rules |
 | 3 | RAG: upload (type/size checks), parse, chunk with asset/tag metadata, local embeddings, pgvector, cited search; Documents page. Tested on public sample PDFs; RCA shows "No supporting documents yet" until PowerCo docs arrive | Parsing per format; citation page numbers; upload rejection cases |
-| 4 | RCA agent (6 steps), DoWhy causal ranking, 8D/Ishikawa report via LLM with confidence and "insufficient evidence" path; causal graph, root-cause cards, report view | **Fault injection:** synthetic stacker-13 generator publishes MAA messages with an injected cause (e.g. anode unwinding tension drift → E separator tension → belt deviation alarm); assert the injected node ranks top 3. LLM mocked in tests. **PowerCo engineer review** of the stacker causal-graph skeleton (graph exported as a readable table + picture) before real-data results are shown with normal confidence |
+| 4 | RCA agent (6 steps), DoWhy causal ranking, 8D/Ishikawa report via LLM with confidence and "insufficient evidence" path; causal graph, root-cause cards, report view | **Fault injection:** synthetic stacker-7 generator publishes MAA messages with an injected cause (e.g. E separator unwinding correction drifting → E separator tension deviates → correction motor limit alarm 51176 → stop); assert the injected node ranks top 3. LLM mocked in tests. **PowerCo engineer review** of the stacker causal-graph skeleton (graph exported as a readable table + picture) before real-data results are shown with normal confidence |
 | 5 | Approvals state machine, roles migration + `requireRole`, audit trail (hash-chained) + Audit tab, rate limits, Action panel with confirm dialog | State machine transitions incl. illegal ones; role matrix; audit chain integrity |
 | 6 | `VideoEvidenceProvider` interface + `NullProvider`; evidence slot in the report | Interface contract test |
 
-`make demo-rca` / `scripts/demo-rca.ps1`: starts Compose, prepares a stacker-13 slice, runs the fault generator, waits for
+`make demo-rca` / `scripts/demo-rca.ps1`: starts Compose, prepares a stacker-7 slice, runs the fault generator, waits for
 the incident, triggers analysis, prints the top 3 causes and the report URL.
 
 Phase 1 note: the fault-injection test in the original brief used the OPC UA mock plant. That plant is a generic process
@@ -372,8 +389,8 @@ keeps its header. No code from non-permissive sources.
 
 ## 13. Decided in conversation (2026-12-07)
 Pilot laptop, everything local in Docker Compose · OpenRouter for the LLM · Composio stays · Cybus Connectware is the only
-pilot connection, MQTT carrying the same MAA envelope as the CSV · CSV replay for dev · OPC UA adapter ready, off · Stacker 13 pilot,
-design scales to all stackers · Overview shows all stackers, only 13 clickable · blyzk navbar, colours and themes ·
+pilot connection, MQTT carrying the same MAA envelope as the CSV · CSV replay for dev · OPC UA adapter ready, off · Stacker 7 pilot (switched from 13 after the data comparison; user asked for the best RCA case),
+design scales to all stackers · Overview shows all stackers, only 7 clickable · blyzk navbar, colours and themes ·
 Success = 50% less downtime through faster root cause, no baseline period · Firewall allows Cybus + internet together ·
 A PowerCo engineer reviews the causal graph · Documents: build and test the pipeline, wait for real PowerCo docs (option B) · Python side: option A ·
 Native MQTT and OPC UA clients, not MCP · Roles `admin` / `engineer` / `operator`, `member` removed.

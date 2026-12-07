@@ -240,7 +240,8 @@ components/ui/                       shadcn components (do not bulk-read):
 README.md, PROJECT_SETUP.md            Overview + quick start; full setup guide (wizard, manual, env vars, deploy, troubleshooting)
 docs/superpowers/specs/2026-12-04-landing-knowledge-twin-design.md  Landing rewrite spec (approved). Page not changed until the plan is executed
 docs/superpowers/plans/2026-12-04-landing-knowledge-twin.md  Implementation plan for that landing rewrite
-docs/rca/PLAN.md                     Knowledge Twin RCA pilot design (stacker 13, Cybus MQTT, rca-service FastAPI, phases 1–6). Approved 2026-12-07
+docs/rca/PLAN.md                     Knowledge Twin RCA pilot design (stacker 7, Cybus MQTT, rca-service FastAPI, phases 1–6). Approved 2026-12-07
+docs/rca/phase-1-plan.md             Phase 1 implementation plan (16 tasks: ingest, replay, OPC UA client, API, overview, trends)
 nov 19 all signals/                  2026-11-19-shopfloor-signals.md (data notes) + the 5.4 GB MAA CSV (git-ignored via *.csv)
 PROMPTS.md                           Numbered build prompts (34 steps, rebuilt from the Progress Log) with what each builds
 drizzle.config.ts                    loads .env.local via @next/env; uses DIRECT_URL; schemaFilter public
@@ -361,3 +362,4 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-12-04 — Landing headline highlight is "root cause", so the line reads "Find the root cause on the line".
 - 2026-12-04 — Landing page rewritten as a manufacturing knowledge twin (OPC UA, MQTT, asset logs, root cause) with a generated hero board.
 - 2026-12-07 — `*.csv` git-ignored; the MAA CSV was taken out of the unpushed commit. RCA pilot design drafted in docs/rca/PLAN.md (no code yet).
+- 2026-12-07 — RCA pilot moved from stacker 13 to stacker 7 (most stops, richest signals, repeating failure modes); stops detected from PackML. Phase 1 plan written.
