@@ -240,6 +240,8 @@ components/ui/                       shadcn components (do not bulk-read):
 README.md, PROJECT_SETUP.md            Overview + quick start; full setup guide (wizard, manual, env vars, deploy, troubleshooting)
 docs/superpowers/specs/2026-12-04-landing-knowledge-twin-design.md  Landing rewrite spec (approved). Page not changed until the plan is executed
 docs/superpowers/plans/2026-12-04-landing-knowledge-twin.md  Implementation plan for that landing rewrite
+docs/rca/PLAN.md                     Knowledge Twin RCA pilot design (stacker 13, Cybus MQTT, rca-service FastAPI, phases 1–6). Draft until approved
+nov 19 all signals/                  2026-11-19-shopfloor-signals.md (data notes) + the 5.4 GB MAA CSV (git-ignored via *.csv)
 PROMPTS.md                           Numbered build prompts (34 steps, rebuilt from the Progress Log) with what each builds
 drizzle.config.ts                    loads .env.local via @next/env; uses DIRECT_URL; schemaFilter public
 components.json                      shadcn config (aliases @/components, @/lib, @/hooks, @/components/ui)
@@ -358,3 +360,4 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-12-04 — Hero photograph is a cinematic production line with robots, replacing the product-board image.
 - 2026-12-04 — Landing headline highlight is "root cause", so the line reads "Find the root cause on the line".
 - 2026-12-04 — Landing page rewritten as a manufacturing knowledge twin (OPC UA, MQTT, asset logs, root cause) with a generated hero board.
+- 2026-12-07 — `*.csv` git-ignored; the MAA CSV was taken out of the unpushed commit. RCA pilot design drafted in docs/rca/PLAN.md (no code yet).
