@@ -1,0 +1,227 @@
+import math
+from collections import deque
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Literal, Protocol
+
+from rca.core.models import Anomaly, DerivedSource, DetectorName, TagPoint, anomaly_id
+from rca.core.template import (
+    AnomalyRule,
+    EwmaParams,
+    StackerTemplate,
+    ThresholdParams,
+    ZScoreParams,
+)
+
+Direction = Literal["high", "low"]
+MIN_STD = 1e-9
+MIN_VAR = 1e-18
+
+
+@dataclass(frozen=True)
+class Score:
+    flagged: bool
+    score: float
+    direction: Direction
+
+
+class Detector(Protocol):
+    """Pure function of the (timestamp, value) sequence fed in; `None` while it cannot judge."""
+
+    name: DetectorName
+    consecutive: int
+
+    def observe(self, ts: datetime, value: float) -> Score | None: ...
+
+
+def _direction(delta: float) -> Direction:
+    return "high" if delta >= 0 else "low"
+
+
+class RollingZScore:
+    """Z-score against the samples of the last `window_s` seconds, before the new sample joins."""
+
+    name: DetectorName = "zscore"
+
+    def __init__(self, params: ZScoreParams) -> None:
+        self._params = params
+        self.consecutive = params.consecutive
+        self._window = timedelta(seconds=params.window_s)
+        self._times: deque[datetime] = deque()
+        self._values: deque[float] = deque()
+
+    def observe(self, ts: datetime, value: float) -> Score | None:
+        cutoff = ts - self._window
+        while self._times and self._times[0] < cutoff:
+            self._times.popleft()
+            self._values.popleft()
+        score = self._score(value)
+        self._times.append(ts)
+        self._values.append(value)
+        return score
+
+    def _score(self, value: float) -> Score | None:
+        n = len(self._values)
+        if n < self._params.min_samples or n == 0:
+            return None
+        mean = sum(self._values) / n
+        std = math.sqrt(sum((x - mean) ** 2 for x in self._values) / n)
+        if std < MIN_STD:
+            return None
+        z = (value - mean) / std
+        return Score(abs(z) >= self._params.z, abs(z), _direction(z))
+
+
+class Ewma:
+    """Distance from an exponentially weighted mean, in exponentially weighted deviations."""
+
+    name: DetectorName = "ewma"
+
+    def __init__(self, params: EwmaParams) -> None:
+        self._params = params
+        self.consecutive = params.consecutive
+        self._mean = 0.0
+        self._var = 0.0
+        self._seen = 0
+
+    def observe(self, ts: datetime, value: float) -> Score | None:
+        if self._seen == 0:
+            self._mean = value
+            self._seen = 1
+            return None
+        diff = value - self._mean
+        score = None
+        if self._seen >= self._params.min_samples and self._var >= MIN_VAR:
+            sigmas = abs(diff) / math.sqrt(self._var)
+            score = Score(sigmas > self._params.sigma, sigmas, _direction(diff))
+        alpha = self._params.alpha
+        self._mean += alpha * diff
+        self._var = (1 - alpha) * (self._var + alpha * diff * diff)
+        self._seen += 1
+        return score
+
+
+class Threshold:
+    """Flagged while the value is outside `[min, max]`; the score is the distance to the limit."""
+
+    name: DetectorName = "threshold"
+    consecutive = 1
+
+    def __init__(self, params: ThresholdParams) -> None:
+        self._params = params
+
+    def observe(self, ts: datetime, value: float) -> Score | None:
+        low, high = self._params.min, self._params.max
+        if high is not None and value > high:
+            return Score(True, value - high, "high")
+        if low is not None and value < low:
+            return Score(True, low - value, "low")
+        return Score(False, 0.0, "high")
+
+
+def build_detectors(rule: AnomalyRule) -> list[Detector]:
+    detectors: list[Detector] = []
+    if rule.zscore is not None:
+        detectors.append(RollingZScore(rule.zscore))
+    if rule.ewma is not None:
+        detectors.append(Ewma(rule.ewma))
+    if rule.threshold is not None:
+        detectors.append(Threshold(rule.threshold))
+    return detectors
+
+
+class _Run:
+    """One detector's streak and open-anomaly bookkeeping for one tag."""
+
+    def __init__(self, detector: Detector, stacker: int, asset_path: str, tag: str) -> None:
+        self._detector = detector
+        self._stacker = stacker
+        self._asset_path = asset_path
+        self._tag = tag
+        self._streak = 0
+        self._started_at: datetime | None = None
+        self._best: Score | None = None
+        self._peak = 0.0
+        self._source: DerivedSource = "live"
+        self._open = False
+
+    def feed(self, ts: datetime, value: float, source: DerivedSource) -> Anomaly | None:
+        score = self._detector.observe(ts, value)
+        if score is None or not score.flagged:
+            return self.close(ts)
+        if self._streak == 0:
+            self._started_at = ts
+        self._streak += 1
+        if self._best is None or score.score > self._best.score:
+            self._best, self._peak = score, value
+        if self._open or self._streak < self._detector.consecutive:
+            return None
+        self._open, self._source = True, source
+        return self._anomaly(None)
+
+    def close(self, at: datetime) -> Anomaly | None:
+        anomaly = self._anomaly(at) if self._open else None
+        self._streak = 0
+        self._started_at = None
+        self._best = None
+        self._open = False
+        return anomaly
+
+    def _anomaly(self, ended_at: datetime | None) -> Anomaly:
+        assert self._started_at is not None and self._best is not None
+        name = self._detector.name
+        return Anomaly(
+            id=anomaly_id(self._stacker, self._tag, name, self._started_at),
+            stacker=self._stacker,
+            asset_path=self._asset_path,
+            tag=self._tag,
+            detector=name,
+            started_at=self._started_at,
+            ended_at=ended_at,
+            peak=self._peak,
+            score=self._best.score,
+            direction=self._best.direction,
+            source=self._source,
+        )
+
+
+class AnomalyEngine:
+    """Runs every configured detector of every numeric process tag of one stacker.
+
+    Only samples taken while the stacker is running count. An anomaly opens (and is emitted with
+    `ended_at=None`) at the first of `consecutive` flagged samples and is emitted again, closed,
+    at the first sample that is not flagged, or when the stacker stops running.
+    """
+
+    def __init__(self, template: StackerTemplate, stacker: int) -> None:
+        self._template = template
+        self._stacker = stacker
+        self._runs: dict[tuple[str, str], list[_Run]] = {}
+
+    def observe(self, point: TagPoint, running: bool, source: DerivedSource) -> list[Anomaly]:
+        value = point.value
+        if (
+            not running
+            or point.quality == "bad"
+            or isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or not math.isfinite(value)
+            or not self._template.is_process_tag(point.tag)
+        ):
+            return []
+        results = (run.feed(point.timestamp, float(value), source) for run in self._runs_for(point))
+        return [anomaly for anomaly in results if anomaly is not None]
+
+    def stop_running(self, at: datetime) -> list[Anomaly]:
+        results = (run.close(at) for runs in self._runs.values() for run in runs)
+        return [anomaly for anomaly in results if anomaly is not None]
+
+    def _runs_for(self, point: TagPoint) -> list[_Run]:
+        key = (point.asset_path, point.tag)
+        runs = self._runs.get(key)
+        if runs is None:
+            rule = self._template.anomaly_rule(point.tag)
+            detectors = build_detectors(rule) if rule is not None else []
+            runs = [_Run(d, self._stacker, point.asset_path, point.tag) for d in detectors]
+            self._runs[key] = runs
+        return runs
