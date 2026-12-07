@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     BUS_USERNAME: str | None = None
     BUS_PASSWORD: SecretStr | None = None
 
+    REPLAY_BROKER_HOST: str = "mosquitto"
+    REPLAY_BROKER_PORT: int = 1883
+    REPLAY_BROKER_USERNAME: str | None = None
+    REPLAY_BROKER_PASSWORD: SecretStr | None = None
+    MQTT_LIVE_HOST: str | None = None
+
     OPCUA_ENABLED: bool = False
     OPCUA_ENDPOINT: str | None = None
     OPCUA_SECURITY_POLICY: str = "None"
