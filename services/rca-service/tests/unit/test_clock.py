@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from rca.core.clock import SourceClock
+from rca.core.clock import SourceClock, trusted_time
 
 
 def dt(s: str) -> datetime:
@@ -39,3 +39,12 @@ def test_replay_clock_returns_utc():
     c.observe(datetime(2026, 11, 19, 13, 0, tzinfo=timezone(timedelta(hours=1))))
     assert c.now().utcoffset() == timedelta(0)
     assert c.now() == dt("2026-11-19T12:00:00+00:00")
+
+
+def test_trusted_time_never_runs_ahead_of_the_gateway_by_more_than_300_s():
+    gateway = dt("2026-11-19T12:00:00+00:00")
+    assert trusted_time(gateway + timedelta(seconds=300), gateway) == gateway + timedelta(
+        seconds=300
+    )
+    assert trusted_time(gateway + timedelta(seconds=301), gateway) == gateway
+    assert trusted_time(gateway - timedelta(days=3), gateway) == gateway - timedelta(days=3)

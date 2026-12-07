@@ -1,5 +1,14 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
+
+MAX_SKEW_MS = 300_000
+_MAX_SKEW = timedelta(milliseconds=MAX_SKEW_MS)
+
+
+def trusted_time(ts: datetime, gateway_ts: datetime) -> datetime:
+    """Event time to advance the clock and `last_seen` with: never more than 300 s ahead of the
+    gateway time. Alarms and modes carry no gateway time, so the parser clamps them instead."""
+    return gateway_ts if ts - gateway_ts > _MAX_SKEW else ts
 
 
 class SourceClock:

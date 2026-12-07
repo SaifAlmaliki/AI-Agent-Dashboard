@@ -475,3 +475,18 @@ def test_warm_ignores_out_of_range_stacker(tracker: StateTracker):
         ),
     )
     assert len(tracker.snapshot()) == 32
+
+
+def test_a_far_future_tag_time_does_not_move_the_clock_or_last_seen(
+    tracker: StateTracker, clock: SourceClock
+):
+    future = point("machine_packml_state", 6, at(7200)).model_copy(update={"gateway_ts": at(0)})
+    tracker.apply(batch(future))
+    assert clock.now() == at(0)
+    assert state_of(tracker).last_seen == at(0)
+
+
+def test_a_tag_time_within_the_skew_limit_is_used(tracker: StateTracker, clock: SourceClock):
+    ahead = point("machine_packml_state", 6, at(300)).model_copy(update={"gateway_ts": at(0)})
+    tracker.apply(batch(ahead))
+    assert clock.now() == at(300)

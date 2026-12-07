@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from rca.core.clock import SourceClock
+from rca.core.clock import SourceClock, trusted_time
 from rca.core.models import (
     AlarmEvent,
     BusEvent,
@@ -69,7 +69,7 @@ class StateTracker:
             for point in event.items:
                 stacker = stacker_of(point.asset_path)
                 if stacker is not None and self._in_range(stacker):
-                    self._clock.observe(point.timestamp)
+                    self._clock.observe(trusted_time(point.timestamp, point.gateway_ts))
                     self._apply_point(self._record(stacker), point)
                     touched[stacker] = max(point.timestamp, touched.get(stacker, point.timestamp))
         elif self._in_range(event.stacker):
@@ -151,7 +151,7 @@ class StateTracker:
         return record
 
     def _apply_point(self, record: _Record, point: TagPoint) -> None:
-        record.see(point.timestamp)
+        record.see(trusted_time(point.timestamp, point.gateway_ts))
         packml = self._template.packml
         if point.tag == packml.state_tag:
             number = _as_int(point.value)

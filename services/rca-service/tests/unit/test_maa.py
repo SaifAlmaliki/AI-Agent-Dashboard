@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 
 from rca.connectors.maa import MaaParser, parse_equipment
+from rca.core.clock import SourceClock
 from rca.core.models import AlarmEvent, ModeEvent, TagBatch
 from rca.core.template import Scope, load_template
+from rca.detect.state import StateTracker
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "config" / "stacker.yaml"
@@ -213,7 +215,7 @@ def test_alarm_and_mode(parser):
     assert active.asset_path == "de.sz/cp/stacking/7/E"
     assert active.event_id == "1795090975050"
     assert active.source == "mqtt"
-    assert active.timestamp == datetime(2026, 11, 19, 12, 17, 52, tzinfo=UTC)
+    assert active.timestamp == datetime(2026, 11, 19, 12, 22, 52, tzinfo=UTC)
     assert active.timestamp.tzinfo == UTC
 
     reset = parser.parse(L_ALARM_RESET).events[0]
@@ -229,9 +231,9 @@ def test_alarm_and_mode(parser):
 
 def test_alarm_timestamp_with_offset_is_converted_to_utc(parser):
     payload = json.loads(L_ALARM_ACTIVE)
-    payload["data"]["alert_timestamp"] = "2026-11-19T13:17:52+01:00"
+    payload["data"]["alert_timestamp"] = "2026-11-19T13:22:52+01:00"
     event = parser.parse(json.dumps(payload).encode()).events[0]
-    assert event.timestamp == datetime(2026, 11, 19, 12, 17, 52, tzinfo=UTC)
+    assert event.timestamp == datetime(2026, 11, 19, 12, 22, 52, tzinfo=UTC)
     assert event.timestamp.utcoffset() == timedelta(0)
 
 
@@ -339,3 +341,41 @@ def test_parser_keeps_working_after_garbage(parser):
     assert parser.parse(L_DEDUP).events
     assert parser.stats["not_json"] == 1
     assert parser.stats["mes_answer"] == 1
+
+
+@pytest.mark.parametrize(
+    ("stamp", "expect_gateway"),
+    [
+        ("2026-11-19T12:22:55.100Z", False),  # equal to the gateway time
+        ("2026-11-19T12:17:55.100Z", False),  # exactly 300 s behind: still trusted
+        ("2026-11-19T12:27:55.100Z", False),  # exactly 300 s ahead: still trusted
+        ("2026-11-19T12:27:55.101Z", True),
+        ("2026-11-19T12:17:55.099Z", True),
+        ("2027-01-01T00:00:00Z", True),
+        ("1970-01-01T00:00:00Z", True),
+        ("2026-11-19T12:22:55", False),  # naive stamps are read as UTC
+    ],
+)
+def test_alarm_timestamp_follows_the_skew_rule(parser, stamp, expect_gateway):
+    payload = json.loads(L_ALARM_ACTIVE)
+    gateway = _ms(payload["meta"]["gateway_ts"])
+    payload["data"]["alert_timestamp"] = stamp
+    event = parser.parse(json.dumps(payload).encode()).events[0]
+    if expect_gateway:
+        assert event.timestamp == gateway
+    else:
+        assert event.timestamp == datetime.fromisoformat(stamp.replace("Z", "+00:00")).replace(
+            tzinfo=UTC
+        )
+
+
+def test_a_future_stamped_alarm_does_not_move_the_replay_clock_or_last_seen(parser):
+    payload = json.loads(L_ALARM_ACTIVE)
+    gateway = _ms(payload["meta"]["gateway_ts"])
+    payload["data"]["alert_timestamp"] = "2099-01-01T00:00:00Z"
+    event = parser.parse(json.dumps(payload).encode()).events[0]
+    clock = SourceClock("replay")
+    tracker = StateTracker(parser.template, 300, clock)
+    tracker.apply(event)
+    assert clock.now() == gateway
+    assert tracker.snapshot()[6].last_seen == gateway

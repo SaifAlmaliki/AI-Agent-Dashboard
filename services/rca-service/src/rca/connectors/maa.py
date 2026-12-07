@@ -8,11 +8,11 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from rca.core.clock import MAX_SKEW_MS
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, Source, TagBatch, TagPoint
 from rca.core.template import DEFAULT_STATION, Scope, StackerTemplate
 
 MAX_PAYLOAD_BYTES = 1_048_576
-MAX_SKEW_MS = 300_000
 
 PT_ALARM = 33
 PT_MODE = 34
@@ -207,6 +207,11 @@ class MaaParser:
         text = data.get("alert_text")
         text = text if isinstance(text, str) else ""
         station = self.template.station_for_alarm(text)
+        # same skew rule as tag points; alarms and modes carry no gateway time on the model, so the
+        # clamp happens here and nothing downstream (clock, tracker) sees a far-future event time
+        stamped = _parse_iso_utc(data.get("alert_timestamp"))
+        if stamped is None or abs((stamped - gateway_ts).total_seconds() * 1000) > MAX_SKEW_MS:
+            stamped = gateway_ts
         return AlarmEvent(
             asset_path=self._asset_path(equipment, station),
             stacker=equipment.number,
@@ -215,7 +220,7 @@ class MaaParser:
             alert_type=data.get("alert_type"),
             text=text,
             state=data.get("alert_state"),
-            timestamp=_parse_iso_utc(data.get("alert_timestamp")) or gateway_ts,
+            timestamp=stamped,
             event_id=str(meta.get("event_id", "")),
             source=self.source,
         )
