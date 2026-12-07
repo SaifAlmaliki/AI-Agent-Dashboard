@@ -12,7 +12,15 @@ from rca.core.db import create_engine
 
 pytestmark = pytest.mark.integration
 
-TWIN_TABLES = {"tag_points", "alarm_events", "mode_events", "tag_names"}
+TWIN_TABLES = {
+    "tag_points",
+    "alarm_events",
+    "mode_events",
+    "tag_names",
+    "stops",
+    "incidents",
+    "anomalies",
+}
 APP_TABLES = {
     "users",
     "sessions",
@@ -79,18 +87,19 @@ async def versions_in(engine) -> set[str]:
 def test_the_two_chains_are_independent_branches():
     config = Config(str(SERVICE_ROOT / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
-    assert set(script.get_heads()) == {"0003", "0002"}
+    assert set(script.get_heads()) == {"0004", "0002"}
     assert script.get_revision("0001").branch_labels == {"twin"}
     assert script.get_revision("0003").down_revision == "0001"
+    assert script.get_revision("0004").down_revision == "0003"
     assert script.get_revision("0002").branch_labels == {"app"}
     assert script.get_revision("0002").down_revision is None
 
 
 async def test_upgrade_heads_leaves_both_branches_at_head(database, as_role):
     owner = as_role(database.owner_url)
-    assert await versions_in(owner) == {"0003", "0002"}
+    assert await versions_in(owner) == {"0004", "0002"}
     await asyncio.to_thread(upgrade, database.owner_url, "heads")  # nothing left to do
-    assert await versions_in(owner) == {"0003", "0002"}
+    assert await versions_in(owner) == {"0004", "0002"}
 
 
 async def test_hypertables_use_one_day_chunks(database, as_role):

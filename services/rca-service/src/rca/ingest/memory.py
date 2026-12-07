@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from datetime import datetime
 
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
@@ -11,8 +11,10 @@ from rca.ingest.store import (
     TagInfo,
     TopAlarm,
     epoch_us,
+    ordered_events,
     split_value,
     stacker_of,
+    stored_point,
     under_prefix,
 )
 
@@ -190,3 +192,49 @@ class InMemoryStore:
             active_alarms=active,
             last_seen=max(seen_times, default=None),
         )
+
+    def _points_between(self, start: datetime, end: datetime) -> list[TagPoint]:
+        found = [p for p in self._points.values() if start <= p.timestamp < end]
+        found.sort(key=lambda p: (p.timestamp, p.asset_path, p.tag))
+        return [stored_point(p) for p in found]
+
+    def _modes_between(self, start: datetime, end: datetime) -> list[ModeEvent]:
+        found = [m for m in self._modes.values() if start <= m.timestamp < end]
+        return sorted(found, key=lambda m: (m.timestamp, m.asset_path, m.mode, m.state))
+
+    async def iter_events(
+        self, stackers: list[int], start: datetime, end: datetime
+    ) -> AsyncIterator[BusEvent]:
+        wanted = set(stackers)
+        alarms = sorted(
+            (a for a in self._alarms_between(start, end) if a.stacker in wanted),
+            key=lambda a: (a.timestamp, a.alert_number, a.event_id, a.state),
+        )
+        modes = [m for m in self._modes_between(start, end) if m.stacker in wanted]
+        points = [p for p in self._points_between(start, end) if stacker_of(p.asset_path) in wanted]
+        for event in ordered_events(modes, points, alarms):
+            yield event
+
+    async def points(
+        self,
+        asset_prefix: str,
+        tags: list[str],
+        start: datetime,
+        end: datetime,
+        limit: int = 10_000,
+    ) -> list[TagPoint]:
+        wanted = set(tags)
+        found = [
+            p
+            for p in self._points_between(start, end)
+            if p.tag in wanted and under_prefix(p.asset_path, asset_prefix)
+        ]
+        return found[:limit]
+
+    async def modes(self, stacker: int, start: datetime, end: datetime) -> list[ModeEvent]:
+        return [m for m in self._modes_between(start, end) if m.stacker == stacker]
+
+    async def drop_raw_before(self, cutoff: datetime) -> None:
+        self._points = {k: p for k, p in self._points.items() if p.timestamp >= cutoff}
+        self._alarms = {k: a for k, a in self._alarms.items() if a.timestamp >= cutoff}
+        self._modes = {k: m for k, m in self._modes.items() if m.timestamp >= cutoff}

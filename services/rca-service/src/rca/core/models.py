@@ -1,10 +1,39 @@
+from datetime import UTC, datetime
 from typing import Annotated, Literal
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 Quality = Literal["good", "uncertain", "bad"]
 Source = Literal["mqtt", "opcua", "replay"]
 StackerStatus = Literal["running", "stopped", "suspended", "unconfirmed"]
+DerivedSource = Literal["live", "replay"]
+IncidentStatus = Literal["open", "resolved", "dismissed"]
+DetectorName = Literal["zscore", "ewma", "threshold"]
+
+STOP_NAMESPACE = uuid5(NAMESPACE_URL, "urn:blyzk:twin:stop")
+INCIDENT_NAMESPACE = uuid5(NAMESPACE_URL, "urn:blyzk:twin:incident")
+ANOMALY_NAMESPACE = uuid5(NAMESPACE_URL, "urn:blyzk:twin:anomaly")
+
+
+def derived_source(source: Source) -> DerivedSource:
+    return "replay" if source == "replay" else "live"
+
+
+def _utc_iso(ts: datetime) -> str:
+    return ts.astimezone(UTC).isoformat()
+
+
+def stop_id(stacker: int, started_at: datetime) -> UUID:
+    return uuid5(STOP_NAMESPACE, f"{stacker}|{_utc_iso(started_at)}")
+
+
+def incident_id(stacker: int, first_stop_started_at: datetime) -> UUID:
+    return uuid5(INCIDENT_NAMESPACE, f"{stacker}|{_utc_iso(first_stop_started_at)}")
+
+
+def anomaly_id(stacker: int, tag: str, detector: DetectorName, started_at: datetime) -> UUID:
+    return uuid5(ANOMALY_NAMESPACE, f"{stacker}|{tag}|{detector}|{_utc_iso(started_at)}")
 
 
 class _Frozen(BaseModel):
@@ -64,16 +93,105 @@ class StackerState(_Frozen):
     last_seen: AwareDatetime | None
 
 
+class Stop(_Frozen):
+    id: UUID
+    stacker: int
+    started_at: AwareDatetime
+    ended_at: AwareDatetime | None = None
+    duration_s: float | None = None
+    packml_state: int | None
+    packml_mode: int | None
+    manual: bool = False
+    first_alarm: str | None = None
+    alarm_count: int = 0
+    short: bool = False
+    data_gap: bool = False
+    source: DerivedSource
+    incident_id: UUID | None = None
+
+
+class Incident(_Frozen):
+    id: UUID
+    stacker: int
+    title: str
+    started_at: AwareDatetime
+    ended_at: AwareDatetime | None
+    downtime_s: float
+    stop_count: int
+    manual: bool
+    status: IncidentStatus
+    dismissed_by: str | None = None
+    dismissed_by_sub: str | None = None
+    dismissed_at: AwareDatetime | None = None
+    dismiss_reason: str | None = None
+    source: DerivedSource
+    created_at: AwareDatetime | None = None
+    updated_at: AwareDatetime | None = None
+
+
+class Anomaly(_Frozen):
+    id: UUID
+    stacker: int
+    asset_path: str
+    tag: str
+    detector: DetectorName
+    started_at: AwareDatetime
+    ended_at: AwareDatetime | None = None
+    peak: float
+    score: float
+    direction: Literal["high", "low"]
+    source: DerivedSource
+
+
+class IncidentEvent(_Frozen):
+    kind: Literal["incident"] = "incident"
+    asset_path: str
+    item: Incident
+
+
+class AnomalyEvent(_Frozen):
+    kind: Literal["anomaly"] = "anomaly"
+    item: Anomaly
+
+
+class HeartbeatEvent(_Frozen):
+    kind: Literal["heartbeat"] = "heartbeat"
+    sent_at: AwareDatetime
+
+
 BusEvent = Annotated[TagBatch | AlarmEvent | ModeEvent, Field(discriminator="kind")]
+DerivedEvent = IncidentEvent | AnomalyEvent
+BusMessage = Annotated[
+    TagBatch | AlarmEvent | ModeEvent | IncidentEvent | AnomalyEvent | HeartbeatEvent,
+    Field(discriminator="kind"),
+]
 
 __all__ = [
+    "ANOMALY_NAMESPACE",
+    "INCIDENT_NAMESPACE",
+    "STOP_NAMESPACE",
     "AlarmEvent",
+    "Anomaly",
+    "AnomalyEvent",
     "BusEvent",
+    "BusMessage",
+    "DerivedEvent",
+    "DerivedSource",
+    "DetectorName",
+    "HeartbeatEvent",
+    "Incident",
+    "IncidentEvent",
+    "IncidentStatus",
     "ModeEvent",
     "Quality",
     "Source",
     "StackerState",
     "StackerStatus",
+    "Stop",
     "TagBatch",
     "TagPoint",
+    "anomaly_id",
+    "derived_source",
+    "incident_id",
+    "stop_id",
 ]

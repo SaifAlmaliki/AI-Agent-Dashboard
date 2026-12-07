@@ -135,7 +135,7 @@ the file named in the table under "What runs": `MQTT_*` in `infra/env/ingest.env
 | `TWIN_SOURCE_MODE` | `live` in code, `replay` in `.env.example` | `live` or `replay`. |
 | `TWIN_OVERVIEW_SCOPE` | `stacking:*` | Stackers shown on the overview. |
 | `TWIN_RCA_SCOPE` | `stacking:7` | Stacker with full process values and detail page. |
-| `RETENTION_DAYS` | `14` | Days of time series kept. Applied when the migration runs. |
+| `RETENTION_DAYS` | `30` | Days of time series kept. Applied when the migration runs. |
 | `FRESHNESS_S` | `300` | Seconds after which a signal counts as stale. |
 | `MQTT_HOST` | unset | Source broker host. Unset means no broker. |
 | `MQTT_PORT` | `1883` | Source broker port. |

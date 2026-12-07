@@ -1,11 +1,11 @@
 import asyncio
-from collections.abc import Mapping, Sequence
-from datetime import datetime
+from collections.abc import AsyncIterator, Mapping, Sequence
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
 from rca.core.template import StackerTemplate
@@ -17,10 +17,12 @@ from rca.ingest.store import (
     TagInfo,
     TopAlarm,
     epoch_us,
+    ordered_events,
     split_value,
 )
 
 PING_TIMEOUT_S = 2
+EVENT_CHUNK = timedelta(minutes=10)
 
 # The plant tables live in their own schema; the service's role (twin_app) only sees this one.
 SCHEMA = "twin"
@@ -28,6 +30,10 @@ TAG_POINTS = f"{SCHEMA}.tag_points"
 TAG_NAMES = f"{SCHEMA}.tag_names"
 ALARM_EVENTS = f"{SCHEMA}.alarm_events"
 MODE_EVENTS = f"{SCHEMA}.mode_events"
+STOPS = f"{SCHEMA}.stops"
+INCIDENTS = f"{SCHEMA}.incidents"
+ANOMALIES = f"{SCHEMA}.anomalies"
+DROP_RAW_CHUNKS = f"{SCHEMA}.drop_raw_chunks"
 
 _INSERT_POINT = text(
     f"""
@@ -73,6 +79,10 @@ _INSERT_MODE = text(
 _ALARM_COLUMNS = (
     "time, asset_path, stacker, station, alert_number, alert_type, text, state, event_id, source"
 )
+_MODE_COLUMNS = "time, asset_path, stacker, mode, state, source"
+_POINT_COLUMNS = (
+    "time, asset_path, tag, value_num, value_text, quality, source, raw_key, clock_skew"
+)
 
 
 def _alarm(row: Mapping[str, Any]) -> AlarmEvent:
@@ -90,8 +100,44 @@ def _alarm(row: Mapping[str, Any]) -> AlarmEvent:
     )
 
 
+def _mode(row: Mapping[str, Any]) -> ModeEvent:
+    return ModeEvent(
+        asset_path=row["asset_path"],
+        stacker=row["stacker"],
+        mode=row["mode"],
+        state=row["state"],
+        timestamp=row["time"],
+        source=row["source"],
+    )
+
+
+def _point(row: Mapping[str, Any]) -> TagPoint:
+    return TagPoint(
+        asset_path=row["asset_path"],
+        tag=row["tag"],
+        value=row["value_text"] if row["value_num"] is None else row["value_num"],
+        unit=None,
+        quality=row["quality"],
+        timestamp=row["time"],
+        gateway_ts=row["time"],
+        source=row["source"],
+        raw_key=row["raw_key"],
+        clock_skew=row["clock_skew"],
+    )
+
+
 def _seconds(ts: datetime) -> Decimal:
     return Decimal(epoch_us(ts)).scaleb(-6)
+
+
+async def ping_engine(engine: AsyncEngine) -> bool:
+    try:
+        async with asyncio.timeout(PING_TIMEOUT_S):
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+    except Exception:
+        return False
+    return True
 
 
 class TimescaleStore:
@@ -173,13 +219,7 @@ class TimescaleStore:
                 )
 
     async def ping(self) -> bool:
-        try:
-            async with asyncio.timeout(PING_TIMEOUT_S):
-                async with self._engine.connect() as conn:
-                    await conn.execute(text("SELECT 1"))
-        except Exception:
-            return False
-        return True
+        return await ping_engine(self._engine)
 
     async def list_tags(self, asset_prefix: str) -> list[TagInfo]:
         prefix = asset_prefix.rstrip("/")
@@ -392,7 +432,7 @@ class TimescaleStore:
                 await conn.execute(
                     text(
                         f"""
-                        SELECT time, asset_path, stacker, mode, state, source
+                        SELECT {_MODE_COLUMNS}
                         FROM {MODE_EVENTS} WHERE stacker = :int_stacker
                         ORDER BY time DESC, state DESC, mode DESC LIMIT 1
                         """
@@ -429,18 +469,7 @@ class TimescaleStore:
             for tag in self._tags.counter_tags
             if numeric(tag) is not None
         }
-        last_mode = (
-            None
-            if mode_row is None
-            else ModeEvent(
-                asset_path=mode_row.asset_path,
-                stacker=mode_row.stacker,
-                mode=mode_row.mode,
-                state=mode_row.state,
-                timestamp=mode_row.time,
-                source=mode_row.source,
-            )
-        )
+        last_mode = None if mode_row is None else _mode(mode_row._mapping)
         seen = [t for t in (tags_seen, alarms_seen) if t is not None]
         if last_mode is not None:
             seen.append(last_mode.timestamp)
@@ -454,3 +483,110 @@ class TimescaleStore:
             active_alarms=active,
             last_seen=max(seen, default=None),
         )
+
+    async def iter_events(
+        self, stackers: list[int], start: datetime, end: datetime
+    ) -> AsyncIterator[BusEvent]:
+        if not stackers:
+            return
+        cursor = start
+        while cursor < end:
+            upper = min(cursor + EVENT_CHUNK, end)
+            async with self._engine.connect() as conn:
+                modes = await self._modes(conn, stackers, cursor, upper)
+                points = await self._points(conn, cursor, upper, stackers=stackers)
+                alarms = await self._alarms_of(conn, stackers, cursor, upper)
+            for event in ordered_events(modes, points, alarms):
+                yield event
+            cursor = upper
+
+    async def points(
+        self,
+        asset_prefix: str,
+        tags: list[str],
+        start: datetime,
+        end: datetime,
+        limit: int = 10_000,
+    ) -> list[TagPoint]:
+        async with self._engine.connect() as conn:
+            return await self._points(
+                conn, start, end, prefix=asset_prefix.rstrip("/"), tags=tags, limit=limit
+            )
+
+    async def modes(self, stacker: int, start: datetime, end: datetime) -> list[ModeEvent]:
+        async with self._engine.connect() as conn:
+            return await self._modes(conn, [stacker], start, end)
+
+    async def drop_raw_before(self, cutoff: datetime) -> None:
+        async with self._engine.begin() as conn:
+            await conn.execute(text(f"SELECT {DROP_RAW_CHUNKS}(:cutoff)"), {"cutoff": cutoff})
+
+    @staticmethod
+    async def _modes(
+        conn: AsyncConnection, stackers: list[int], start: datetime, end: datetime
+    ) -> list[ModeEvent]:
+        rows = await conn.execute(
+            text(
+                f"""
+                SELECT {_MODE_COLUMNS}
+                FROM {MODE_EVENTS}
+                WHERE stacker = ANY(CAST(:stackers AS int[])) AND time >= :start AND time < :end
+                ORDER BY time, asset_path COLLATE "C", mode COLLATE "C", state COLLATE "C"
+                """
+            ),
+            {"stackers": stackers, "start": start, "end": end},
+        )
+        return [_mode(r._mapping) for r in rows]
+
+    @staticmethod
+    async def _alarms_of(
+        conn: AsyncConnection, stackers: list[int], start: datetime, end: datetime
+    ) -> list[AlarmEvent]:
+        rows = await conn.execute(
+            text(
+                f"""
+                SELECT {_ALARM_COLUMNS}
+                FROM {ALARM_EVENTS}
+                WHERE stacker = ANY(CAST(:stackers AS int[])) AND time >= :start AND time < :end
+                ORDER BY time, alert_number, event_id COLLATE "C", state COLLATE "C"
+                """
+            ),
+            {"stackers": stackers, "start": start, "end": end},
+        )
+        return [_alarm(r._mapping) for r in rows]
+
+    @staticmethod
+    async def _points(
+        conn: AsyncConnection,
+        start: datetime,
+        end: datetime,
+        *,
+        stackers: list[int] | None = None,
+        prefix: str | None = None,
+        tags: list[str] | None = None,
+        limit: int | None = None,
+    ) -> list[TagPoint]:
+        where = ["time >= :start AND time < :end"]
+        params: dict[str, Any] = {"start": start, "end": end}
+        if stackers is not None:
+            where.append("split_part(asset_path, '/', 4) = ANY(CAST(:stackers AS text[]))")
+            params["stackers"] = [str(s) for s in stackers]
+        if prefix is not None:
+            where.append("(asset_path = :prefix OR starts_with(asset_path, :prefix || '/'))")
+            params["prefix"] = prefix
+        if tags is not None:
+            where.append("tag = ANY(CAST(:tags AS text[]))")
+            params["tags"] = tags
+        rows = await conn.execute(
+            text(
+                f"""
+                SELECT {_POINT_COLUMNS}
+                FROM {TAG_POINTS}
+                WHERE {" AND ".join(where)}
+                ORDER BY time, asset_path COLLATE "C", tag COLLATE "C"
+                LIMIT CAST(:limit AS int)
+                """
+            ),
+            {**params, "limit": limit},
+        )
+        return [_point(r._mapping) for r in rows]

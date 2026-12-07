@@ -7,7 +7,15 @@ from rca.ingest.timescale import TimescaleStore
 
 pytestmark = pytest.mark.integration
 
-TABLES = ("twin.tag_points", "twin.alarm_events", "twin.mode_events", "twin.tag_names")
+TABLES = (
+    "twin.tag_points",
+    "twin.alarm_events",
+    "twin.mode_events",
+    "twin.tag_names",
+    "twin.stops",
+    "twin.incidents",
+    "twin.anomalies",
+)
 
 
 @pytest.fixture
@@ -33,7 +41,7 @@ async def engine(database):
         await engine.dispose()
 
 
-async def test_migration_creates_hypertables_and_retention(engine):
+async def test_migration_creates_hypertables_and_leaves_no_retention_policy(engine):
     async with engine.connect() as conn:
         hypertables = {
             r[0]
@@ -44,17 +52,18 @@ async def test_migration_creates_hypertables_and_retention(engine):
                 )
             )
         }
-        retention = {
-            r[0]: r[1]
-            for r in await conn.execute(
+        policies = (
+            await conn.execute(
                 text(
-                    "SELECT hypertable_name, config->>'drop_after' "
-                    "FROM timescaledb_information.jobs "
+                    "SELECT count(*) FROM timescaledb_information.jobs "
                     "WHERE proc_name = 'policy_retention' AND hypertable_schema = 'twin'"
                 )
             )
-        }
+        ).scalar()
     assert {"tag_points", "alarm_events", "mode_events"} <= hypertables
-    assert retention["tag_points"] == "14 days"
-    assert retention["alarm_events"] == "14 days"
-    assert retention["mode_events"] == "14 days"
+    assert policies == 0
+
+
+async def test_twin_app_can_drop_old_chunks(engine):
+    async with engine.begin() as conn:
+        await conn.execute(text("SELECT twin.drop_raw_chunks(now() - interval '30 days')"))

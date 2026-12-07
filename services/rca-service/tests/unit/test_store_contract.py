@@ -350,3 +350,118 @@ async def test_write_empty_is_noop(store):
     await store.write([])
     await store.write([tags()])
     assert await store.list_tags("de.sz") == []
+
+
+async def collect(events) -> list:
+    return [event async for event in events]
+
+
+async def test_iter_events_orders_by_time_and_filters_stackers(store):
+    t = BASE + timedelta(minutes=1)
+    await store.write(
+        [
+            tags(
+                point(E7, "x", 3, t + timedelta(minutes=25)),
+                point(E7, "x", "text", t),
+                point(M8, "x", 9, t),
+                point(E7, "y", 2, t + timedelta(minutes=12)),
+            ),
+            alarm(5, t, event_id="a"),
+            alarm(6, t, stacker=8, event_id="b"),
+            mode("automatic", t),
+            mode("manual", t + timedelta(minutes=11), stacker=8),
+            alarm(5, t + timedelta(minutes=30), state="reset", event_id="a"),
+        ]
+    )
+    events = await collect(store.iter_events([7], BASE, BASE + timedelta(hours=1)))
+    times = [e.items[0].timestamp if isinstance(e, TagBatch) else e.timestamp for e in events]
+    assert times == sorted(times)
+    assert [e.kind for e in events] == ["mode", "tags", "alarm", "tags", "tags", "alarm"]
+    assert all(
+        (e.items[0].asset_path if isinstance(e, TagBatch) else e.asset_path).split("/")[3] == "7"
+        for e in events
+    )
+
+
+async def test_iter_events_yields_one_point_batches_without_gateway_time_or_unit(store):
+    t = BASE + timedelta(minutes=2)
+    await store.write([tags(point(E7, "x", 1.5, t, unit="m/s"))])
+    (event,) = await collect(store.iter_events([7], BASE, BASE + timedelta(hours=1)))
+    assert isinstance(event, TagBatch) and len(event.items) == 1
+    stored = event.items[0]
+    assert (stored.asset_path, stored.tag, stored.value, stored.timestamp) == (E7, "x", 1.5, t)
+    assert stored.unit is None and stored.gateway_ts == t
+    assert (stored.quality, stored.source, stored.raw_key) == ("good", "replay", "x")
+
+
+async def test_iter_events_window_is_half_open_and_spans_chunks(store):
+    end = BASE + timedelta(minutes=40)
+    await store.write(
+        [
+            tags(
+                point(E7, "x", 0, BASE - timedelta(seconds=1)),
+                point(E7, "x", 1, BASE),
+                point(E7, "x", 2, BASE + timedelta(minutes=10)),
+                point(E7, "x", 3, BASE + timedelta(minutes=39, seconds=59)),
+                point(E7, "x", 4, end),
+            )
+        ]
+    )
+    values = [e.items[0].value for e in await collect(store.iter_events([7], BASE, end))]
+    assert values == [1, 2, 3]
+    assert await collect(store.iter_events([], BASE, end)) == []
+
+
+async def test_points_and_modes_window(store):
+    await store.write(
+        [
+            tags(
+                point(E7, "x", 3, BASE + timedelta(minutes=3)),
+                point(E7, "x", 1, BASE + timedelta(minutes=1)),
+                point(E7, "y", 7, BASE + timedelta(minutes=2)),
+                point(M7, "x", 8, BASE + timedelta(minutes=2)),
+                point(M8, "x", 9, BASE + timedelta(minutes=2)),
+                point(E7, "x", 5, BASE + timedelta(hours=2)),
+            ),
+            mode("manual", BASE + timedelta(minutes=5)),
+            mode("automatic", BASE + timedelta(minutes=4)),
+            mode("automatic", BASE + timedelta(minutes=6), stacker=8),
+            mode("manual", BASE + timedelta(hours=3)),
+        ]
+    )
+    end = BASE + timedelta(hours=1)
+    found = await store.points("de.sz/cp/stacking/7", ["x", "y"], BASE, end)
+    assert [(p.asset_path, p.tag, p.value) for p in found] == [
+        (E7, "x", 1),
+        (E7, "y", 7),
+        (M7, "x", 8),
+        (E7, "x", 3),
+    ]
+    assert found[0].unit is None and found[0].gateway_ts == found[0].timestamp
+    assert [p.value for p in await store.points(E7, ["x"], BASE, end)] == [1, 3]
+    assert [p.value for p in await store.points(E7, ["x"], BASE, end, limit=1)] == [1]
+    assert await store.points(E7, ["missing"], BASE, end) == []
+    found_modes = await store.modes(7, BASE, end)
+    assert [(m.mode, m.timestamp) for m in found_modes] == [
+        ("automatic", BASE + timedelta(minutes=4)),
+        ("manual", BASE + timedelta(minutes=5)),
+    ]
+    assert await store.modes(9, BASE, end) == []
+
+
+async def test_drop_raw_before(store):
+    old = BASE - timedelta(days=31)
+    await store.write(
+        [
+            tags(point(E7, "x", 1, BASE), point(E7, "x", 2, old)),
+            alarm(1, BASE, event_id="new"),
+            alarm(2, old, event_id="old"),
+            mode("automatic", BASE),
+            mode("manual", old),
+        ]
+    )
+    await store.drop_raw_before(BASE - timedelta(days=30))
+    window = (old - timedelta(days=1), BASE + timedelta(hours=1))
+    assert [p.value for p in await store.points(E7, ["x"], *window)] == [1]
+    assert [a.alert_number for a in await store.alarms(None, *window, None, 10)] == [1]
+    assert [m.mode for m in await store.modes(7, *window)] == ["automatic"]

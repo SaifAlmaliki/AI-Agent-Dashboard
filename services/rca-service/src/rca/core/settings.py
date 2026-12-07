@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     TWIN_SOURCE_MODE: Literal["live", "replay"] = "live"
     TWIN_OVERVIEW_SCOPE: str = "stacking:*"
     TWIN_RCA_SCOPE: str = "stacking:7"
-    RETENTION_DAYS: int = 14
+    RETENTION_DAYS: int = 30
     FRESHNESS_S: int = 300
 
     MQTT_HOST: str | None = None

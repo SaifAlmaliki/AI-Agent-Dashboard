@@ -8,7 +8,7 @@ def test_settings_reads_env(monkeypatch):
     monkeypatch.setenv("RCA_DATABASE_URL", "postgresql+asyncpg://u:p@h/twin")
     monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)
     s = Settings(_env_file=None)
-    assert s.TWIN_RCA_SCOPE == "stacking:7" and s.RETENTION_DAYS == 14 and s.OPCUA_ENABLED is False
+    assert s.TWIN_RCA_SCOPE == "stacking:7" and s.RETENTION_DAYS == 30 and s.OPCUA_ENABLED is False
 
 
 def test_settings_rejects_short_secret(monkeypatch):

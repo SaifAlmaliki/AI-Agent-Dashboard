@@ -48,3 +48,10 @@ def test_trusted_time_never_runs_ahead_of_the_gateway_by_more_than_300_s():
     )
     assert trusted_time(gateway + timedelta(seconds=301), gateway) == gateway
     assert trusted_time(gateway - timedelta(days=3), gateway) == gateway - timedelta(days=3)
+
+
+def test_observed_flag():
+    c = SourceClock("replay")
+    assert not c.observed
+    c.observe(dt("2026-11-19T12:00:00+00:00"))
+    assert c.observed

@@ -1,0 +1,79 @@
+from datetime import datetime
+from typing import NamedTuple, Protocol, runtime_checkable
+from uuid import UUID
+
+from rca.core.models import Anomaly, Incident, IncidentStatus, Stop
+
+
+class IncidentNotFound(Exception):
+    pass
+
+
+class AlreadyDismissed(Exception):
+    pass
+
+
+class DeleteCounts(NamedTuple):
+    stops: int
+    incidents: int
+    anomalies: int
+
+
+@runtime_checkable
+class DerivedStore(Protocol):
+    async def upsert_stop(self, stop: Stop) -> None: ...
+
+    async def upsert_anomaly(self, a: Anomaly) -> None: ...
+
+    async def upsert_incident(self, inc: Incident) -> Incident: ...
+
+    async def stops(
+        self, stacker: int | None, start: datetime, end: datetime, include_short: bool, limit: int
+    ) -> list[Stop]: ...
+
+    async def stops_for_incident(self, incident_id: UUID) -> list[Stop]: ...
+
+    async def incidents(
+        self,
+        stacker: int | None,
+        status: IncidentStatus | None,
+        start: datetime,
+        end: datetime,
+        limit: int,
+    ) -> list[Incident]: ...
+
+    async def get_incident(self, id: UUID) -> Incident | None: ...
+
+    async def latest_incident(self, stacker: int, before: datetime) -> Incident | None: ...
+
+    async def dismissed(self, stacker: int, start: datetime, end: datetime) -> list[Incident]: ...
+
+    async def anomalies(
+        self,
+        stacker: int | None,
+        start: datetime,
+        end: datetime,
+        limit: int,
+        tags: list[str] | None = None,
+    ) -> list[Anomaly]: ...
+
+    async def latest_stop_start(self, stacker: int) -> datetime | None: ...
+
+    async def dismiss(
+        self, id: UUID, by_name: str, by_sub: str, reason: str, at: datetime
+    ) -> Incident: ...
+
+    async def delete_derived(
+        self, stacker: int, start: datetime, end: datetime
+    ) -> DeleteCounts: ...
+
+    async def purge_before(self, cutoff: datetime) -> DeleteCounts: ...
+
+    async def ping(self) -> bool: ...
+
+
+def overlaps(
+    started_at: datetime, ended_at: datetime | None, start: datetime, end: datetime
+) -> bool:
+    """Interval [started_at, ended_at] (open-ended when `ended_at` is None) meets [start, end)."""
+    return started_at < end and (ended_at is None or ended_at >= start)

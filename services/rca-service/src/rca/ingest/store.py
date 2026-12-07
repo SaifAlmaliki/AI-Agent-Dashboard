@@ -1,10 +1,10 @@
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Protocol, runtime_checkable
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
-from rca.core.models import AlarmEvent, BusEvent, ModeEvent
+from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
 from rca.core.template import StackerTemplate
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -94,6 +94,23 @@ class TimeSeriesStore(Protocol):
 
     async def latest_state_inputs(self, stacker: int) -> StateInputs: ...
 
+    def iter_events(
+        self, stackers: list[int], start: datetime, end: datetime
+    ) -> AsyncIterator[BusEvent]: ...
+
+    async def points(
+        self,
+        asset_prefix: str,
+        tags: list[str],
+        start: datetime,
+        end: datetime,
+        limit: int = 10_000,
+    ) -> list[TagPoint]: ...
+
+    async def modes(self, stacker: int, start: datetime, end: datetime) -> list[ModeEvent]: ...
+
+    async def drop_raw_before(self, cutoff: datetime) -> None: ...
+
     async def ping(self) -> bool: ...
 
 
@@ -120,3 +137,28 @@ def stacker_of(asset_path: str) -> int | None:
     if len(parts) > 3 and parts[3].isdecimal():
         return int(parts[3])
     return None
+
+
+def stored_point(point: TagPoint) -> TagPoint:
+    """A point as `points` and `iter_events` return it: the stored columns only, so bools come back
+    as text, there is no unit and the gateway time is the event time."""
+    num, text = split_value(point.value)
+    return point.model_copy(
+        update={
+            "value": text if num is None else num,
+            "unit": None,
+            "gateway_ts": point.timestamp,
+        }
+    )
+
+
+def ordered_events(
+    modes: Sequence[ModeEvent], points: Sequence[TagPoint], alarms: Sequence[AlarmEvent]
+) -> list[BusEvent]:
+    """Merge by time; at the same instant modes come first, then tags, then alarms. Each kind keeps
+    the order it came in."""
+    merged: list[tuple[datetime, int, BusEvent]] = [(m.timestamp, 0, m) for m in modes]
+    merged += [(p.timestamp, 1, TagBatch(items=[p])) for p in points]
+    merged += [(a.timestamp, 2, a) for a in alarms]
+    merged.sort(key=lambda item: item[:2])
+    return [event for _, _, event in merged]

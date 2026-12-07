@@ -21,7 +21,7 @@ HYPERTABLES = ("tag_points", "alarm_events", "mode_events")
 
 
 def upgrade() -> None:
-    retention_days = int(os.environ.get("RETENTION_DAYS", "14"))
+    retention_days = int(os.environ.get("RETENTION_DAYS", "30"))
 
     # infra/db/grants.sql normally creates the schema and the extension (superuser) and grants
     # twin_app its default privileges; both statements are no-ops there.

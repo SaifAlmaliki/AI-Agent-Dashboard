@@ -25,6 +25,10 @@ class SourceClock:
         if self._latest is None or ts > self._latest:
             self._latest = ts
 
+    @property
+    def observed(self) -> bool:
+        return self._latest is not None
+
     def now(self) -> datetime:
         if self.mode == "replay" and self._latest is not None:
             return self._latest
