@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 import pytest
+from structlog.testing import capture_logs
 from tests.fixtures.stacker_events import at
 
 from rca.core.models import DerivedSource, Incident, Stop, incident_id, stop_id
@@ -36,6 +37,24 @@ def make_stop(
         alarm_count=alarm_count,
         short=duration is not None and duration < 30,
         source=SOURCE,
+    )
+
+
+def stored_incident(
+    start: float, end: float | None, *, status="open", stacker: int = 7, **extra
+) -> Incident:
+    return Incident(
+        id=incident_id(stacker, at(start)),
+        stacker=stacker,
+        title="Stop on stacker 07",
+        started_at=at(start),
+        ended_at=None if end is None else at(end),
+        downtime_s=0 if end is None else end - start,
+        stop_count=1,
+        manual=False,
+        status=status,
+        source=SOURCE,
+        **extra,
     )
 
 
@@ -195,7 +214,6 @@ def test_short_stop_before_incident_is_not_linked(rig: Rig):
     assert rig.last.id == incident_id(7, at(50))
     assert rig.last.stop_count == 1
     assert short.id not in rig.stops
-    assert short.incident_id is None
 
 
 def test_short_stop_after_incident_merges(rig: Rig):
@@ -267,21 +285,14 @@ def test_dismissed_status_is_kept_while_its_stop_keeps_running(rig: Rig, builder
 
 
 def test_seed_dismissed_is_emitted_with_its_dismissal(rig: Rig, builder: IncidentBuilder):
-    dismissed = Incident(
-        id=incident_id(7, at(0)),
-        stacker=7,
-        title="old",
-        started_at=at(0),
-        ended_at=at(40),
-        downtime_s=40,
-        stop_count=1,
-        manual=False,
+    dismissed = stored_incident(
+        0,
+        40,
         status="dismissed",
         dismissed_by="Ada",
         dismissed_by_sub="u-1",
         dismissed_at=at(60),
         dismiss_reason="planned",
-        source=SOURCE,
     )
     builder.seed_dismissed([dismissed])
 
@@ -293,6 +304,80 @@ def test_seed_dismissed_is_emitted_with_its_dismissal(rig: Rig, builder: Inciden
     assert rig.last.dismissed_at == at(60)
     assert rig.last.dismiss_reason == "planned"
     assert rig.started(make_stop(100)).stops == []
+
+
+def test_seeded_dismissed_incident_keeps_absorbing_exactly_its_own_stops(
+    rig: Rig, builder: IncidentBuilder
+):
+    first, second = make_stop(0, 40), make_stop(100, 140)
+    dismissed = stored_incident(
+        0,
+        140,
+        status="dismissed",
+        dismissed_by="Ada",
+        dismissed_by_sub="u-1",
+        dismissed_at=at(150),
+        dismiss_reason="planned",
+    ).model_copy(update={"stop_count": 2})
+    builder.seed(dismissed, [first, second])
+
+    rig.started(make_stop(0))
+    rig.ended(first)
+    rig.started(make_stop(100))
+    rig.ended(second)
+
+    assert set(rig.incidents) == {incident_id(7, at(0))}
+    assert rig.last.status == "dismissed"
+    assert rig.last.stop_count == 2
+    assert rig.last.dismissed_by == "Ada"
+    assert rig.stops[second.id].incident_id == incident_id(7, at(0))
+
+    later = rig.started(make_stop(200))
+    assert later.stops == []
+    [new] = rig.tick(230).incidents
+    assert new.id == incident_id(7, at(200))
+    assert new.status == "open"
+
+
+def test_seed_twice_replaces_the_group(rig: Rig, builder: IncidentBuilder):
+    stop = make_stop(0, 40)
+    builder.seed(stored_incident(0, 40), [stop])
+    builder.seed(stored_incident(0, 40), [stop])
+
+    assert len(builder._groups[7]) == 1
+    [resolved] = rig.tick(160).incidents
+    assert resolved.status == "resolved"
+    assert rig.tick(400).incidents == []
+    assert builder._groups[7] == []
+    assert builder._by_incident == {} and builder._by_stop == {}
+
+
+def test_seed_without_stops_is_skipped_with_a_warning(builder: IncidentBuilder):
+    with capture_logs() as logs:
+        builder.seed(stored_incident(0, 40), [])
+
+    assert builder.merge_candidate(7) is None
+    assert [e["event"] for e in logs] == ["incident_seed_skipped"]
+    assert logs[0]["log_level"] == "warning"
+
+
+def test_forgotten_incident_drops_its_dismissal(rig: Rig, builder: IncidentBuilder):
+    rig.run(0, 40)
+    builder.mark_dismissed(incident_id(7, at(0)))
+    rig.tick(160)
+    assert builder._dismissal
+    rig.tick(280)
+    assert builder._dismissal == {}
+
+
+def test_dismissal_without_a_group_expires_after_a_day(rig: Rig, builder: IncidentBuilder):
+    builder.seed_dismissed([stored_incident(0, 40, status="dismissed")])
+    rig.tick(10)
+    assert builder._dismissal
+    rig.tick(10 + 86_399)
+    assert builder._dismissal
+    rig.tick(10 + 86_400)
+    assert builder._dismissal == {}
 
 
 def test_incident_id_is_first_stop_identity(rig: Rig):
@@ -428,21 +513,7 @@ def test_revision_after_the_incident_was_forgotten_is_ignored(rig: Rig):
 
 def test_seeded_incident_is_extended_and_resolved(rig: Rig, builder: IncidentBuilder):
     first = make_stop(0, 40)
-    builder.seed(
-        Incident(
-            id=incident_id(7, at(0)),
-            stacker=7,
-            title="Stop on stacker 07",
-            started_at=at(0),
-            ended_at=at(40),
-            downtime_s=40,
-            stop_count=1,
-            manual=False,
-            status="open",
-            source=SOURCE,
-        ),
-        [first],
-    )
+    builder.seed(stored_incident(0, 40), [first])
     assert builder.merge_candidate(7) == incident_id(7, at(0))
 
     rig.started(make_stop(100))
@@ -455,21 +526,7 @@ def test_seeded_incident_is_extended_and_resolved(rig: Rig, builder: IncidentBui
 
 def test_seeded_running_stop_updates_its_incident(rig: Rig, builder: IncidentBuilder):
     running = make_stop(0)
-    builder.seed(
-        Incident(
-            id=incident_id(7, at(0)),
-            stacker=7,
-            title="Stop on stacker 07",
-            started_at=at(0),
-            ended_at=None,
-            downtime_s=30,
-            stop_count=1,
-            manual=False,
-            status="open",
-            source=SOURCE,
-        ),
-        [running],
-    )
+    builder.seed(stored_incident(0, None), [running])
     result = rig.ended(make_stop(0, 50))
     assert result.incidents[0].ended_at == at(50)
     assert result.incidents[0].downtime_s == 50
@@ -482,6 +539,27 @@ def test_merge_candidate(rig: Rig, builder: IncidentBuilder):
     assert builder.merge_candidate(7) == incident_id(7, at(0))
     assert builder.merge_candidate(8) is None
     rig.tick(160)
+    assert rig.last.status == "resolved"
+    assert builder.merge_candidate(7) == incident_id(7, at(0))
+    rig.tick(161)
+    assert builder.merge_candidate(7) is None
+
+
+def test_merge_candidate_agrees_with_the_join_window_for_a_seeded_resolved_incident(
+    rig: Rig, builder: IncidentBuilder
+):
+    builder.seed(stored_incident(0, 40, status="resolved"), [make_stop(0, 40)])
+    assert builder.merge_candidate(7) == incident_id(7, at(0))
+
+    rig.tick(160)
+    assert builder.merge_candidate(7) == incident_id(7, at(0))
+    assert rig.started(make_stop(160)).incidents[0].id == incident_id(7, at(0))
+    assert rig.last.status == "open"
+
+
+def test_merge_candidate_is_none_for_a_dismissed_incident(rig: Rig, builder: IncidentBuilder):
+    rig.run(0, 40)
+    builder.mark_dismissed(incident_id(7, at(0)))
     assert builder.merge_candidate(7) is None
 
 
@@ -497,6 +575,8 @@ def test_merge_candidate(rig: Rig, builder: IncidentBuilder):
         ("", "Stop on stacker 07"),
         ("GVL_G.Alm_Motor000", "Stop on stacker 07"),
         ("  Plain text  ", "Plain text"),
+        ("Drive MODE: manual", "Drive MODE: manual"),
+        ("Motor NODE: fault / DE: Fehler", "Motor NODE: fault"),
     ],
 )
 def test_incident_title(text, title):

@@ -4,13 +4,18 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+import structlog
+
 from rca.core.models import Incident, Stop, incident_id
 from rca.core.template import StackerTemplate
 from rca.detect.stops import LATE_ALARM_GRACE, StopChange
 
 REEMIT_EVERY = timedelta(seconds=30)
-_TITLE_CUT = re.compile(r"(?:\s/\s)?(?:GVL_|DE:)")
+ORPHAN_DISMISSAL_KEPT = timedelta(days=1)
+_TITLE_CUT = re.compile(r"(?:\s/\s)?(?:GVL_|\bDE:)")
 _DISMISSAL_FIELDS = ("status", "dismissed_by", "dismissed_by_sub", "dismissed_at", "dismiss_reason")
+
+log = structlog.get_logger()
 
 
 def incident_title(first_alarm: str | None, stacker: int) -> str:
@@ -62,10 +67,13 @@ class IncidentBuilder:
         self._by_stop: dict[UUID, _Group] = {}
         self._pending: dict[int, Stop] = {}
         self._dismissal: dict[UUID, dict[str, Any]] = {}
+        self._orphaned: dict[UUID, datetime] = {}
+        self._seen: datetime | None = None
 
     def on_stop(self, change: StopChange, now: datetime) -> BuilderResult:
         stop = change.stop
         result = BuilderResult()
+        self._observe(now)
         group = self._by_stop.get(stop.id)
         if group is not None:
             self._update_member(group, stop, now, result)
@@ -74,7 +82,7 @@ class IncidentBuilder:
             return result  # a revised stop that never became part of an incident
         pending = self._pending.get(stop.stacker)
         if pending is None or pending.id != stop.id:
-            joinable = self._joinable(stop)
+            joinable = self._joinable(stop.stacker, stop.started_at)
             if joinable is not None:
                 self._join(joinable, stop, now, result)
                 return result
@@ -88,6 +96,7 @@ class IncidentBuilder:
 
     def tick(self, now: datetime) -> BuilderResult:
         result = BuilderResult()
+        self._observe(now)
         for stop in list(self._pending.values()):
             if self._qualifies(stop, now):
                 self._create(stop, now, result)
@@ -95,14 +104,19 @@ class IncidentBuilder:
             self._advance(group, now, result)
             if self._expired(group, now):
                 self._forget(group)
+        self._prune_dismissals(now)
         return result
 
     def merge_candidate(self, stacker: int) -> UUID | None:
-        """The stacker's latest non-dismissed incident that is still open (running or waiting out
-        the merge window): the one a stop starting now would extend."""
+        """The incident a stop starting now would extend: the stacker's latest non-dismissed
+        incident, if it is running or ended within the merge window of the newest `now` seen (the
+        same rule `on_stop` joins by, so a resolved one still counts until the window closes)."""
         group = self._latest(stacker)
-        if group is None or group.incident.status != "open":
+        if group is None:
             return None
+        if group.incident.ended_at is not None and self._seen is not None:
+            if self._joinable(stacker, self._seen) is None:
+                return None
         return group.incident.id
 
     def mark_dismissed(self, incident_id: UUID) -> None:
@@ -112,17 +126,27 @@ class IncidentBuilder:
             group.incident = group.incident.model_copy(update=self._dismissal[incident_id])
 
     def seed(self, incident: Incident, stops: list[Stop]) -> None:
+        """Load a stored incident with its stored stops, replacing any group with the same id.
+        A dismissed incident seeded this way keeps absorbing exactly its own stops when they are
+        replayed, and nothing that started later. An incident whose stops were purged is skipped."""
         if incident.status == "dismissed":
             self.seed_dismissed([incident])
+        if not stops:
+            log.warning("incident_seed_skipped", incident=str(incident.id), reason="no stops")
+            return
+        previous = self._by_incident.get(incident.id)
+        if previous is not None:
+            self._unregister(previous)
         linked = {
             s.id: s.model_copy(update={"incident_id": incident.id})
             for s in sorted(stops, key=lambda s: s.started_at)
         }
-        if not linked:
-            raise ValueError("seed needs at least one stop")
         self._register(_Group(incident=incident, stops=linked))
 
     def seed_dismissed(self, incidents: list[Incident]) -> None:
+        """Mark incidents dismissed whose stops are not known (they are then emitted dismissed
+        when re-created, but replayed stops that joined them live will not rejoin). Prefer `seed`
+        with the stored stops."""
         for incident in incidents:
             self._dismissal[incident.id] = {f: getattr(incident, f) for f in _DISMISSAL_FIELDS}
             group = self._by_incident.get(incident.id)
@@ -141,13 +165,16 @@ class IncidentBuilder:
             default=None,
         )
 
-    def _joinable(self, stop: Stop) -> _Group | None:
-        group = self._latest(stop.stacker)
+    def _joinable(self, stacker: int, started_at: datetime) -> _Group | None:
+        group = self._latest(stacker)
         if group is None or group.incident.ended_at is None:
             return None
-        if stop.started_at - group.incident.ended_at > self._merge:
+        if started_at - group.incident.ended_at > self._merge:
             return None
         return group
+
+    def _observe(self, now: datetime) -> None:
+        self._seen = now if self._seen is None else max(self._seen, now)
 
     def _create(self, stop: Stop, now: datetime, result: BuilderResult) -> None:
         incident = Incident(
@@ -238,11 +265,26 @@ class IncidentBuilder:
             result.incidents.append(group.incident)
             group.emitted_at = now
 
-    def _forget(self, group: _Group) -> None:
+    def _unregister(self, group: _Group) -> None:
         self._groups[group.stacker] = [g for g in self._groups[group.stacker] if g is not group]
         del self._by_incident[group.incident.id]
         for stop_id in group.stops:
             del self._by_stop[stop_id]
+
+    def _forget(self, group: _Group) -> None:
+        self._unregister(group)
+        self._dismissal.pop(group.incident.id, None)
+        self._orphaned.pop(group.incident.id, None)
+
+    def _prune_dismissals(self, now: datetime) -> None:
+        """Dismissals without a live group (ids the worker re-announces each tick, or seeded without
+        stops) are kept for a day of source time, then dropped."""
+        for iid in list(self._dismissal):
+            if iid in self._by_incident:
+                self._orphaned.pop(iid, None)
+            elif now - self._orphaned.setdefault(iid, now) >= ORPHAN_DISMISSAL_KEPT:
+                del self._dismissal[iid]
+                del self._orphaned[iid]
 
     def _expired(self, group: _Group, now: datetime) -> bool:
         ended_at = group.incident.ended_at
