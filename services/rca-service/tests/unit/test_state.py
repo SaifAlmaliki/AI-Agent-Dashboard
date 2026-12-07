@@ -1,85 +1,10 @@
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
-import pytest
+from tests.fixtures.stacker_events import alarm, at, batch, mode, point
 
 from rca.core.clock import SourceClock
-from rca.core.models import AlarmEvent, ModeEvent, StackerState, TagBatch, TagPoint
-from rca.core.template import load_template
+from rca.core.models import StackerState
 from rca.detect.state import StateTracker
 from rca.ingest.store import StateInputs
-
-T0 = datetime(2026, 5, 4, 8, 0, 0, tzinfo=UTC)
-TEMPLATE = load_template(Path(__file__).parents[2] / "config" / "stacker.yaml")
-
-
-def asset(stacker: int = 7) -> str:
-    return f"de.sz/cp/stacking/{stacker}/M"
-
-
-def at(seconds: float) -> datetime:
-    return T0 + timedelta(seconds=seconds)
-
-
-def point(tag: str, value: float | str, ts: datetime, stacker: int = 7) -> TagPoint:
-    return TagPoint(
-        asset_path=asset(stacker),
-        tag=tag,
-        value=value,
-        unit=None,
-        quality="good",
-        timestamp=ts,
-        gateway_ts=ts,
-        source="replay",
-        raw_key=tag,
-    )
-
-
-def batch(*points: TagPoint) -> TagBatch:
-    return TagBatch(items=list(points))
-
-
-def alarm(
-    number: int,
-    ts: datetime,
-    state: str = "active",
-    alert_type: str = "alarm",
-    text: str | None = None,
-    stacker: int = 7,
-) -> AlarmEvent:
-    return AlarmEvent(
-        asset_path=asset(stacker),
-        stacker=stacker,
-        station="M",
-        alert_number=number,
-        alert_type=alert_type,
-        text=text or f"alarm {number}",
-        state=state,
-        timestamp=ts,
-        event_id=f"{stacker}-{number}-{ts.isoformat()}-{state}",
-        source="replay",
-    )
-
-
-def mode(name: str, ts: datetime, state: str = "activated", stacker: int = 7) -> ModeEvent:
-    return ModeEvent(
-        asset_path=asset(stacker),
-        stacker=stacker,
-        mode=name,
-        state=state,
-        timestamp=ts,
-        source="replay",
-    )
-
-
-@pytest.fixture
-def clock() -> SourceClock:
-    return SourceClock("replay")
-
-
-@pytest.fixture
-def tracker(clock: SourceClock) -> StateTracker:
-    return StateTracker(TEMPLATE, freshness_s=300, clock=clock)
 
 
 def state_of(tracker: StateTracker, stacker: int = 7) -> StackerState:
@@ -518,3 +443,48 @@ def test_a_tag_time_within_the_skew_limit_is_used(tracker: StateTracker, clock: 
     ahead = point("machine_packml_state", 6, at(300)).model_copy(update={"gateway_ts": at(0)})
     tracker.apply(batch(ahead))
     assert clock.now() == at(300)
+
+def test_view_reports_the_record_and_status_at_a_time(tracker: StateTracker):
+    tracker.apply(
+        batch(point("machine_packml_state", 2, at(10)), point("machine_packml_mode", 3, at(8)))
+    )
+    view = tracker.view(7, at(20))
+    assert (view.stacker, view.status, view.stale) == (7, "stopped", False)
+    assert (view.packml_state, view.packml_state_at) == (2, at(10))
+    assert view.packml_mode == 3
+    assert view.has_packml is True
+    assert view.newest_counter_change is None
+    assert view.last_seen == at(10)
+
+
+def test_view_is_stale_after_the_freshness_window_and_unconfirmed(tracker: StateTracker):
+    tracker.apply(batch(point("machine_packml_state", 6, at(0))))
+    assert tracker.view(7, at(300)).stale is False
+    view = tracker.view(7, at(301))
+    assert (view.stale, view.status, view.packml_state) == (True, "unconfirmed", 6)
+
+
+def test_view_of_counters_without_packml(tracker: StateTracker):
+    tracker.apply(batch(point("anode_cut_count", 10, at(0)), point("cathode_cut_count", 4, at(7))))
+    view = tracker.view(7, at(30))
+    assert (view.status, view.has_packml, view.packml_state) == ("running", False, None)
+    assert view.newest_counter_change == at(7)
+    assert tracker.view(7, at(68)).status == "stopped"
+
+
+def test_view_of_an_unseen_stacker_is_stale_and_unconfirmed(tracker: StateTracker):
+    view = tracker.view(5, at(0))
+    assert (view.status, view.stale, view.last_seen, view.has_packml) == (
+        "unconfirmed",
+        True,
+        None,
+        False,
+    )
+    assert tracker.snapshot()[4].last_seen is None
+
+
+def test_view_does_not_change_what_the_tracker_reports(tracker: StateTracker):
+    tracker.apply(batch(point("machine_packml_state", 6, at(0))))
+    tracker.view(7, at(1000))
+    assert tracker.tick() == []
+    assert state_of(tracker).status == "running"

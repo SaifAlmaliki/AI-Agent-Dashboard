@@ -44,6 +44,21 @@ class _Record:
             self.last_seen = ts
 
 
+@dataclass(frozen=True)
+class StackerView:
+    """What the stop detector needs from one stacker record at a given time."""
+
+    stacker: int
+    status: StackerStatus
+    stale: bool
+    packml_state: int | None
+    packml_state_at: datetime | None
+    packml_mode: int | None
+    newest_counter_change: datetime | None
+    has_packml: bool
+    last_seen: datetime | None
+
+
 class StateTracker:
     """Tracks running / stopped / suspended / unconfirmed per stacker from the event stream.
 
@@ -90,6 +105,22 @@ class StateTracker:
 
     def snapshot(self) -> list[StackerState]:
         return [self._state(n) for n in range(1, self._template.stacker_count + 1)]
+
+    def view(self, stacker: int, now: datetime) -> StackerView:
+        record = self._records.get(stacker)
+        if record is None:
+            record = _Record()
+        return StackerView(
+            stacker=stacker,
+            status=self._evaluate(record, now),
+            stale=self._is_stale(record, now),
+            packml_state=record.packml_state,
+            packml_state_at=record.packml_state_at,
+            packml_mode=record.packml_mode,
+            newest_counter_change=_newest_counter_change(record),
+            has_packml=record.packml_state is not None,
+            last_seen=record.last_seen,
+        )
 
     def warm(self, stacker: int, inputs: StateInputs) -> list[StackerState]:
         """Merge what the store knows into the record, newer timestamp wins, so a re-warm after a
@@ -200,7 +231,7 @@ class StateTracker:
         return changed
 
     def _evaluate(self, record: _Record, now: datetime) -> StackerStatus:
-        if record.last_seen is None or now - record.last_seen > self._freshness:
+        if self._is_stale(record, now):
             return "unconfirmed"
         packml = self._template.packml
         if record.packml_state is not None:
@@ -211,8 +242,8 @@ class StateTracker:
             if record.packml_state in packml.running:
                 return "suspended" if record.packml_mode in packml.suspended_modes else "running"
             return "stopped"
-        if record.counters:
-            newest_change = max(changed_at for _, changed_at in record.counters.values())
+        newest_change = _newest_counter_change(record)
+        if newest_change is not None:
             if now - newest_change > self._stall:
                 return "stopped"
             if record.last_mode is not None and record.last_mode.mode != "automatic":
@@ -220,16 +251,17 @@ class StateTracker:
             return "running"
         return "unconfirmed"
 
+    def _is_stale(self, record: _Record, now: datetime) -> bool:
+        return record.last_seen is None or now - record.last_seen > self._freshness
+
     def _warm_since(self, record: _Record, now: datetime) -> datetime | None:
-        if record.last_seen is not None and now - record.last_seen > self._freshness:
+        if record.last_seen is not None and self._is_stale(record, now):
             return now
         if record.packml_state is not None:
             return record.packml_state_at
         if record.status == "suspended" and record.last_mode is not None:
             return record.last_mode.timestamp
-        if record.counters:
-            return max(changed_at for _, changed_at in record.counters.values())
-        return None
+        return _newest_counter_change(record)
 
     def _build(self, stacker: int, record: _Record) -> StackerState:
         active = [a for a in record.alarms.values() if a.state == "active"]
@@ -252,6 +284,10 @@ class StateTracker:
     def _state(self, stacker: int) -> StackerState:
         record = self._records.get(stacker)
         return self._build(stacker, record if record is not None else _Record())
+
+
+def _newest_counter_change(record: _Record) -> datetime | None:
+    return max((changed_at for _, changed_at in record.counters.values()), default=None)
 
 
 def _newer(ts: datetime, current: datetime | None) -> bool:

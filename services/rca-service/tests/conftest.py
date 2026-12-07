@@ -12,8 +12,10 @@ from fastapi import FastAPI
 
 from rca.api.app import create_app
 from rca.core.auth import Principal, sign_token
+from rca.core.clock import SourceClock
 from rca.core.settings import Settings
 from rca.core.template import StackerTemplate, load_template
+from rca.detect.state import StateTracker
 from rca.ingest.memory import InMemoryStore
 
 if sys.platform == "win32":
@@ -41,6 +43,16 @@ def _reset_structlog():
 @pytest.fixture(scope="session")
 def template() -> StackerTemplate:
     return load_template(ROOT / "config" / "stacker.yaml")
+
+
+@pytest.fixture
+def clock() -> SourceClock:
+    return SourceClock("replay")
+
+
+@pytest.fixture
+def tracker(template: StackerTemplate, clock: SourceClock) -> StateTracker:
+    return StateTracker(template, freshness_s=300, clock=clock)
 
 
 @pytest.fixture
