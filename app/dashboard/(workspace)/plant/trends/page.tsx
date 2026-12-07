@@ -83,7 +83,14 @@ export default async function TrendsPage({ searchParams }: Props) {
           </CardContent>
         </Card>
       ) : (
-        <TrendsView asset={asset} tags={tagList} initialKeys={keys} initialRange={range} initialSeries={initialSeries} />
+        <TrendsView
+          key={`${asset}|${keys.join(",")}|${range}`}
+          asset={asset}
+          tags={tagList}
+          initialKeys={keys}
+          initialRange={range}
+          initialSeries={initialSeries}
+        />
       )}
     </div>
   );
