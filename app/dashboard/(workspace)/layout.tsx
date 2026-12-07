@@ -39,6 +39,7 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
           dashboards={dashboards.map(({ id, name, icon, color }) => ({ id, name, icon, color }))}
           activeDashboardId={active.id}
           agents={agents.map(({ id, name, avatar, color }) => ({ id, name, avatar, color }))}
+          plantEnabled={Boolean(process.env.RCA_API_URL)}
         />
         <SidebarInset className="min-w-0">
           <DashboardHeader

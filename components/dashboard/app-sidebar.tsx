@@ -49,11 +49,14 @@ export function AppSidebar({
   dashboards,
   activeDashboardId,
   agents,
+  plantEnabled,
 }: {
   user: WorkspaceUser;
   dashboards: SidebarDashboard[];
   activeDashboardId: string;
   agents: SidebarAgent[];
+  /** The app is configured for the plant twin (RCA_API_URL is set); otherwise the Plant group is hidden. */
+  plantEnabled: boolean;
 }) {
   const pathname = usePathname();
   const { isMobile, state, setOpenMobile } = useSidebar();
@@ -125,35 +128,37 @@ export function AppSidebar({
             </SidebarMenu>
           </SidebarGroup>
 
-          <SidebarGroup>
-            <SidebarGroupLabel>Plant</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu className="gap-1">
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    tooltip="Overview"
-                    isActive={pathname === "/dashboard/plant" || pathname.startsWith("/dashboard/plant/stackers")}
-                    className={NAV_ITEM_CLASS}
-                    render={<Link href="/dashboard/plant" onClick={() => setOpenMobile(false)} />}
-                  >
-                    <Factory />
-                    <span>Overview</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    tooltip="Live trends"
-                    isActive={pathname.startsWith("/dashboard/plant/trends")}
-                    className={NAV_ITEM_CLASS}
-                    render={<Link href="/dashboard/plant/trends" onClick={() => setOpenMobile(false)} />}
-                  >
-                    <Activity />
-                    <span>Live trends</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+          {plantEnabled ? (
+            <SidebarGroup>
+              <SidebarGroupLabel>Plant</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu className="gap-1">
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      tooltip="Overview"
+                      isActive={pathname === "/dashboard/plant" || pathname.startsWith("/dashboard/plant/stackers")}
+                      className={NAV_ITEM_CLASS}
+                      render={<Link href="/dashboard/plant" onClick={() => setOpenMobile(false)} />}
+                    >
+                      <Factory />
+                      <span>Overview</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      tooltip="Live trends"
+                      isActive={pathname.startsWith("/dashboard/plant/trends")}
+                      className={NAV_ITEM_CLASS}
+                      render={<Link href="/dashboard/plant/trends" onClick={() => setOpenMobile(false)} />}
+                    >
+                      <Activity />
+                      <span>Live trends</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ) : null}
 
           <SidebarGroup>
             <SidebarGroupLabel>
