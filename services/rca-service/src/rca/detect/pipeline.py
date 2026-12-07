@@ -3,10 +3,12 @@ stop detector, anomaly engines and incident builder with it. Orchestration only;
 stop, incident and anomaly rule lives in those modules.
 
 Results depend only on the event sequence (data times). The source clock only decides when a
-running stop is old enough to become an incident and when an incident resolves.
+running stop is old enough to become an incident, when an incident resolves, and how long the
+alarm/mode dedupe memory lasts.
 """
 
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -19,6 +21,7 @@ from rca.core.models import (
     DerivedSource,
     Incident,
     ModeEvent,
+    StackerStatus,
     Stop,
     TagBatch,
     TagPoint,
@@ -26,8 +29,8 @@ from rca.core.models import (
 )
 from rca.core.template import Scope, StackerTemplate
 from rca.detect.anomaly import AnomalyEngine
-from rca.detect.incidents import BuilderResult, IncidentBuilder
-from rca.detect.state import StateTracker
+from rca.detect.incidents import IncidentBuilder
+from rca.detect.state import StackerView, StateTracker
 from rca.detect.stops import StopChange, StopDetector
 from rca.ingest.store import stacker_of
 
@@ -39,9 +42,9 @@ _PRUNE_EVERY = timedelta(minutes=1)
 class DerivedChanges:
     """Stops, incidents and anomalies that changed, one (the latest) copy per id."""
 
-    stops: list[Stop] = field(default_factory=list)
-    incidents: list[Incident] = field(default_factory=list)
-    anomalies: list[Anomaly] = field(default_factory=list)
+    stops: tuple[Stop, ...] = ()
+    incidents: tuple[Incident, ...] = ()
+    anomalies: tuple[Anomaly, ...] = ()
 
     @property
     def empty(self) -> bool:
@@ -59,13 +62,13 @@ class DerivedChanges:
         )
 
 
-def _latest(earlier: list[Any], later: list[Any]) -> list[Any]:
+def _latest(earlier: Sequence[Any], later: Sequence[Any]) -> tuple[Any, ...]:
     merged = {item.id: item for item in earlier}
     merged.update((item.id, item) for item in later)
-    return list(merged.values())
+    return tuple(merged.values())
 
 
-def _event_key(event: AlarmEvent | ModeEvent) -> tuple:
+def _event_key(event: AlarmEvent | ModeEvent) -> tuple[object, ...]:
     if isinstance(event, AlarmEvent):
         return ("alarm", event.event_id, event.alert_number, event.state, event.timestamp)
     return ("mode", event.asset_path, event.timestamp, event.mode, event.state)
@@ -80,13 +83,24 @@ class DetectPipeline:
     resolved -> open). Tag points are first put through the clock-skew rule (`trusted_time`), so a
     far-future timestamp can neither move the clock nor shadow later points of its tag.
 
-    Dedupe: a tag point at or before the last one processed for its (asset, tag) is dropped; alarms
-    and modes are dropped when the same event was seen within the last 15 min of event time.
-    `duplicates` counts both; `skipped` is the anomaly engines' own count.
+    Events of stackers outside the RCA scope only advance the source clock (like rca-api's, which
+    follows every event) and tick the incident builder with it; they are not de-duplicated,
+    detected on or returned.
+
+    Dedupe: a tag point at or before the newest one processed for its (asset_path, tag) is dropped,
+    also when it arrives in a later message (Review Focus 1 only covers the points of one message,
+    which are sorted first). Alarms and modes are dropped when the same event was seen within the
+    last 15 min of source-clock time. `duplicates` counts both; `skipped` is the anomaly engines'
+    own count.
+
+    An anomaly open on a stacker is closed when its status leaves `running`: at the start of a stop,
+    at the data time of the point or event that suspended it, or, when `tick` finds it silent for
+    longer than the freshness window, at its last data time.
 
     Emit window: outputs that started before `emit_from[stacker]` or at/after `emit_until` are not
-    returned, so pre-roll only warms state. Incidents seeded with `seed` are exempt, since they are
-    stored ones that later stops may still extend.
+    returned, so pre-roll only warms state. Incidents seeded with `seed` are stored ones that later
+    stops may extend: they are emitted only while the source clock is inside the window, since
+    before it the replayed pre-roll would only re-derive them from less data than the store has.
     """
 
     def __init__(
@@ -111,10 +125,11 @@ class DetectPipeline:
         self._emit_from = dict(emit_from or {})
         self._emit_until = emit_until
         self._last_point: dict[tuple[str, str], datetime] = {}
-        self._seen: dict[tuple, datetime] = {}
-        self._newest_seen: datetime | None = None
+        self._seen: dict[tuple[object, ...], datetime] = {}
         self._pruned_at: datetime | None = None
+        self._ticked_at: datetime | None = None
         self._sources: dict[int, DerivedSource] = {}
+        self._statuses: dict[int, StackerStatus] = {}
         self._seeded: set[UUID] = set()
         self.duplicates = 0
 
@@ -143,6 +158,7 @@ class DetectPipeline:
             view = self._tracker.view(stacker, now)
             source = self._sources.get(stacker, self._clock.mode)
             changes = changes.merge(self._on_stops(self._stops.update(view, now, source), now))
+            changes = changes.merge(self._left_running(view, view.last_seen or now))
         return self._emit(changes.merge(self._ticked(now)))
 
     def merge_candidate(self, stacker: int) -> UUID | None:
@@ -166,10 +182,16 @@ class DetectPipeline:
         ts = trusted_time(point.timestamp, point.gateway_ts)
         return point if ts == point.timestamp else point.model_copy(update={"timestamp": ts})
 
+    def _in_range(self, stacker: int | None) -> bool:
+        return stacker is not None and 1 <= stacker <= self._template.stacker_count
+
     def _feed_point(self, point: TagPoint) -> DerivedChanges:
         stacker = stacker_of(point.asset_path)
-        if stacker not in self._stackers:
+        if stacker is None or not self._in_range(stacker):
             return DerivedChanges()
+        self._clock.observe(point.timestamp)
+        if stacker not in self._stackers:
+            return self._clock_moved()
         key = (point.asset_path, point.tag)
         last = self._last_point.get(key)
         if last is not None and point.timestamp <= last:
@@ -179,11 +201,14 @@ class DetectPipeline:
         source = derived_source(point.source)
         self._sources[stacker] = source
         self._tracker.apply(TagBatch(items=[point]))
-        return self._advance(stacker, source, point=point)
+        return self._advance(stacker, source, point.timestamp, point=point)
 
     def _feed_event(self, event: AlarmEvent | ModeEvent) -> DerivedChanges:
-        if event.stacker not in self._stackers:
+        if not self._in_range(event.stacker):
             return DerivedChanges()
+        self._clock.observe(event.timestamp)
+        if event.stacker not in self._stackers:
+            return self._clock_moved()
         if self._is_repeat(event):
             self.duplicates += 1
             return DerivedChanges()
@@ -191,12 +216,20 @@ class DetectPipeline:
         self._sources[event.stacker] = source
         self._tracker.apply(event)
         alarm = event if isinstance(event, AlarmEvent) else None
-        return self._advance(event.stacker, source, alarm=alarm)
+        return self._advance(event.stacker, source, event.timestamp, alarm=alarm)
+
+    def _clock_moved(self) -> DerivedChanges:
+        """An out-of-scope event advanced the clock: only the builder's time-driven changes."""
+        now = self._clock.now()
+        if now == self._ticked_at:
+            return DerivedChanges()
+        return self._emit(self._ticked(now))
 
     def _advance(
         self,
         stacker: int,
         source: DerivedSource,
+        at: datetime,
         *,
         point: TagPoint | None = None,
         alarm: AlarmEvent | None = None,
@@ -206,10 +239,10 @@ class DetectPipeline:
         stop_changes = self._stops.alarm(alarm) if alarm is not None else []
         stop_changes += self._stops.update(view, now, source)
         changes = self._on_stops(stop_changes, now)
+        changes = changes.merge(self._left_running(view, at))
         if point is not None:
-            running = view.status == "running"
-            anomalies = self._engine(stacker).observe(point, running, source)
-            changes = changes.merge(DerivedChanges(anomalies=anomalies))
+            anomalies = self._engine(stacker).observe(point, view.status == "running", source)
+            changes = changes.merge(DerivedChanges(anomalies=tuple(anomalies)))
         return self._emit(changes.merge(self._ticked(now)))
 
     def _on_stops(self, stop_changes: list[StopChange], now: datetime) -> DerivedChanges:
@@ -223,13 +256,24 @@ class DetectPipeline:
             )
             result = self._builder.on_stop(change, now)
             changes = changes.merge(
-                DerivedChanges([stop, *result.stops], result.incidents, anomalies)
+                DerivedChanges((stop, *result.stops), tuple(result.incidents), tuple(anomalies))
             )
         return changes
 
+    def _left_running(self, view: StackerView, at: datetime) -> DerivedChanges:
+        """Closes the stacker's open anomalies, at `at`, when its status just left `running`.
+        (A stop start already closed them at the stop's start; closing again is a no-op.)"""
+        previous = self._statuses.get(view.stacker)
+        self._statuses[view.stacker] = view.status
+        if previous != "running" or view.status == "running":
+            return DerivedChanges()
+        anomalies = self._engine(view.stacker).stop_running(at)
+        return DerivedChanges(anomalies=tuple(anomalies))
+
     def _ticked(self, now: datetime) -> DerivedChanges:
-        result: BuilderResult = self._builder.tick(now)
-        return DerivedChanges(result.stops, result.incidents)
+        self._ticked_at = now
+        result = self._builder.tick(now)
+        return DerivedChanges(tuple(result.stops), tuple(result.incidents))
 
     def _engine(self, stacker: int) -> AnomalyEngine:
         engine = self._engines.get(stacker)
@@ -238,37 +282,41 @@ class DetectPipeline:
         return engine
 
     def _is_repeat(self, event: AlarmEvent | ModeEvent) -> bool:
+        """The memory is aged by the source clock, not by event times: alarms and modes can arrive
+        late, out of order or replayed, so event times neither bound the memory nor say how long
+        ago a key was seen, while the source clock only moves forward."""
         key = _event_key(event)
-        if key in self._seen:
+        now = self._clock.now()
+        seen_at = self._seen.get(key)
+        if seen_at is not None and now - seen_at <= DEDUPE_WINDOW:
             return True
-        self._seen[key] = event.timestamp
-        if self._newest_seen is None or event.timestamp > self._newest_seen:
-            self._newest_seen = event.timestamp
-        self._prune_seen(self._newest_seen)
+        self._seen[key] = now
+        self._prune_seen(now)
         return False
 
-    def _prune_seen(self, newest: datetime) -> None:
-        if self._pruned_at is not None and newest - self._pruned_at < _PRUNE_EVERY:
+    def _prune_seen(self, now: datetime) -> None:
+        if self._pruned_at is not None and timedelta(0) <= now - self._pruned_at < _PRUNE_EVERY:
             return
-        self._pruned_at = newest
-        cutoff = newest - DEDUPE_WINDOW
+        self._pruned_at = now
+        cutoff = now - DEDUPE_WINDOW
         self._seen = {key: ts for key, ts in self._seen.items() if ts >= cutoff}
 
     def _emit(self, changes: DerivedChanges) -> DerivedChanges:
         if changes.empty:
             return changes
         return DerivedChanges(
-            [s for s in changes.stops if self._in_window(s.stacker, s.started_at)],
-            [
-                i
-                for i in changes.incidents
-                if i.id in self._seeded or self._in_window(i.stacker, i.started_at)
-            ],
-            [a for a in changes.anomalies if self._in_window(a.stacker, a.started_at)],
+            tuple(s for s in changes.stops if self._in_window(s.stacker, s.started_at)),
+            tuple(i for i in changes.incidents if self._emits(i)),
+            tuple(a for a in changes.anomalies if self._in_window(a.stacker, a.started_at)),
         )
 
-    def _in_window(self, stacker: int, started_at: datetime) -> bool:
+    def _emits(self, incident: Incident) -> bool:
+        if incident.id not in self._seeded:
+            return self._in_window(incident.stacker, incident.started_at)
+        return self._in_window(incident.stacker, self._clock.now())
+
+    def _in_window(self, stacker: int, at: datetime) -> bool:
         low = self._emit_from.get(stacker)
-        if low is not None and started_at < low:
+        if low is not None and at < low:
             return False
-        return self._emit_until is None or started_at < self._emit_until
+        return self._emit_until is None or at < self._emit_until
