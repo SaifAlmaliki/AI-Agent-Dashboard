@@ -1,3 +1,6 @@
 # Scripts and Makefiles run on Linux (containers, make): keep LF on every checkout.
 *.sh text eol=lf
 Makefile text eol=lf
+# SQL run inside the db container and the per-container env files: LF everywhere.
+*.sql text eol=lf
+*.env.example text eol=lf

@@ -6,7 +6,7 @@ from pathlib import Path
 import aiomqtt
 import pytest
 from sqlalchemy import text
-from tests.integration.test_timescale_store import TABLES, migrated_url  # noqa: F401
+from tests.integration.test_timescale_store import TABLES
 
 from rca.connectors.mqtt import MqttSource
 from rca.core.db import create_engine
@@ -34,7 +34,7 @@ TOPIC = "maa/test"
 STACKER = "de.sz/cp/stacking/7"
 
 
-async def test_fixture_through_mosquitto_into_timescale(migrated_url):  # noqa: F811
+async def test_fixture_through_mosquitto_into_timescale(database, migrated_url):
     settings = Settings(
         _env_file=None,
         RCA_DATABASE_URL=migrated_url,
@@ -48,9 +48,11 @@ async def test_fixture_through_mosquitto_into_timescale(migrated_url):  # noqa: 
         BUS_PORT=int(PORT),
     )
     template = load_template(ROOT / "config" / "stacker.yaml")
-    engine = create_engine(migrated_url)
-    async with engine.begin() as conn:
+    owner = create_engine(database.owner_url)
+    async with owner.begin() as conn:
         await conn.execute(text(f"TRUNCATE {', '.join(TABLES)}"))
+    await owner.dispose()
+    engine = create_engine(migrated_url)
     store = TimescaleStore(engine, template)
     worker = IngestWorker(
         MqttSource(settings).messages(),

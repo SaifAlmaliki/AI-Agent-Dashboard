@@ -1,4 +1,4 @@
-"""time-series tables on TimescaleDB hypertables
+"""time-series tables on TimescaleDB hypertables, in schema twin
 
 Revision ID: 0001
 Revises:
@@ -13,17 +13,21 @@ down_revision = None
 branch_labels = None
 depends_on = None
 
+SCHEMA = "twin"
 HYPERTABLES = ("tag_points", "alarm_events", "mode_events")
 
 
 def upgrade() -> None:
     retention_days = int(os.environ.get("RETENTION_DAYS", "14"))
 
+    # infra/db/grants.sql normally creates the schema and the extension (superuser) and grants
+    # twin_app its default privileges; both statements are no-ops there.
     op.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
+    op.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
 
     op.execute(
-        """
-        CREATE TABLE tag_points (
+        f"""
+        CREATE TABLE {SCHEMA}.tag_points (
             time timestamptz NOT NULL,
             asset_path text NOT NULL,
             tag text NOT NULL,
@@ -37,8 +41,8 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        """
-        CREATE TABLE alarm_events (
+        f"""
+        CREATE TABLE {SCHEMA}.alarm_events (
             time timestamptz NOT NULL,
             asset_path text NOT NULL,
             stacker integer NOT NULL,
@@ -53,8 +57,8 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        """
-        CREATE TABLE mode_events (
+        f"""
+        CREATE TABLE {SCHEMA}.mode_events (
             time timestamptz NOT NULL,
             asset_path text NOT NULL,
             stacker integer NOT NULL,
@@ -65,8 +69,8 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        """
-        CREATE TABLE tag_names (
+        f"""
+        CREATE TABLE {SCHEMA}.tag_names (
             asset_path text NOT NULL,
             tag text NOT NULL,
             name text,
@@ -80,25 +84,35 @@ def upgrade() -> None:
     )
 
     for table in HYPERTABLES:
-        op.execute(f"SELECT create_hypertable('{table}', by_range('time'))")
+        op.execute(f"SELECT create_hypertable('{SCHEMA}.{table}', by_range('time'))")
 
     # The unique indexes make ingest idempotent (INSERT ... ON CONFLICT DO NOTHING).
-    op.execute("CREATE UNIQUE INDEX tag_points_key ON tag_points (asset_path, tag, time DESC)")
     op.execute(
-        "CREATE UNIQUE INDEX alarm_events_key ON alarm_events (event_id, alert_number, state, time)"
+        f"CREATE UNIQUE INDEX tag_points_key ON {SCHEMA}.tag_points (asset_path, tag, time DESC)"
     )
-    op.execute("CREATE INDEX alarm_events_stacker_time ON alarm_events (stacker, time DESC)")
-    op.execute("CREATE UNIQUE INDEX mode_events_key ON mode_events (asset_path, time, mode, state)")
-    op.execute("CREATE INDEX mode_events_stacker_time ON mode_events (stacker, time DESC)")
+    op.execute(
+        "CREATE UNIQUE INDEX alarm_events_key "
+        f"ON {SCHEMA}.alarm_events (event_id, alert_number, state, time)"
+    )
+    op.execute(
+        f"CREATE INDEX alarm_events_stacker_time ON {SCHEMA}.alarm_events (stacker, time DESC)"
+    )
+    op.execute(
+        "CREATE UNIQUE INDEX mode_events_key "
+        f"ON {SCHEMA}.mode_events (asset_path, time, mode, state)"
+    )
+    op.execute(
+        f"CREATE INDEX mode_events_stacker_time ON {SCHEMA}.mode_events (stacker, time DESC)"
+    )
 
     for table in HYPERTABLES:
         op.execute(
-            f"SELECT add_retention_policy('{table}', INTERVAL '{retention_days} days', "
+            f"SELECT add_retention_policy('{SCHEMA}.{table}', INTERVAL '{retention_days} days', "
             "if_not_exists => true)"
         )
 
 
 def downgrade() -> None:
     for table in HYPERTABLES:
-        op.execute(f"DROP TABLE IF EXISTS {table}")
-    op.execute("DROP TABLE IF EXISTS tag_names")
+        op.execute(f"DROP TABLE IF EXISTS {SCHEMA}.{table}")
+    op.execute(f"DROP TABLE IF EXISTS {SCHEMA}.tag_names")

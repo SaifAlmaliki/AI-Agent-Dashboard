@@ -351,7 +351,7 @@ function BackendStep({ status, onChange }: { status: SetupStatus; onChange: () =
     mark("env", "done", `${env.written.length} values saved`);
 
     // 5. Tables
-    mark("db", "running", "Running drizzle-kit push…");
+    mark("db", "running", "Running alembic upgrade head…");
     const pushed = await pushDatabaseAction();
     if (!pushed.ok) {
       setDbOutput("output" in pushed ? pushed.output : null);

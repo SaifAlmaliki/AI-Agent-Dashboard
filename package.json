@@ -12,9 +12,7 @@
     "lint": "next lint",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"lib/**/*.test.ts\"",
     "create-admin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/create-admin.ts",
-    "db:generate": "drizzle-kit generate",
-    "db:push": "drizzle-kit push",
-    "db:studio": "drizzle-kit studio"
+    "db:migrate": "docker compose run --rm migrate"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
@@ -54,7 +52,6 @@
     "@types/node": "^20.14.10",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.10",
-    "drizzle-kit": "^0.31.10",
     "eslint": "^9.16.0",
     "eslint-config-next": "^16.2.6",
     "shadcn": "^4.19.0",

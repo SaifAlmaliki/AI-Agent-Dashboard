@@ -1,0 +1,94 @@
+import asyncio
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+import asyncpg
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy.engine import URL, make_url
+
+SERVICE_ROOT = Path(__file__).resolve().parents[2]
+INFRA_DB = SERVICE_ROOT.parents[1] / "infra" / "db"
+DB_NAME = "blyzk_test"
+PASSWORDS = {
+    "blyzk_owner": "test-owner",
+    "twin_app": "test-twin-app",
+    "blyzk_app": "test-blyzk-app",
+}
+
+
+@dataclass(frozen=True)
+class TestDatabase:
+    __test__ = False  # not a test class, despite the name
+
+    owner_url: str
+    twin_url: str
+    blyzk_url: str
+
+
+def _asyncpg_dsn(url: URL) -> str:
+    return url.set(drivername="postgresql").render_as_string(hide_password=False)
+
+
+def _role_url(admin: URL, role: str) -> str:
+    return admin.set(
+        drivername="postgresql+asyncpg", username=role, password=PASSWORDS[role], database=DB_NAME
+    ).render_as_string(hide_password=False)
+
+
+async def _provision(admin: URL) -> None:
+    """Does what infra/db/10-init.sh does, with the same SQL files, on a fresh database."""
+    conn = await asyncpg.connect(_asyncpg_dsn(admin.set(database="postgres")))
+    try:
+        await conn.execute(f'DROP DATABASE IF EXISTS "{DB_NAME}" WITH (FORCE)')
+        for setting, role in (
+            ("blyzk.owner_password", "blyzk_owner"),
+            ("blyzk.twin_app_password", "twin_app"),
+            ("blyzk.blyzk_app_password", "blyzk_app"),
+        ):
+            await conn.fetch("SELECT set_config($1, $2, false)", setting, PASSWORDS[role])
+        await conn.execute((INFRA_DB / "roles.sql").read_text(encoding="utf-8"))
+        await conn.execute(f'CREATE DATABASE "{DB_NAME}" OWNER blyzk_owner')
+    finally:
+        await conn.close()
+    conn = await asyncpg.connect(_asyncpg_dsn(admin.set(database=DB_NAME)))
+    try:
+        await conn.execute((INFRA_DB / "grants.sql").read_text(encoding="utf-8"))
+    finally:
+        await conn.close()
+
+
+@pytest.fixture(scope="session")
+def database() -> TestDatabase:
+    """A fresh `blyzk_test` database with the production roles, migrated to head by blyzk_owner.
+
+    RCA_TEST_DATABASE_URL is a superuser URL of a TimescaleDB server; its database name is ignored.
+    """
+    raw = os.environ.get("RCA_TEST_DATABASE_URL")
+    if not raw:
+        pytest.skip("RCA_TEST_DATABASE_URL is not set; point it at a TimescaleDB (superuser)")
+    admin = make_url(raw)
+    asyncio.run(_provision(admin))
+    owner_url = _role_url(admin, "blyzk_owner")
+    previous = os.environ.get("MIGRATION_DATABASE_URL")
+    os.environ["MIGRATION_DATABASE_URL"] = owner_url
+    try:
+        command.upgrade(Config(str(SERVICE_ROOT / "alembic.ini")), "head")
+    finally:
+        if previous is None:
+            os.environ.pop("MIGRATION_DATABASE_URL")
+        else:
+            os.environ["MIGRATION_DATABASE_URL"] = previous
+    return TestDatabase(
+        owner_url=owner_url,
+        twin_url=_role_url(admin, "twin_app"),
+        blyzk_url=_role_url(admin, "blyzk_app"),
+    )
+
+
+@pytest.fixture(scope="session")
+def migrated_url(database: TestDatabase) -> str:
+    """The RCA service's own login (twin_app), on the migrated database."""
+    return database.twin_url

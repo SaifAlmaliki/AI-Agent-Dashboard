@@ -22,7 +22,7 @@ that update on a schedule.
 |------|------------|
 | Framework | Next.js 16 (App Router, RSC), React 19, TypeScript |
 | UI | Tailwind CSS 4, shadcn/ui (base-nova, @base-ui/react), lucide-react, recharts, react-grid-layout |
-| Database | PostgreSQL on CloudHike.dev + Drizzle ORM |
+| Database | One PostgreSQL database (TimescaleDB in Docker on a laptop, Postgres on CloudHike.dev); tables by Alembic, Drizzle ORM as the query library |
 | Auth | In-app email and password (scrypt hashes, database sessions) |
 | Agents | OpenAI Agents SDK through OpenRouter (default model `anthropic/claude-sonnet-5.5`) |
 | Browser | Browserbase + Stagehand 3.7.3 |
@@ -54,9 +54,7 @@ For the full guide, including manual setup, every environment variable, deployme
 | `npm run start` | Run the production build |
 | `npm run create-admin` | Create the first admin account (or promote an existing email) |
 | `npm test` | Run the unit tests |
-| `npm run db:push` | Create or update database tables from `db/schema.ts` |
-| `npm run db:generate` | Generate SQL migrations |
-| `npm run db:studio` | Open Drizzle Studio to browse the database |
+| `npm run db:migrate` | Create or update the database tables with Alembic (`docker compose run --rm migrate`). Tables are defined by the migrations in `services/rca-service/alembic/versions/`; `db/schema.ts` is only the typed query layer |
 
 ## Project structure
 

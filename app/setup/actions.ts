@@ -137,21 +137,21 @@ export async function saveCloudhikeEnvAction(projectId: string): Promise<Result<
   }
 }
 
-/** Creates the app's tables with drizzle-kit (no --force, so it never drops anything without asking). */
+/** Creates or updates the database tables with Alembic (`alembic upgrade head`, which never drops data). */
 export async function pushDatabaseAction(): Promise<Result<{ output: string }> | { ok: false; error: string; output: string }> {
   try {
     await guard();
   } catch (error) {
     return fail(error);
   }
-  if (!process.env.DATABASE_URL) return { ok: false, error: "DATABASE_URL isn't set yet.", output: "" };
+  const databaseUrl = process.env.DIRECT_URL || process.env.DATABASE_URL;
+  if (!databaseUrl) return { ok: false, error: "DATABASE_URL isn't set yet.", output: "" };
 
-  const bin = path.join(process.cwd(), "node_modules", "drizzle-kit", "bin.cjs");
   return new Promise((resolve) => {
     let output = "";
-    const child = spawn(process.execPath, [bin, "push"], {
-      cwd: process.cwd(),
-      env: { ...process.env, FORCE_COLOR: "0", CI: "1" },
+    const child = spawn("uv", ["run", "alembic", "upgrade", "head"], {
+      cwd: path.join(process.cwd(), "services", "rca-service"),
+      env: { ...process.env, MIGRATION_DATABASE_URL: databaseUrl, NO_COLOR: "1" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     const timer = setTimeout(() => child.kill(), 120_000);
@@ -167,7 +167,7 @@ export async function pushDatabaseAction(): Promise<Result<{ output: string }> |
       resolve(
         code === 0
           ? { ok: true, output: clean }
-          : { ok: false, error: "Couldn't create the tables automatically. Run `npm run db:push` in a terminal.", output: clean },
+          : { ok: false, error: "Couldn't create the tables automatically. Run `npm run db:migrate` in a terminal.", output: clean },
       );
     };
     child.on("error", () => finish(1));

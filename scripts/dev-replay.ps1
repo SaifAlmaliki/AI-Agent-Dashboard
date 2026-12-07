@@ -20,12 +20,31 @@ if (-not $dockerUp) {
     exit 1
 }
 
-$envFile = Join-Path $root 'services\rca-service\.env'
-if (-not (Test-Path $envFile)) {
-    Copy-Item (Join-Path $root 'services\rca-service\.env.example') $envFile
-    Write-Host "Created $envFile from .env.example."
-    Write-Host 'Replace every REPLACE_ME (passwords and RCA_SHARED_SECRET), then run this script again.'
-    Write-Host 'Generate a value with: python -c "import secrets; print(secrets.token_urlsafe(48))"'
+# One secrets file per container (see docker-compose.yml). Missing ones are copied from their .example.
+$envFiles = @(
+    'infra\env\db.env',
+    'infra\env\mosquitto.env',
+    'infra\env\migrate.env',
+    'infra\env\twin-app.env',
+    'services\rca-service\.env'
+)
+$created = @()
+$unfinished = @()
+foreach ($rel in $envFiles) {
+    $file = Join-Path $root $rel
+    if (-not (Test-Path $file)) {
+        Copy-Item "$file.example" $file
+        $created += $rel
+    }
+    if (Select-String -Path $file -Pattern '^[^#]*REPLACE_ME' -Quiet) { $unfinished += $rel }
+}
+if ($created) { Write-Host ('Created from their .example files: ' + ($created -join ', ')) }
+if ($unfinished) {
+    Write-Host ('Replace every REPLACE_ME in: ' + ($unfinished -join ', '))
+    Write-Host 'The passwords in infra\env must match across files (BLYZK_OWNER_PASSWORD in db.env and migrate.env, TWIN_APP_PASSWORD in db.env and twin-app.env,'
+    Write-Host 'the broker password in mosquitto.env and MQTT_/BUS_/REPLAY_BROKER_PASSWORD in services\rca-service\.env).'
+    Write-Host 'Generate a value with: python -c "import secrets; print(secrets.token_urlsafe(32))"'
+    Write-Host 'Then run this script again.'
     exit 1
 }
 

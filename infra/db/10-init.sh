@@ -1,28 +1,43 @@
 #!/bin/sh
 # First-start initialisation of the TimescaleDB container (runs once, on an empty data volume).
-# Passwords come from the container environment (services/rca-service/.env), never from git.
-# Creates one role and one database per application and shuts everyone else out:
-#   twin  / twin_app  - the RCA twin (TimescaleDB + pgvector)
-#   blyzk / blyzk_app - reserved for the Blyzk app database
+# Passwords come from the container environment (infra/env/db.env), never from git.
+# Creates one database, "blyzk", and three login roles (roles.sql, grants.sql):
+#   blyzk_owner  owns the database and its schemas; runs Alembic
+#   twin_app     schema twin  - the RCA service
+#   blyzk_app    schema public - the Next.js app, until FastAPI is the only database client
 set -eu
 
-: "${TWIN_DB_PASSWORD:?TWIN_DB_PASSWORD is not set}"
-: "${BLYZK_DB_PASSWORD:?BLYZK_DB_PASSWORD is not set}"
+need() {
+  eval "value=\${$1:-}"
+  if [ -z "$value" ] || [ "$value" = "REPLACE_ME" ]; then
+    echo "10-init.sh: $1 is empty or still REPLACE_ME. Set it in infra/env/db.env." >&2
+    exit 1
+  fi
+}
+url_safe() {
+  eval "value=\${$1}"
+  case "$value" in
+    *[!A-Za-z0-9_-]*)
+      echo "10-init.sh: $1 may only contain letters, digits, - and _ (it ends up in a URL)." >&2
+      exit 1
+      ;;
+  esac
+}
+
+need POSTGRES_PASSWORD
+for name in BLYZK_OWNER_PASSWORD TWIN_APP_PASSWORD BLYZK_APP_PASSWORD; do
+  need "$name"
+  url_safe "$name"
+done
 
 psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname postgres \
-  -v twin_pw="$TWIN_DB_PASSWORD" -v blyzk_pw="$BLYZK_DB_PASSWORD" <<'SQL'
-CREATE ROLE twin_app LOGIN PASSWORD :'twin_pw';
-CREATE ROLE blyzk_app LOGIN PASSWORD :'blyzk_pw';
+  -v owner_pw="$BLYZK_OWNER_PASSWORD" -v twin_pw="$TWIN_APP_PASSWORD" -v app_pw="$BLYZK_APP_PASSWORD" <<'SQL'
+SET blyzk.owner_password = :'owner_pw';
+SET blyzk.twin_app_password = :'twin_pw';
+SET blyzk.blyzk_app_password = :'app_pw';
+\i /opt/blyzk-init/roles.sql
 
-CREATE DATABASE twin OWNER twin_app;
-CREATE DATABASE blyzk OWNER blyzk_app;
-
-REVOKE CONNECT ON DATABASE twin FROM PUBLIC;
-REVOKE CONNECT ON DATABASE blyzk FROM PUBLIC;
-GRANT CONNECT ON DATABASE twin TO twin_app;
-GRANT CONNECT ON DATABASE blyzk TO blyzk_app;
-
-\connect twin
-CREATE EXTENSION IF NOT EXISTS timescaledb;
-CREATE EXTENSION IF NOT EXISTS vector;
+CREATE DATABASE blyzk OWNER blyzk_owner;
+\connect blyzk
+\i /opt/blyzk-init/grants.sql
 SQL

@@ -22,9 +22,16 @@ from rca.ingest.store import (
 
 PING_TIMEOUT_S = 2
 
+# The plant tables live in their own schema; the service's role (twin_app) only sees this one.
+SCHEMA = "twin"
+TAG_POINTS = f"{SCHEMA}.tag_points"
+TAG_NAMES = f"{SCHEMA}.tag_names"
+ALARM_EVENTS = f"{SCHEMA}.alarm_events"
+MODE_EVENTS = f"{SCHEMA}.mode_events"
+
 _INSERT_POINT = text(
-    """
-    INSERT INTO tag_points
+    f"""
+    INSERT INTO {TAG_POINTS}
         (time, asset_path, tag, value_num, value_text, quality, source, raw_key, clock_skew)
     VALUES
         (:time, :asset_path, :tag, :value_num, :value_text, :quality, :source, :raw_key,
@@ -33,8 +40,8 @@ _INSERT_POINT = text(
     """
 )
 _UPSERT_NAME = text(
-    """
-    INSERT INTO tag_names (asset_path, tag, unit, last_value_num, last_value_text, last_ts)
+    f"""
+    INSERT INTO {TAG_NAMES} (asset_path, tag, unit, last_value_num, last_value_text, last_ts)
     VALUES (:asset_path, :tag, :unit, :value_num, :value_text, :time)
     ON CONFLICT (asset_path, tag) DO UPDATE SET
         unit = COALESCE(EXCLUDED.unit, tag_names.unit),
@@ -45,8 +52,8 @@ _UPSERT_NAME = text(
     """
 )
 _INSERT_ALARM = text(
-    """
-    INSERT INTO alarm_events
+    f"""
+    INSERT INTO {ALARM_EVENTS}
         (time, asset_path, stacker, station, alert_number, alert_type, text, state, event_id,
          source)
     VALUES
@@ -56,8 +63,8 @@ _INSERT_ALARM = text(
     """
 )
 _INSERT_MODE = text(
-    """
-    INSERT INTO mode_events (time, asset_path, stacker, mode, state, source)
+    f"""
+    INSERT INTO {MODE_EVENTS} (time, asset_path, stacker, mode, state, source)
     VALUES (:time, :asset_path, :stacker, :mode, :state, :source)
     ON CONFLICT DO NOTHING
     """
@@ -179,9 +186,9 @@ class TimescaleStore:
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 text(
-                    """
+                    f"""
                     SELECT asset_path, tag, name, unit, last_value_num, last_value_text, last_ts
-                    FROM tag_names
+                    FROM {TAG_NAMES}
                     WHERE asset_path = :prefix OR starts_with(asset_path, :prefix || '/')
                     ORDER BY asset_path COLLATE "C", tag COLLATE "C"
                     """
@@ -210,12 +217,12 @@ class TimescaleStore:
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 text(
-                    """
+                    f"""
                     SELECT tag,
                            time_bucket(CAST(:step AS int) * INTERVAL '1 second', time,
                                        CAST(:epoch AS timestamptz)) AS bucket,
                            avg(value_num) AS value
-                    FROM tag_points
+                    FROM {TAG_POINTS}
                     WHERE asset_path = :asset_path AND tag = ANY(CAST(:tags AS text[]))
                       AND time >= :start AND time < :end AND value_num IS NOT NULL
                     GROUP BY tag, bucket
@@ -248,7 +255,7 @@ class TimescaleStore:
                 text(
                     f"""
                     SELECT {_ALARM_COLUMNS}
-                    FROM alarm_events
+                    FROM {ALARM_EVENTS}
                     WHERE time >= :start AND time < :end
                       AND (CAST(:stacker AS int) IS NULL OR stacker = :stacker)
                       AND (CAST(:alert_type AS text) IS NULL OR alert_type = :alert_type)
@@ -270,9 +277,9 @@ class TimescaleStore:
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 text(
-                    """
+                    f"""
                     SELECT stacker, count(*) AS n
-                    FROM alarm_events
+                    FROM {ALARM_EVENTS}
                     WHERE state = 'active' AND time >= :start AND time < :end
                     GROUP BY stacker
                     ORDER BY stacker
@@ -293,7 +300,7 @@ class TimescaleStore:
                     text(
                         f"""
                         SELECT alert_number, count(*) AS n
-                        FROM alarm_events WHERE {where}
+                        FROM {ALARM_EVENTS} WHERE {where}
                         GROUP BY alert_number
                         ORDER BY n DESC, alert_number
                         LIMIT :limit
@@ -311,7 +318,7 @@ class TimescaleStore:
                     text(
                         f"""
                         SELECT DISTINCT ON (alert_number) alert_number, alert_type, text, station
-                        FROM alarm_events
+                        FROM {ALARM_EVENTS}
                         WHERE {where} AND alert_number = ANY(CAST(:numbers AS int[]))
                         ORDER BY alert_number, time DESC, event_id COLLATE "C" DESC
                         """
@@ -327,7 +334,7 @@ class TimescaleStore:
                            width_bucket(extract(epoch FROM time), CAST(:lo AS numeric),
                                         CAST(:hi AS numeric), CAST(:buckets AS int)) AS bucket,
                            count(*) AS n
-                    FROM alarm_events
+                    FROM {ALARM_EVENTS}
                     WHERE {where} AND alert_number = ANY(CAST(:numbers AS int[]))
                     GROUP BY alert_number, bucket
                     """
@@ -359,9 +366,9 @@ class TimescaleStore:
         async with self._engine.connect() as conn:
             name_rows = await conn.execute(
                 text(
-                    """
+                    f"""
                     SELECT tag, last_value_num, last_ts
-                    FROM tag_names
+                    FROM {TAG_NAMES}
                     WHERE split_part(asset_path, '/', 4) = :stacker
                       AND tag = ANY(CAST(:tags AS text[]))
                     """
@@ -375,7 +382,7 @@ class TimescaleStore:
             tags_seen = (
                 await conn.execute(
                     text(
-                        "SELECT max(last_ts) FROM tag_names "
+                        f"SELECT max(last_ts) FROM {TAG_NAMES} "
                         "WHERE split_part(asset_path, '/', 4) = :stacker"
                     ),
                     params,
@@ -384,9 +391,9 @@ class TimescaleStore:
             mode_row = (
                 await conn.execute(
                     text(
-                        """
+                        f"""
                         SELECT time, asset_path, stacker, mode, state, source
-                        FROM mode_events WHERE stacker = :int_stacker
+                        FROM {MODE_EVENTS} WHERE stacker = :int_stacker
                         ORDER BY time DESC, state DESC, mode DESC LIMIT 1
                         """
                     ),
@@ -397,7 +404,7 @@ class TimescaleStore:
                 text(
                     f"""
                     SELECT DISTINCT ON (alert_number) {_ALARM_COLUMNS}
-                    FROM alarm_events WHERE stacker = :int_stacker
+                    FROM {ALARM_EVENTS} WHERE stacker = :int_stacker
                     ORDER BY alert_number, time DESC, state DESC
                     """
                 ),
@@ -406,7 +413,7 @@ class TimescaleStore:
             active = {r.alert_number: _alarm(r._mapping) for r in alarm_rows if r.state == "active"}
             alarms_seen = (
                 await conn.execute(
-                    text("SELECT max(time) FROM alarm_events WHERE stacker = :int_stacker"),
+                    text(f"SELECT max(time) FROM {ALARM_EVENTS} WHERE stacker = :int_stacker"),
                     params,
                 )
             ).scalar()

@@ -49,7 +49,7 @@ function ManualSetup() {
         <li className="rounded-xl border bg-card p-4">
           <span className="font-semibold">2.</span> Copy its Environment tab into your host&apos;s environment variables
           (see <code className="font-mono text-xs">.env.example</code> for the rest), then run{" "}
-          <code className="font-mono text-xs">npm run db:push</code>.
+          <code className="font-mono text-xs">npm run db:migrate</code>.
         </li>
         <li className="rounded-xl border bg-card p-4">
           <span className="font-semibold">3.</span> Restart the app.

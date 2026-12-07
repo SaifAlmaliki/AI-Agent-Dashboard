@@ -1,4 +1,5 @@
 import argparse
+import os
 import time
 from typing import Any, Literal, get_args
 
@@ -101,6 +102,9 @@ def main(argv: list[str] | None = None) -> None:
     dev.add_argument("--name", default="dev")
     dev.add_argument("--sub", default="dev")
     args = parser.parse_args(argv)
+    # Only the shared secret matters here. `docker compose exec` skips the entrypoint that builds
+    # RCA_DATABASE_URL, so don't require it.
+    os.environ.setdefault("RCA_DATABASE_URL", "postgresql+asyncpg://unused@localhost/unused")
     secret = get_settings().RCA_SHARED_SECRET.get_secret_value()
     print(sign_token(Principal(sub=args.sub, name=args.name, role=args.role), secret))
 

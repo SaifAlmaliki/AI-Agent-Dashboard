@@ -40,3 +40,7 @@ next-env.d.ts
 services/rca-service/.venv/
 **/__pycache__/
 services/rca-service/data/
+
+# compose secrets (one file per container); the *.example files are committed
+infra/env/*.env
+!infra/env/*.env.example

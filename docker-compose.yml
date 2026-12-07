@@ -1,34 +1,48 @@
 # Knowledge twin (rca-service) pilot stack. All ports bind to 127.0.0.1.
-# Setup: copy services/rca-service/.env.example to services/rca-service/.env and replace every REPLACE_ME.
+# Setup: copy every infra/env/*.env.example to infra/env/*.env and services/rca-service/.env.example to
+# services/rca-service/.env, then replace every REPLACE_ME (scripts/dev-replay.ps1 and `make up` do the copy).
 # The Next.js app runs on the host (npm run dev) in Phase 1.
 #
 #   docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt
 #   docker compose --profile replay up -d --build replay      # feed the CSV export at REPLAY_SPEED
 #   docker compose --profile opcua up -d --build opcua-sim collector-opcua
+#
+# One database ("blyzk"), one migration tool (Alembic, the migrate service). Secrets are split per container,
+# so a container only sees what it needs:
+#   db          infra/env/db.env          superuser and role passwords
+#   mosquitto   infra/env/mosquitto.env   broker login
+#   migrate     infra/env/migrate.env     blyzk_owner password
+#   rca-api, ingest-mqtt, collector-opcua, replay
+#               infra/env/twin-app.env    twin_app password
+#               services/rca-service/.env settings, RCA_SHARED_SECRET, broker logins (no database password)
 
 x-rca-service: &rca-service
   build:
     context: services/rca-service
   image: blyzk/rca-service:dev
-  env_file: services/rca-service/.env
-  # The database URL is built here from TWIN_DB_PASSWORD, so the password lives in one place.
+  env_file:
+    - services/rca-service/.env
+    - infra/env/twin-app.env
+  # The database URL is built here from TWIN_APP_PASSWORD, so the password lives in one place.
   entrypoint:
     - /bin/sh
     - -c
-    - 'export RCA_DATABASE_URL="postgresql+asyncpg://twin_app:$${TWIN_DB_PASSWORD}@db:5432/twin"; exec "$$@"'
+    - 'export RCA_DATABASE_URL="postgresql+asyncpg://twin_app:$${TWIN_APP_PASSWORD}@db:5432/blyzk"; exec "$$@"'
     - --
 
 services:
   db:
     image: timescale/timescaledb-ha:pg17
-    env_file: services/rca-service/.env
+    env_file: infra/env/db.env
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - twin-db:/home/postgres/pgdata
+      - blyzk-db:/home/postgres/pgdata
       - ./infra/db/10-init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+      - ./infra/db/roles.sql:/opt/blyzk-init/roles.sql:ro
+      - ./infra/db/grants.sql:/opt/blyzk-init/grants.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d twin"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d blyzk"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -37,7 +51,7 @@ services:
 
   mosquitto:
     image: eclipse-mosquitto:2
-    env_file: services/rca-service/.env
+    env_file: infra/env/mosquitto.env
     entrypoint: ["/bin/sh", "/mosquitto/entrypoint.sh"]
     ports:
       - "127.0.0.1:1883:1883"
@@ -54,8 +68,16 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # Runs `alembic upgrade head` as blyzk_owner, the only login that may change the schema.
+  # Existing deployment? See PROJECT_SETUP.md ("Adopt an existing database") before running it.
   migrate:
     <<: *rca-service
+    env_file: infra/env/migrate.env
+    entrypoint:
+      - /bin/sh
+      - -c
+      - 'export MIGRATION_DATABASE_URL="postgresql+asyncpg://blyzk_owner:$${BLYZK_OWNER_PASSWORD}@db:5432/blyzk"; exec "$$@"'
+      - --
     command: ["alembic", "upgrade", "head"]
     depends_on:
       db:
@@ -143,4 +165,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  twin-db:
+  blyzk-db:

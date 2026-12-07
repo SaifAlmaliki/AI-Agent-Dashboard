@@ -14,7 +14,7 @@
   changes — check `node_modules/next/dist/docs/` (`01-app/`, `03-architecture/`) before using unfamiliar APIs.
 - **Tailwind CSS 4.2** (CSS-first config in `app/globals.css`, no tailwind.config) + `tw-animate-css`
 - **shadcn/ui** style `base-nova`, built on **@base-ui/react** (not Radix), icons: `lucide-react`
-- **Drizzle ORM 0.45** + `postgres` driver → PostgreSQL; `drizzle-kit` for migrations
+- **Drizzle ORM 0.45** + `postgres` driver → PostgreSQL, as a query library only. **One database (`blyzk`), one migration tool: Alembic** (`services/rca-service/alembic`; schema `public` = app tables, `twin` = plant tables). Roles: `blyzk_owner` (runs migrations), `twin_app` (RCA service, schema `twin`), `blyzk_app` (this app, schema `public`, interim until FastAPI is the only database client). No drizzle-kit.
 - **CloudHike.dev** — hosted Postgres + Jobs. Project
   `ai-agentic-dashboard` (id ac95f51a-55d4-447d-af54-3da554f19571), env `production`. MCP server `cloudhike`.
 - **In-app auth** (`lib/auth/*`, `lib/session.ts`): email + password, scrypt hashes, sessions in the DB (cookie holds a random token, only its SHA-256 is stored; 7-day sliding).
@@ -32,11 +32,11 @@
 - Path alias: `@/*` → project root
 
 ## Scripts
-`npm run dev` · `build` · `start` · `lint` · `test` (node --test over `lib/**/*.test.ts`) · `create-admin` (flags `--name --email --password`; prints a generated password if omitted) · `db:generate` · `db:push` · `db:studio`
+`npm run dev` · `build` · `start` · `lint` · `test` (node --test over `lib/**/*.test.ts`) · `create-admin` (flags `--name --email --password`; prints a generated password if omitted) · `db:migrate` (`docker compose run --rm migrate`: `alembic upgrade head` as `blyzk_owner`)
 
 ## Env vars (`.env`, template in `.env.example`)
-`.env`: `NEXT_PUBLIC_APP_URL` · `.env.local` (secrets, from CloudHike `get_environment`): `DATABASE_URL` (pooled, app),
-`DIRECT_URL` (drizzle-kit; `create-admin` falls back to it when `DATABASE_URL` is unset), no auth keys (sign-in is in-app),
+`.env`: `NEXT_PUBLIC_APP_URL` · `.env.local` (secrets, from CloudHike `get_environment`): `DATABASE_URL` (app; on a laptop `postgresql://blyzk_app:…@127.0.0.1:5432/blyzk`),
+`DIRECT_URL` (optional, not in the example; the setup wizard's migration step and `create-admin` prefer/fall back to it), no auth keys (sign-in is in-app),
 `OPENROUTER_API_KEY` (agents, web search, cloud browser), `OPENROUTER_MODEL` (default `anthropic/claude-sonnet-5.5`), `AGENT_SECRETS_KEY` (seals approval-card tokens;
 32 bytes base64), `BROWSERBASE_API_KEY`,
 `COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `CLOUDHIKE_CLIENT_ID`/`CLOUDHIKE_CLIENT_SECRET` (optional, setup's one-click connect), `JOBS_API_URL`, `JOBS_API_KEY`, `JOBS_TIMEOUT_SECONDS` (optional; default 300, max 1800), `JOBS_TARGET_URL` (optional public URL; jobs are off on localhost without it)
@@ -52,7 +52,7 @@ app/
                                      radius .875rem, `bg-dots` utility, `animate-float` / `animate-marquee` (landing)
   setup/page.tsx                     /setup: first-time setup again (dev + localhost only; 404 elsewhere once configured)
   setup/actions.ts                   Setup Server Actions (all dev + localhost only): connect with a workspace key, list/create CloudHike project,
-                                     deploy postgres(+jobs), poll status, merge the project's .env into .env.local, drizzle-kit push, save API keys, create the first admin (refused once an admin exists)
+                                     deploy postgres(+jobs), poll status, merge the project's .env into .env.local, run `uv run alembic upgrade head` in services/rca-service (MIGRATION_DATABASE_URL from DIRECT_URL || DATABASE_URL), save API keys, create the first admin (refused once an admin exists)
   api/setup/cloudhike/start, callback  "Connect to CloudHike" OAuth: start sets a state cookie → cloudhike.dev/connect; callback checks state,
                                      exchanges the code, keeps the token in an httpOnly cookie (2h), back to /setup?setup=…
   (auth)/actions.ts                  Server Actions: signInAction (generic error, lockout after 5 wrong → 15 min, disabled users refused), signOutAction
@@ -117,8 +117,8 @@ db/
                                      agent_schedules(id, userId, agentId, status proposed|active|declined|finished, enabled, title, brief, rule, timezone, useBrowser, privateBrief, permissions, widgetId? (refreshed after each run), replacesScheduleId?, jobScheduleIds[], dueSince, createdAt),
                                      agent_tasks(id, agentId, userId, title, prompt, status, result, error, jobRunId, source chat|widget|schedule, widgetId?, scheduleId?, usedBrowser, actionsTaken, createdAt, finishedAt; one active run per widget and per schedule),
                                      agent_messages(id, seq = order + cursor, agentId, userId, role, content, display, attachments[], steps[], logins, cards, workLog, failed, touchedPrivateData, createdAt),
-                                     agent_approvals(id = card id, agentId, userId, decision, ok, message, createdAt). Pushed to DB.
-                                     drizzle schemaFilter = public
+                                     agent_approvals(id = card id, agentId, userId, decision, ok, message, createdAt).
+                                     Typed query layer only: the tables are created by Alembic migration 0002_app_schema (converted from drizzle-kit's export). Change a table = edit this file AND add an Alembic migration (hand-written SQL in services/rca-service/alembic/versions/)
 lib/
   setup/status.ts                    isAppConfigured (DATABASE_URL), hasActiveAdmin, readSetupStatus (booleans only, never values), canRunSetup (dev + loopback host), requestOrigin
   setup/env-file.ts                  parseDotenv, updateEnvLocal (replaces keys in place, keeps the rest, blank = keep), generatedDefaults (AGENT_SECRETS_KEY, APP_URL, OPENROUTER_MODEL)
@@ -244,7 +244,10 @@ docs/rca/PLAN.md                     Knowledge Twin RCA pilot design (stacker 7,
 docs/rca/phase-1-plan.md             Phase 1 implementation plan (16 tasks: ingest, replay, OPC UA client, API, overview, trends)
 nov 19 all signals/                  2026-11-19-shopfloor-signals.md (data notes) + the 5.4 GB MAA CSV (git-ignored via *.csv)
 PROMPTS.md                           Numbered build prompts (34 steps, rebuilt from the Progress Log) with what each builds
-drizzle.config.ts                    loads .env.local via @next/env; uses DIRECT_URL; schemaFilter public
+docker-compose.yml                   Dev stack: db (TimescaleDB, volume blyzk-db), mosquitto, migrate (Alembic), rca-api, ingest-mqtt, replay/opcua profiles. One env file per container (secrets split)
+infra/db/                            10-init.sh (first start: validates passwords, creates database blyzk), roles.sql (blyzk_owner, twin_app, blyzk_app), grants.sql (extensions, schemas public/twin, privileges); the integration tests reuse both SQL files
+infra/env/*.env.example              db.env, mosquitto.env, migrate.env, twin-app.env: copy to *.env (git-ignored). services/rca-service/.env holds only non-database settings + broker logins
+services/rca-service/alembic/        env.py (MIGRATION_DATABASE_URL, version table in public), versions/0001_timeseries (twin schema, hypertables), 0002_app_schema (public app tables)
 components.json                      shadcn config (aliases @/components, @/lib, @/hooks, @/components/ui)
 next.config.ts                       reactStrictMode; serverExternalPackages: stagehand
 ```
@@ -253,7 +256,7 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - Server Components by default; add `"use client"` only where hooks/events are needed.
 - Style with Tailwind classes + `cn()`; use theme tokens (`bg-background`, `text-muted-foreground`…), not inline styles.
 - Add shadcn components with `npx shadcn@latest add <name>` (do not hand-write them).
-- DB access only via `import { db } from "@/db"`; schema changes → `npm run db:generate` / `db:push`.
+- DB access only via `import { db } from "@/db"`; schema changes → edit `db/schema.ts` and add an Alembic migration in `services/rca-service/alembic/versions/`, then `npm run db:migrate`. Never run `alembic` destructively against a live database; adopt a drizzle-created one with `alembic stamp 0002` (PROJECT_SETUP.md).
 
 ## Known Issues / TODO
 - [ ] Create the first admin on each installation: `npm run create-admin` (or the setup wizard). No public sign-up; no password-reset email (an admin resets it in Settings → Users).
@@ -277,8 +280,10 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - [ ] Each browser session gets a new IP (same city and network), so sites that tie a login to one IP can still ask again. Only a fixed external proxy would fix that. `signedInHosts` also lists sites merely opened in the sign-in dialog, not confirmed logins.
 - [ ] No per-user limits on Browserbase time either. Live view and sign-in dialogs aren't verified in a real browser yet.
 - [ ] Stagehand 3.7.3 asks for Node ≥20.19 (local is 20.18; tested working). Long routes need a host that allows 10 to 60 minute requests.
-- [ ] PENDING DB PUSH: schema dropped `ai_connections`, `ai_usage.billed_to/provider` and `agents.provider/model_*`, but the DB still has them
-      (needs a confirmed `npm run db:push`). billed_to/provider were made nullable (2026-11-09) so usage saves again.
+- [ ] PENDING DB CLEANUP (CloudHike database): schema dropped `ai_connections`, `ai_usage.billed_to/provider` and `agents.provider/model_*`, but that DB still has them
+      (needs a confirmed manual `ALTER TABLE`/`DROP`, never a blind push; drizzle-kit is gone). billed_to/provider were made nullable (2026-11-09) so usage saves again. Adopt it with `alembic stamp 0002` only after comparing the tables with migration 0002.
+- [ ] Setup wizard's "create tables" step runs Alembic, whose migration 0001 needs TimescaleDB: on a plain CloudHike Postgres it fails until the twin tables are split from the app tables (or the database is TimescaleDB). Use `alembic stamp 0002` for existing databases. Not run against live CloudHike.
+- [ ] `blyzk_app` is an interim login: until FastAPI is the only database client, Next.js reads and writes schema `public` with it. `.env.local` DATABASE_URL on a laptop must point at it.
 - [ ] Bring-your-own AI was removed: plan logins (Claude Pro/Max, Cursor) can't be used by third-party apps, and ChatGPT's official
       "Sign in with ChatGPT" needs OpenAI approval for hosted apps. Revisit if OpenAI grants a client ID.
 - [ ] Usage: browser model tokens are counted but not requests. Days are UTC. The report does not block runs.
@@ -295,7 +300,7 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - [ ] Not committed to git yet (everything untracked).
 - [ ] The current Vercel deployment still has the plan page. `users.plan` was dropped with `ALTER TABLE`, so that deployment fails when a signed-in page reads the column until this build is shipped.
 - [ ] Dashboard drag/resize and the Customize drawers aren't verified in a real browser yet (types, Tailwind output, layout logic and routes checked). Image backgrounds load from whatever https host the user pastes; no upload yet.
-- [ ] The 4 customization columns were added with direct `ALTER TABLE … ADD COLUMN IF NOT EXISTS` (not db:push, which would also drop the pending legacy columns).
+- [ ] The 4 customization columns were added with direct `ALTER TABLE … ADD COLUMN IF NOT EXISTS` (not a schema push, which would also drop the pending legacy columns).
 
 ## Progress Log
 <!-- newest first; one line per change: YYYY-MM-DD — what changed -->
@@ -363,3 +368,4 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-12-04 — Landing page rewritten as a manufacturing knowledge twin (OPC UA, MQTT, asset logs, root cause) with a generated hero board.
 - 2026-12-07 — `*.csv` git-ignored; the MAA CSV was taken out of the unpushed commit. RCA pilot design drafted in docs/rca/PLAN.md (no code yet).
 - 2026-12-07 — RCA pilot moved from stacker 13 to stacker 7 (most stops, richest signals, repeating failure modes); stops detected from PackML. Phase 1 plan written.
+- 2026-12-07 - One database, Alembic only, least-privilege secrets: database `blyzk` (schemas `public` = app tables via migration 0002, `twin` = plant tables), roles `blyzk_owner` / `twin_app` / `blyzk_app`, drizzle-kit and `db:push|generate|studio` removed (`db:migrate` added), one secrets file per container (infra/env), new volume `blyzk-db`.

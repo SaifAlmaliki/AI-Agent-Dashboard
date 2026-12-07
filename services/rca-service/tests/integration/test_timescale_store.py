@@ -1,9 +1,4 @@
-import os
-from pathlib import Path
-
 import pytest
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import text
 from tests.unit.test_store_contract import *  # noqa: F403  (reuse the contract tests)
 
@@ -12,37 +7,17 @@ from rca.ingest.timescale import TimescaleStore
 
 pytestmark = pytest.mark.integration
 
-SERVICE_ROOT = Path(__file__).resolve().parents[2]
-TABLES = ("tag_points", "alarm_events", "mode_events", "tag_names")
-
-
-def _database_url() -> str:
-    url = os.environ.get("RCA_TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("RCA_TEST_DATABASE_URL is not set; point it at a TimescaleDB test database")
-    return url
-
-
-@pytest.fixture(scope="session")
-def migrated_url() -> str:
-    url = _database_url()
-    previous = os.environ.get("RCA_DATABASE_URL")
-    os.environ["RCA_DATABASE_URL"] = url
-    try:
-        command.upgrade(Config(str(SERVICE_ROOT / "alembic.ini")), "head")
-    finally:
-        if previous is None:
-            os.environ.pop("RCA_DATABASE_URL")
-        else:
-            os.environ["RCA_DATABASE_URL"] = previous
-    return url
+TABLES = ("twin.tag_points", "twin.alarm_events", "twin.mode_events", "twin.tag_names")
 
 
 @pytest.fixture
-async def store(migrated_url):
-    engine = create_engine(migrated_url)
-    async with engine.begin() as conn:
+async def store(database):
+    # The store runs as twin_app, like the service; only the owner may TRUNCATE.
+    owner = create_engine(database.owner_url)
+    async with owner.begin() as conn:
         await conn.execute(text(f"TRUNCATE {', '.join(TABLES)}"))
+    await owner.dispose()
+    engine = create_engine(database.twin_url)
     try:
         yield TimescaleStore(engine)
     finally:
@@ -50,8 +25,8 @@ async def store(migrated_url):
 
 
 @pytest.fixture
-async def engine(migrated_url):
-    engine = create_engine(migrated_url)
+async def engine(database):
+    engine = create_engine(database.twin_url)
     try:
         yield engine
     finally:
@@ -63,7 +38,10 @@ async def test_migration_creates_hypertables_and_retention(engine):
         hypertables = {
             r[0]
             for r in await conn.execute(
-                text("SELECT hypertable_name FROM timescaledb_information.hypertables")
+                text(
+                    "SELECT hypertable_name FROM timescaledb_information.hypertables "
+                    "WHERE hypertable_schema = 'twin'"
+                )
             )
         }
         retention = {
@@ -71,7 +49,8 @@ async def test_migration_creates_hypertables_and_retention(engine):
             for r in await conn.execute(
                 text(
                     "SELECT hypertable_name, config->>'drop_after' "
-                    "FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention'"
+                    "FROM timescaledb_information.jobs "
+                    "WHERE proc_name = 'policy_retention' AND hypertable_schema = 'twin'"
                 )
             )
         }

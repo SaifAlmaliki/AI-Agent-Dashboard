@@ -72,8 +72,14 @@ Both files are git-ignored. Never commit them.
 
 1. In the CloudHike dashboard, create a project and deploy **Postgres** (plus **Jobs** if you
    want scheduled updates and background tasks).
-2. Copy the project's environment values into `.env.local`: `DATABASE_URL`, `DIRECT_URL` and, for Jobs,
-   `JOBS_API_URL` and `JOBS_API_KEY`.
+2. Copy the project's environment values into `.env.local`: `DATABASE_URL` and, for Jobs,
+   `JOBS_API_URL` and `JOBS_API_KEY`. (Optional `DIRECT_URL`: a non-pooled URL that the wizard and migrations
+   prefer over `DATABASE_URL`.)
+
+> **On a laptop with Docker instead of CloudHike Postgres:** start the local stack
+> (`scripts\dev-replay.ps1`, see [services/rca-service/README.md](services/rca-service/README.md)) and set
+> `DATABASE_URL=postgresql://blyzk_app:<BLYZK_APP_PASSWORD from infra/env/db.env>@127.0.0.1:5432/blyzk`.
+> The stack's `migrate` service has then already created the tables.
 
 ### 4.3 Add the AI keys and app secret
 
@@ -86,15 +92,38 @@ Put it in `AGENT_SECRETS_KEY`, then add `OPENROUTER_API_KEY` and any optional ke
 
 ### 4.4 Create the database tables
 
-```bash
-npm run db:push
-```
+Alembic (in `services/rca-service`) is the only migration tool. It creates the app tables in schema `public` and the
+plant (RCA twin) tables in schema `twin`.
 
-This creates the tables in `db/schema.ts` in the `public` schema.
+- **Docker stack on your laptop:** `npm run db:migrate` (`docker compose run --rm migrate`) runs `alembic upgrade head`
+  as the owner role. The stack does this on every start.
+- **Another Postgres (CloudHike, a server):** from `services/rca-service`, with [uv](https://docs.astral.sh/uv/)
+  installed and an owner login of an empty database:
+
+  ```bash
+  MIGRATION_DATABASE_URL="postgresql+asyncpg://OWNER:PASSWORD@HOST:PORT/DB?sslmode=require" uv run alembic upgrade head
+  ```
+
+  (`postgresql://` works too.) The first migration needs the TimescaleDB extension for the plant tables. On a Postgres
+  without it, migration `0001` fails; use the Docker database or a TimescaleDB server instead.
+
+> **Adopt an existing database (created by `drizzle-kit push`, for example on CloudHike).** The tables already exist, so
+> do not run `upgrade`. First check that the live tables match `0002_app_schema` (read-only: compare `\d <table>` in
+> `psql` with the SQL in `services/rca-service/alembic/versions/0002_app_schema.py`; Alembic never drops anything here
+> but `CREATE TABLE` would fail on existing tables). Then tell Alembic that the app tables are already in place:
+>
+> ```bash
+> # from services/rca-service, with MIGRATION_DATABASE_URL set as above
+> uv run alembic stamp 0002
+> ```
+>
+> This only writes the `alembic_version` table; it changes nothing else. It also marks `0001` (the plant tables) as
+> applied, so skip it on a database that does not run the RCA twin. Never run destructive SQL against a live database
+> to "fix" a difference. Ask first.
 
 > **Upgrading an installation that used the old CloudHike Auth sign-in?** `users.password_hash` and `users.name` are now
-> `NOT NULL`, so clear the users first, or `db:push` will fail: run `TRUNCATE users CASCADE;` in the database (this
-> deletes all app data), then `npm run db:push`, then `npm run create-admin`.
+> `NOT NULL`. Clear the users first: run `TRUNCATE users CASCADE;` in the database (this deletes all app data), then
+> adopt or migrate the database as above and run `npm run create-admin`.
 
 ### 4.5 Create the first admin
 
@@ -122,8 +151,8 @@ Open http://localhost:3000, sign in and create your first dashboard.
 | Variable | Required | Description |
 |----------|:--------:|-------------|
 | `NEXT_PUBLIC_APP_URL` | ✅ | App's public URL (`http://localhost:3000` in dev). Lives in `.env` |
-| `DATABASE_URL` | ✅ | Pooled Postgres URL used by the app |
-| `DIRECT_URL` | ✅ | Direct Postgres URL used by drizzle-kit |
+| `DATABASE_URL` | ✅ | Postgres URL used by the app. On a laptop it is the `blyzk_app` login of the Docker database |
+| `DIRECT_URL` | — | Optional direct (non-pooled) URL. The setup wizard and `create-admin` prefer it for migrations and admin creation |
 | `AGENT_SECRETS_KEY` | ✅ | 32 bytes, base64. Seals approval-card tokens |
 | `OPENROUTER_API_KEY` | ✅ | Agents, web search and the cloud browser |
 | `OPENROUTER_MODEL` | — | OpenRouter model slug. Defaults to `anthropic/claude-sonnet-5.5` |
@@ -165,7 +194,8 @@ Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `openai/gpt-5.4`. Age
 1. Deploy to a host that allows long requests (agent and job routes can run 5 to 60 minutes).
    Vercel works if your plan allows long function durations.
 2. Set every variable from section 5 in the host's settings. Set `NEXT_PUBLIC_APP_URL` to `https://blyzk.com`.
-3. Run `npm run db:push` once against the production database (from your machine, with that `DIRECT_URL`).
+3. Run the Alembic migrations once against the production database (section 4.4: `uv run alembic upgrade head`
+   from `services/rca-service` with `MIGRATION_DATABASE_URL` set), or adopt an existing database with `alembic stamp 0002`.
 4. Run `npm run create-admin` once against it too (with that `DATABASE_URL` in `.env.local`) to create the first admin.
 5. The setup wizard is off in production. Configure everything through env vars.
 
