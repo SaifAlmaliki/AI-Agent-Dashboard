@@ -87,9 +87,11 @@ class IngestWorker:
 
     async def run(self) -> None:
         tasks = [
-            asyncio.create_task(self._write_loop()),
-            asyncio.create_task(self._bus_loop()),
+            asyncio.create_task(self._write_loop(), name="ingest-writer"),
+            asyncio.create_task(self._bus_loop(), name="ingest-bus"),
         ]
+        for task in tasks:
+            task.add_done_callback(self._log_task_exit)
         helpers = [
             asyncio.create_task(self._flush_timer()),
             asyncio.create_task(self._log_stats()),
@@ -108,6 +110,14 @@ class IngestWorker:
                 task.cancel()
             await asyncio.gather(*tasks, *helpers, return_exceptions=True)
             log.info("ingest_stopped", **self.stats)
+
+    @staticmethod
+    def _log_task_exit(task: asyncio.Task) -> None:
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            log.error("ingest_task_died", task=task.get_name(), error=repr(exc), exc_info=exc)
 
     def _handle(self, payload: bytes) -> None:
         self._received += 1
@@ -189,11 +199,21 @@ class IngestWorker:
                         self._bus_errors += 1
                         log.warning("bus_open_failed", error=str(exc))
                         continue
+                    except Exception:
+                        opened = None
+                        self._bus_errors += 1
+                        log.exception("bus_open_failed_unexpected")
+                        continue
                 try:
                     await publisher.publish(batch)
                 except (aiomqtt.MqttError, OSError) as exc:
                     self._bus_errors += 1
                     log.warning("bus_publish_failed", error=str(exc), events=len(batch))
+                    await self._close(opened)
+                    opened = publisher = None
+                except Exception:
+                    self._bus_errors += 1
+                    log.exception("bus_publish_failed_unexpected", events=len(batch))
                     await self._close(opened)
                     opened = publisher = None
         finally:

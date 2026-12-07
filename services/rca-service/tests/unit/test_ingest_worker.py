@@ -44,6 +44,8 @@ class FakePublisher:
         self.closes = 0
         self.fail_publishes = 0
         self.fail_opens = 0
+        self.publish_error: Exception = aiomqtt.MqttError("bus down")
+        self.open_error: Exception = aiomqtt.MqttError("cannot connect")
         self.block = False
 
     def factory(self):
@@ -52,7 +54,7 @@ class FakePublisher:
             self.opens += 1
             if self.fail_opens:
                 self.fail_opens -= 1
-                raise aiomqtt.MqttError("cannot connect")
+                raise self.open_error
             try:
                 yield self
             finally:
@@ -65,7 +67,7 @@ class FakePublisher:
             await asyncio.Event().wait()
         if self.fail_publishes:
             self.fail_publishes -= 1
-            raise aiomqtt.MqttError("bus down")
+            raise self.publish_error
         self.events.extend(events)
 
 
@@ -165,6 +167,26 @@ async def test_bus_failures_are_counted_and_do_not_stop_the_store():
     assert publisher.opens == 3
     assert publisher.closes == 3
     assert len(publisher.events) == total - 2
+
+
+async def test_unexpected_bus_errors_are_logged_and_the_bus_task_survives():
+    store, publisher = InMemoryStore(TEMPLATE), FakePublisher()
+    publisher.fail_publishes = 2
+    publisher.publish_error = RuntimeError("serializer blew up")
+    publisher.fail_opens = 1
+    publisher.open_error = ValueError("bad bus config")
+    worker = make_worker(source_of(LINES), store, publisher, batch_size=1)
+    with capture_logs() as logs:
+        await worker.run()
+
+    total = len(expected_events())
+    assert worker.stats["written"] == total
+    assert worker.stats["bus_errors"] == 3
+    assert len(publisher.events) == total - 3
+    events = [entry["event"] for entry in logs]
+    assert "bus_open_failed_unexpected" in events
+    assert events.count("bus_publish_failed_unexpected") == 2
+    assert "ingest_task_died" not in events
 
 
 async def test_bus_reopen_is_rate_limited():
