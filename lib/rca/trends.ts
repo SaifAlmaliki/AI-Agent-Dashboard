@@ -1,0 +1,191 @@
+import { plantCopy } from "./copy.ts";
+
+/** `[epoch_ms, value]`, the shape rca-api's `/v1/series` uses once its nulls are dropped. */
+export type Points = [number, number][];
+
+export type TrendRange = "15m" | "1h" | "6h";
+
+export const DEFAULT_RANGE: TrendRange = "1h";
+export const RANGE_MS: Record<TrendRange, number> = { "15m": 900_000, "1h": 3_600_000, "6h": 21_600_000 };
+export const MAX_TAGS = plantCopy.trends.tagLimit;
+export const MAX_POINTS_PER_SERIES = 5000;
+/** rca-api buckets a series at 10 s (it only goes higher past 5 000 buckets, which 6 h doesn't reach). Live points are bucketed the same way so rows line up. */
+export const LIVE_BUCKET_MS = 10_000;
+
+export const DEFAULT_TAG_SUFFIX = "_separator_tension";
+
+export function parseRange(value: string | undefined): TrendRange {
+  return value === "15m" || value === "1h" || value === "6h" ? value : DEFAULT_RANGE;
+}
+
+/** A series is one tag at one asset path; the same tag name can exist at several stations. */
+export function selectionKey(assetPath: string, tag: string): string {
+  return `${assetPath}|${tag}`;
+}
+
+export function splitKey(key: string): { asset: string; tag: string } | null {
+  const at = key.indexOf("|");
+  if (at <= 0 || at === key.length - 1) return null;
+  return { asset: key.slice(0, at), tag: key.slice(at + 1) };
+}
+
+/**
+ * Reads the `tags` URL parameter. `undefined` (no parameter) gives null so the caller can apply its default;
+ * an empty value is a real, empty selection. Repeats and malformed keys are dropped and the list is cut to `max`.
+ * Tag names with a comma can't be told apart from two keys.
+ */
+export function parseSelection(raw: string | undefined, max: number = MAX_TAGS): string[] | null {
+  if (raw === undefined) return null;
+  const keys: string[] = [];
+  for (const part of raw.split(",")) {
+    const key = part.trim();
+    if (key === "" || splitKey(key) === null || keys.includes(key)) continue;
+    keys.push(key);
+    if (keys.length >= max) break;
+  }
+  return keys;
+}
+
+export function trendsQuery({ asset, keys, range }: { asset: string; keys: string[]; range: TrendRange }): string {
+  const params = new URLSearchParams();
+  params.set("asset", asset);
+  params.set("tags", keys.join(","));
+  params.set("range", range);
+  return params.toString();
+}
+
+/** One entry per asset path, so rca-api (which answers for one exact path) is called once per path. */
+export function groupByAsset(keys: string[]): { asset: string; tags: string[] }[] {
+  const groups = new Map<string, string[]>();
+  for (const key of keys) {
+    const parts = splitKey(key);
+    if (!parts) continue;
+    const tags = groups.get(parts.asset);
+    if (tags) tags.push(parts.tag);
+    else groups.set(parts.asset, [parts.tag]);
+  }
+  return [...groups].map(([asset, tags]) => ({ asset, tags }));
+}
+
+export function defaultSelection(tags: { asset_path: string; tag: string }[], max: number = MAX_TAGS): string[] {
+  return tags
+    .filter((info) => info.tag.endsWith(DEFAULT_TAG_SUFFIX))
+    .map((info) => selectionKey(info.asset_path, info.tag))
+    .sort()
+    .slice(0, max);
+}
+
+export function stationCode(assetPath: string): string {
+  return assetPath.split("/").filter(Boolean).pop() ?? assetPath;
+}
+
+/** "E · e_stacking_separator_tension" */
+export function seriesLabel(key: string): string {
+  const parts = splitKey(key);
+  return parts ? `${stationCode(parts.asset)} · ${parts.tag}` : key;
+}
+
+export function stackerPath(stacker: number): string {
+  return `de.sz/cp/stacking/${stacker}`;
+}
+
+const STACKER_PATH = /^de\.sz\/cp\/stacking\/(\d{1,3})((?:\/[A-Za-z0-9_-]+)*)$/;
+
+/** True for a pilot stacker's path or anything under it. */
+export function inRcaScope(asset: string, rcaStackers: number[]): boolean {
+  const match = STACKER_PATH.exec(asset.replace(/^\/+|\/+$/g, ""));
+  return match !== null && rcaStackers.includes(Number(match[1]));
+}
+
+type TagLike = { asset_path: string; tag: string; value: unknown; timestamp: string };
+
+/** Numbers (and booleans as 0/1) of the selected keys from a stream `tags` message, one point per 10 s bucket, the last value winning. */
+export function livePoints(items: TagLike[], selected: ReadonlySet<string>): Record<string, Points> {
+  const buckets = new Map<string, Map<number, number>>();
+  for (const item of items) {
+    const key = selectionKey(item.asset_path, item.tag);
+    if (!selected.has(key)) continue;
+    const value = typeof item.value === "number" ? item.value : typeof item.value === "boolean" ? Number(item.value) : null;
+    const time = Date.parse(item.timestamp);
+    if (value === null || !Number.isFinite(value) || Number.isNaN(time)) continue;
+    let series = buckets.get(key);
+    if (!series) buckets.set(key, (series = new Map()));
+    series.set(Math.floor(time / LIVE_BUCKET_MS) * LIVE_BUCKET_MS, value);
+  }
+  const out: Record<string, Points> = {};
+  for (const [key, series] of buckets) out[key] = [...series].sort((a, b) => a[0] - b[0]);
+  return out;
+}
+
+function mergePoints(existing: Points, incoming: Points): Points {
+  if (incoming.length === 0) return existing;
+  const byTime = new Map<number, number>(existing);
+  for (const [time, value] of incoming) byTime.set(time, value);
+  return [...byTime].sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * Adds points to the store and trims it. The window ends at the latest point of any series and is `windowMs` long;
+ * each series keeps at most `cap` of its newest points. Equal times take the incoming value. Never changes its input.
+ */
+export function applyLive(
+  store: Record<string, Points>,
+  incoming: Record<string, Points>,
+  windowMs: number,
+  cap: number = MAX_POINTS_PER_SERIES,
+): Record<string, Points> {
+  const keys = Object.keys(incoming);
+  if (keys.length === 0) return store;
+  const merged: Record<string, Points> = { ...store };
+  for (const key of keys) merged[key] = mergePoints(store[key] ?? [], incoming[key]);
+
+  let latest = -Infinity;
+  for (const points of Object.values(merged)) {
+    const last = points[points.length - 1];
+    if (last && last[0] > latest) latest = last[0];
+  }
+  const start = latest - windowMs;
+  const next: Record<string, Points> = {};
+  for (const [key, points] of Object.entries(merged)) {
+    let from = 0;
+    while (from < points.length && points[from][0] < start) from += 1;
+    from = Math.max(from, points.length - cap);
+    next[key] = from === 0 ? points : points.slice(from);
+  }
+  return next;
+}
+
+export type ChartRow = { t: number } & Record<string, number>;
+
+/** One row per distinct time with a value for each series that has a point there; `series` keys become the row's data keys. */
+export function mergeRows(series: { key: string; points: Points }[]): ChartRow[] {
+  const rows = new Map<number, ChartRow>();
+  for (const { key, points } of series) {
+    for (const [time, value] of points) {
+      let row = rows.get(time);
+      if (!row) rows.set(time, (row = { t: time }));
+      row[key] = value;
+    }
+  }
+  return [...rows.values()].sort((a, b) => a.t - b.t);
+}
+
+/** rca-api's answer for one asset path as store entries: keyed by selection key, null values dropped, ordered by time. */
+export function normalizeSeries(asset: string, list: { tag: string; points: [number, number | null][] }[]): Record<string, Points> {
+  const out: Record<string, Points> = {};
+  for (const { tag, points } of list) {
+    const clean: Points = [];
+    for (const [time, value] of points) {
+      if (value !== null && Number.isFinite(value) && Number.isFinite(time)) clean.push([time, value]);
+    }
+    out[selectionKey(asset, tag)] = clean.sort((a, b) => a[0] - b[0]);
+  }
+  return out;
+}
+
+/** The query window for a range ending at the source clock `nowIso`. Null when the clock can't be read. */
+export function windowBounds(nowIso: string, range: TrendRange): { start: string; end: string } | null {
+  const end = Date.parse(nowIso);
+  if (Number.isNaN(end)) return null;
+  return { start: new Date(end - RANGE_MS[range]).toISOString(), end: new Date(end).toISOString() };
+}
