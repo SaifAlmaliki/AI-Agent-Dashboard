@@ -1,6 +1,7 @@
 import random
 
 import pytest
+from tests.fixtures.derived_rows import unstamped
 from tests.fixtures.stacker_events import (
     STATE,
     TENSION,
@@ -17,6 +18,7 @@ from rca.core.clock import SourceClock
 from rca.core.models import Anomaly, BusEvent, Incident, Stop, incident_id, stop_id
 from rca.core.template import AnomalyConfig, AnomalyRule, Scope, StackerTemplate
 from rca.detect.pipeline import STACKER_JITTER, DerivedChanges, DetectPipeline
+from rca.detect.stops import LATE_ALARM_WINDOW
 from rca.ingest.derived_memory import InMemoryDerivedStore
 from rca.workers.detect_replay import store_changes
 
@@ -710,12 +712,12 @@ def test_a_late_alarm_revises_the_stop_and_the_resolved_incident_15_min_after_th
     assert stop.incident_id == incident.id
 
 
-async def test_a_late_alarm_for_a_stop_whose_incident_was_forgotten_keeps_the_stop_linked(
+async def test_a_late_alarm_after_a_quiet_stretch_revises_stop_and_incident_like_a_recompute(
     template, clock
 ):
-    """The builder forgets an incident 1740 s after it ended on the stacker's own clock, which a
-    quiet stacker's runs ahead of its data time, while the stop detector still holds the stop for
-    1620 s of data time: the revision comes out of the detector alone and must not unlink it."""
+    """A quiet stacker's own clock runs ahead of its data time (2000 s here), but the stop
+    detector holds the ended stop for 1620 s of *data* time, so the late alarm still revises it:
+    the incident must follow, and the stop keep its link."""
     live = InMemoryDerivedStore()
     pipeline = make(template, clock)
     for changes in (
@@ -740,6 +742,24 @@ async def test_a_late_alarm_for_a_stop_whose_incident_was_forgotten_keeps_the_st
     assert await live.stops(7, at(-1_000), at(1_000), True, 10) == await replayed.stops(
         7, at(-1_000), at(1_000), True, 10
     )
+    (incident,) = await live.incidents(7, None, at(-1_000), at(1_000), 10)
+    assert incident.title == "alarm 51176"
+    assert unstamped([incident]) == unstamped(
+        await replayed.incidents(7, None, at(-1_000), at(1_000), 10)
+    )
+
+
+def test_the_builder_forgets_an_incident_when_the_detector_releases_its_last_stop(template, clock):
+    pipeline = make(template, clock)
+    run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40))
+    advance_by_other_stacker(pipeline, 2000)
+    assert pipeline._builder._by_incident  # a quiet stacker's incident is held, not timed out
+
+    pipeline.feed(batch(point(TENSION, 1.0, at(40 + LATE_ALARM_WINDOW.total_seconds()))))
+    assert pipeline._builder._by_incident
+    pipeline.feed(batch(point(TENSION, 1.0, at(41 + LATE_ALARM_WINDOW.total_seconds()))))
+
+    assert pipeline._builder._by_incident == {} and pipeline._builder._by_stop == {}
 
 
 def test_a_late_alarm_stamped_before_the_start_becomes_the_first_alarm(template, clock):

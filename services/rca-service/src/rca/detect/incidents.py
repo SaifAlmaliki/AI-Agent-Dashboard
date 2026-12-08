@@ -9,7 +9,7 @@ import structlog
 
 from rca.core.models import Incident, Stop, incident_id
 from rca.core.template import StackerTemplate
-from rca.detect.stops import LATE_ALARM_WINDOW, StopChange
+from rca.detect.stops import StopChange
 
 REEMIT_EVERY = timedelta(seconds=30)
 ORPHAN_DISMISSAL_KEPT = timedelta(days=1)
@@ -42,6 +42,7 @@ class _Group:
     incident: Incident
     stops: dict[UUID, Stop]
     emitted_at: datetime | None = None
+    released: set[UUID] = field(default_factory=set)
 
     @property
     def stacker(self) -> int:
@@ -59,7 +60,9 @@ class IncidentBuilder:
     it is the time of the stacker the stop or incident belongs to (its own data clock, chosen by
     the caller), never another stacker's. A revised copy of an ended stop (late alarm) updates the
     stored stop and the incident's derived fields, also once the incident is resolved; it never
-    reopens, re-merges or re-statuses it.
+    reopens, re-merges or re-statuses it. Such revisions are possible until the stop detector
+    `release`s the stop; an incident is forgotten when all its stops are released, never by a
+    timer of its own.
     """
 
     def __init__(self, template: StackerTemplate) -> None:
@@ -109,10 +112,20 @@ class IncidentBuilder:
                 self._create(stop, of(stop.stacker), result)
         for group in list(self._by_incident.values()):
             self._advance(group, of(group.stacker), result)
-            if self._expired(group, of(group.stacker)):
-                self._forget(group)
         self._prune_dismissals(now)
         return result
+
+    def release(self, stop_id: UUID) -> None:
+        """The stop detector will not revise this stop any more. A group is forgotten (with its
+        dismissal) as soon as all of its stops are released: that is the only thing that ends it,
+        so a late alarm revises the incident for exactly as long as it revises its stops. (A
+        seeded stop the detector never sees again is never released; seeds are few and bounded.)"""
+        group = self._by_stop.get(stop_id)
+        if group is None:
+            return
+        group.released.add(stop_id)
+        if group.released.issuperset(group.stops):
+            self._forget(group)
 
     def mark_dismissed(self, incident_id: UUID) -> None:
         self._dismissal.setdefault(incident_id, {"status": "dismissed"})
@@ -285,7 +298,3 @@ class IncidentBuilder:
             elif now - self._orphaned.setdefault(iid, now) >= ORPHAN_DISMISSAL_KEPT:
                 del self._dismissal[iid]
                 del self._orphaned[iid]
-
-    def _expired(self, group: _Group, now: datetime) -> bool:
-        ended_at = group.incident.ended_at
-        return ended_at is not None and now - ended_at >= self._merge + LATE_ALARM_WINDOW

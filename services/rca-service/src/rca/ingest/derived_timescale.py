@@ -45,8 +45,8 @@ _STOP_COLUMNS = _columns(Stop)
 _INCIDENT_COLUMNS = _columns(Incident)
 _ANOMALY_COLUMNS = _columns(Anomaly)
 
-# A revision of a stop that reaches the store without its incident (a late alarm for a stop whose
-# incident the builder has forgotten) must not unlink it.
+# A revision of a stop that reaches the store without its incident (one that never joined an
+# incident when it ended, or a stop the builder no longer holds) must not unlink a stored link.
 _UPSERT_STOP = _upsert(STOPS, Stop, ("stacker", "started_at"), keep_if_null=("incident_id",))
 _UPSERT_ANOMALY = _upsert(ANOMALIES, Anomaly, ("stacker", "tag", "detector", "started_at"))
 

@@ -430,7 +430,9 @@ class DetectWorker:
     def _ticks_paused(self) -> bool:
         """While the bus is down, or the events it lost are not healed yet, the pipeline's data is
         behind the source clock: a tick would flag a data gap or close an anomaly that the recompute
-        of the stored events (the whole data) never sees."""
+        of the stored events (the whole data) never sees. Also paused while the bus has never
+        connected (`detect_bus_not_connected` after `bus_wait_s`): nothing live arrives then, and
+        the ticker resumes with the first connection and the heal that follows it."""
         return not self._bus_connected or self._gap_pending or self._healing
 
     async def _refresh_dismissals(self) -> None:

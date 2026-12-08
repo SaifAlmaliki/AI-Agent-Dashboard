@@ -59,6 +59,15 @@ class StopDetector:
         self._ended: dict[int, list[Stop]] = {}
         self._alarms: dict[int, list[_Activation]] = {}
         self._newest: dict[int, datetime] = {}
+        self._released: list[Stop] = []
+
+    def take_released(self) -> list[Stop]:
+        """The ended stops that stopped accepting late alarms since the last call, each once, in
+        the revision they ended with. This is the one rule for when a stop is final (after
+        `LATE_ALARM_WINDOW` of its stacker's data time): whoever keeps state for a stop (the
+        incident builder) drops it on this signal instead of timing it out on its own."""
+        released, self._released = self._released, []
+        return released
 
     def update(self, view: StackerView, now: datetime, source: DerivedSource) -> list[StopChange]:
         """`now` is the source clock; start and end times never use it."""
@@ -198,11 +207,12 @@ class StopDetector:
     def _observe(self, stacker: int, data_time: datetime) -> None:
         newest = max(data_time, self._newest.get(stacker, data_time))
         self._newest[stacker] = newest
-        held = [
-            s
-            for s in self._ended.get(stacker, [])
-            if s.ended_at is not None and newest <= s.ended_at + LATE_ALARM_WINDOW
-        ]
+        held: list[Stop] = []
+        for stop in self._ended.get(stacker, []):
+            if stop.ended_at is not None and newest <= stop.ended_at + LATE_ALARM_WINDOW:
+                held.append(stop)
+            else:
+                self._released.append(stop)
         self._ended[stacker] = held
         entries = self._alarms.get(stacker)
         if entries:

@@ -346,9 +346,36 @@ def test_seed_twice_replaces_the_group(rig: Rig, builder: IncidentBuilder):
     assert len(builder._groups[7]) == 1
     [resolved] = rig.tick(160).incidents
     assert resolved.status == "resolved"
-    assert rig.tick(40 + 1740).incidents == []
+    builder.release(stop.id)
     assert builder._groups[7] == []
     assert builder._by_incident == {} and builder._by_stop == {}
+
+
+def test_a_group_is_forgotten_when_the_detector_has_released_all_of_its_stops(
+    rig: Rig, builder: IncidentBuilder
+):
+    first = rig.run(0, 40)
+    second = rig.run(100, 140)
+    assert len(rig.incidents) == 1
+
+    builder.release(first.id)
+    assert builder._by_incident  # the second stop can still be revised
+
+    builder.release(second.id)
+    assert builder._by_incident == {} and builder._by_stop == {}
+
+
+def test_releasing_a_stop_that_joined_no_group_is_harmless(rig: Rig, builder: IncidentBuilder):
+    rig.run(0, 40)
+    builder.release(stop_id(7, at(5000)))
+    assert len(builder._by_incident) == 1
+
+
+def test_time_alone_never_forgets_a_group(rig: Rig, builder: IncidentBuilder):
+    rig.run(0, 40)
+    rig.tick(160)
+    rig.tick(40 + 100_000)
+    assert len(builder._by_incident) == 1
 
 
 def test_a_seeded_stop_that_comes_out_unchanged_is_not_emitted(rig: Rig, builder: IncidentBuilder):
@@ -392,11 +419,11 @@ def test_seed_without_stops_is_skipped_with_a_warning(rig: Rig, builder: Inciden
 
 
 def test_forgotten_incident_drops_its_dismissal(rig: Rig, builder: IncidentBuilder):
-    rig.run(0, 40)
+    stop = rig.run(0, 40)
     builder.mark_dismissed(incident_id(7, at(0)))
     rig.tick(160)
     assert builder._dismissal
-    rig.tick(40 + 1740)
+    builder.release(stop.id)
     assert builder._dismissal == {}
 
 
@@ -511,16 +538,18 @@ def test_late_alarm_never_changes_status_or_merges(rig: Rig):
     assert len(rig.incidents) == 1
 
 
-def test_a_resolved_incident_stays_revisable_until_the_late_window_has_passed(rig: Rig):
-    rig.run(0, 40)
+def test_a_resolved_incident_stays_revisable_until_the_detector_releases_its_stop(
+    rig: Rig, builder: IncidentBuilder
+):
+    stop = rig.run(0, 40)
     rig.tick(160)
     assert rig.last.status == "resolved"
-    rig.tick(40 + 1619)
-    revised = rig.updated(make_stop(0, 40, first_alarm="late/GVL_x", alarm_count=1), now=40 + 1619)
+    rig.tick(40 + 10_000)
+    revised = rig.updated(make_stop(0, 40, first_alarm="late/GVL_x", alarm_count=1), now=10_040)
     assert [i.title for i in revised.incidents] == ["late"]
 
-    rig.tick(40 + 1740)
-    gone = rig.updated(make_stop(0, 40, first_alarm="later/GVL_x", alarm_count=2), now=40 + 1740)
+    builder.release(stop.id)
+    gone = rig.updated(make_stop(0, 40, first_alarm="later/GVL_x", alarm_count=2), now=10_050)
 
     assert gone.incidents == []
 
@@ -546,10 +575,10 @@ def test_late_alarm_on_a_stop_that_never_joined_is_ignored(rig: Rig):
     assert rig.emitted == []
 
 
-def test_revision_after_the_incident_was_forgotten_is_ignored(rig: Rig):
-    rig.run(0, 40)
+def test_revision_after_the_incident_was_forgotten_is_ignored(rig: Rig, builder: IncidentBuilder):
+    stop = rig.run(0, 40)
     rig.tick(160)
-    rig.tick(40 + 1740)
+    builder.release(stop.id)
     result = rig.updated(make_stop(0, 40, first_alarm="late/GVL_x", alarm_count=1), now=1790)
     assert result.incidents == []
     assert result.stops == []

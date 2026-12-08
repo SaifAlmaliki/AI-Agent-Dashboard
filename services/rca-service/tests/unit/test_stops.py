@@ -352,6 +352,29 @@ def test_late_window_follows_the_stackers_own_data_time(rig: Rig):
     assert [c.kind for c in rig.alarm(alarm(7, at(50)))] == ["updated"]
 
 
+def test_an_ended_stop_is_released_when_its_late_alarm_window_has_passed(rig: Rig):
+    rig.packml(6, -10)
+    rig.packml(2, 0)
+    stop = rig.packml(6, 40)[0].stop
+    window = LATE_ALARM_WINDOW.total_seconds()
+
+    rig.points(point("machine_speed", 1.0, at(40 + window)))
+    assert rig.detector.take_released() == []
+
+    rig.points(point("machine_speed", 1.0, at(40 + window + 1)))
+    assert rig.detector.take_released() == [stop]
+    assert rig.detector.take_released() == []  # reported once
+
+
+def test_a_stop_is_also_released_when_a_late_alarm_moves_its_stackers_data_time(rig: Rig):
+    rig.packml(2, 0)
+    stop = rig.packml(6, 40)[0].stop
+
+    rig.alarm(alarm(7, at(40 + LATE_ALARM_WINDOW.total_seconds() + 1)))
+
+    assert rig.detector.take_released() == [stop]
+
+
 def test_a_late_alarm_attaches_to_the_stop_its_timestamp_falls_in(rig: Rig):
     rig.packml(6, -10)
     rig.packml(2, 0)

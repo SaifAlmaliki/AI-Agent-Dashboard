@@ -365,6 +365,8 @@ class DetectPipeline:
             changes = changes.merge(
                 DerivedChanges((stop, *result.stops), tuple(result.incidents), tuple(anomalies))
             )
+        for released in self._stops.take_released():  # after the revisions they came with
+            self._builder.release(released.id)
         return changes
 
     def _left_running(self, view: StackerView, at: datetime) -> DerivedChanges:
