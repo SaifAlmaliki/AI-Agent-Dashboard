@@ -121,6 +121,7 @@ export const plantCopy = {
       ignoredSuffix: "ignored",
       itemsSummary: "All timeline items",
       itemsEmpty: "Nothing recorded in this window.",
+      truncated: "This period has more alarms or anomalies than could be loaded, so the latest ones are missing below.",
       stopsTitle: "Stops",
       stopsEmpty: "No stops.",
       stopColumns: {

@@ -42,7 +42,7 @@ export default async function IncidentPage({ params, searchParams }: Props) {
   if (!detail.ok && detail.status === 404) notFound();
   if (!meta.ok || !detail.ok) return <PlantUnavailable retryHref={retryHref} />;
 
-  const { incident, stops, anomalies, timeline, window_start, window_end } = detail.data;
+  const { incident, stops, anomalies, timeline, window_start, window_end, truncated } = detail.data;
   const dismissed = incident.status === "dismissed";
   const ended = incident.ended_at ?? null;
   const toggle = (change: Record<string, string | undefined>) => searchHref(retryHref, query, change);
@@ -92,6 +92,8 @@ export default async function IncidentPage({ params, searchParams }: Props) {
 
           <IncidentLiveRefresh id={incident.id} />
         </div>
+
+        {truncated ? <p className="text-sm text-muted-foreground">{copy.detail.truncated}</p> : null}
 
         <IncidentTimeline
           items={timeline}

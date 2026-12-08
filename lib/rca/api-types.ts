@@ -246,7 +246,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Stops */
+        /**
+         * List Stops
+         * @description Newest first; the stops that started in the window (an incident or anomaly that began
+         *     earlier but still runs into the window is listed by `/incidents` and `/anomalies`).
+         */
         get: operations["list_stops_v1_stops_get"];
         put?: never;
         post?: never;
@@ -466,6 +470,8 @@ export interface components {
             stops: components["schemas"]["Stop"][];
             /** Timeline */
             timeline: components["schemas"]["TimelineItem"][];
+            /** Truncated */
+            truncated: boolean;
             /**
              * Window End
              * Format: date-time
