@@ -1,5 +1,4 @@
 import type { components } from "./api-types.ts";
-import { plantCopy } from "./copy.ts";
 import { firstParam, type SearchParam } from "./search-params.ts";
 
 // Client-safe: no React, no server imports. Types come from the generated contract.
@@ -137,10 +136,17 @@ export function reconcileIncidents(fetched: Incident[], frames: Incident[], quer
 const INCIDENT_STATUSES: readonly string[] = Object.keys(INCIDENT_STATUS_META);
 
 export const INCIDENTS_PATH = "/dashboard/plant/incidents";
+
+/** The detail page of one incident. */
+export function incidentHref(id: string): string {
+  return `${INCIDENTS_PATH}/${id}`;
+}
+
+/** The time ranges the list offers, in hours (24 h, 7 d, 30 d). `copy.ts` labels them; the API accepts up to 720. */
+export const INCIDENT_RANGE_HOURS = [24, 168, 720] as const;
 export const DEFAULT_INCIDENT_HOURS = 168;
 /** What the incident list page shows at most (the API's own default). */
 export const INCIDENT_LIST_LIMIT = 100;
-const INCIDENT_HOURS: readonly number[] = plantCopy.incidents.ranges.map((range) => range.hours);
 
 /** The list page's filter as the URL holds it. `status` undefined = any. */
 export type IncidentView = { status?: IncidentStatus; stacker?: number; hours: number };
@@ -162,7 +168,7 @@ export function parseIncidentView(
   return {
     status: status !== undefined && INCIDENT_STATUSES.includes(status) ? (status as IncidentStatus) : undefined,
     stacker: wantedStacker !== undefined && rcaStackers.includes(wantedStacker) ? wantedStacker : rcaStackers[0],
-    hours: wantedHours !== undefined && INCIDENT_HOURS.includes(wantedHours) ? wantedHours : DEFAULT_INCIDENT_HOURS,
+    hours: wantedHours !== undefined && (INCIDENT_RANGE_HOURS as readonly number[]).includes(wantedHours) ? wantedHours : DEFAULT_INCIDENT_HOURS,
   };
 }
 

@@ -4,7 +4,11 @@ import {
   applyIncidentFrame,
   bannerIncidents,
   formatDuration,
+  INCIDENT_RANGE_HOURS,
   INCIDENT_STATUS_META,
+  INCIDENTS_PATH,
+  DEFAULT_INCIDENT_HOURS,
+  incidentHref,
   incidentsHref,
   incidentsUrl,
   isDetectionPaused,
@@ -212,6 +216,16 @@ test("parseIncidentView reads the URL and falls back for anything invalid", () =
   assert.equal(parseIncidentView({ hours: "030" }, [7]).hours, 168, "only the listed ranges");
   assert.equal(parseIncidentView({ stacker: "7" }, []).stacker, undefined, "no RCA stacker: all stackers");
   assert.deepEqual(parseIncidentView({ status: ["open", "resolved"], hours: ["24"] }, [7]), { status: "open", stacker: 7, hours: 24 }, "a repeated parameter uses the first value");
+});
+
+test("incidentHref is the detail page of one incident", () => {
+  assert.equal(incidentHref("0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5d"), "/dashboard/plant/incidents/0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5d");
+  assert.equal(incidentHref("a"), `${INCIDENTS_PATH}/a`);
+});
+
+test("the list ranges are 24 h, 7 d and 30 d, and the default is one of them", () => {
+  assert.deepEqual([...INCIDENT_RANGE_HOURS], [24, 168, 720]);
+  assert.ok(INCIDENT_RANGE_HOURS.includes(DEFAULT_INCIDENT_HOURS));
 });
 
 test("incidentsHref keeps the other filters and leaves out defaults", () => {

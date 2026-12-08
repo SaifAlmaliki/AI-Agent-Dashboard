@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import type { AuthUser } from "@/lib/auth/users"
 import { getIncidents } from "@/lib/rca/client"
 import { plantCopy } from "@/lib/rca/copy"
-import { formatDuration } from "@/lib/rca/incidents"
+import { formatDuration, incidentHref } from "@/lib/rca/incidents"
 import { formatUtcTime } from "@/lib/rca/status"
 
 const HOURS = 720
@@ -47,7 +47,7 @@ export async function RecentIncidents({ user, stacker }: { user: Pick<AuthUser, 
             {result.data.map((incident) => (
               <li key={incident.id}>
                 <Link
-                  href={`/dashboard/plant/incidents/${incident.id}`}
+                  href={incidentHref(incident.id)}
                   className="grid min-h-11 gap-1 rounded-md py-3 outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring"
                 >
                   <span className="flex flex-wrap items-center gap-x-3 gap-y-1">

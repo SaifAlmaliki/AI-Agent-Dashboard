@@ -10,7 +10,7 @@ import { useIncidentList } from "@/hooks/use-incident-list"
 import { useRcaStream } from "@/hooks/use-rca-stream"
 import { useSourceNow } from "@/hooks/use-source-now"
 import { plantCopy, stackerLabel, stopSummary } from "@/lib/rca/copy"
-import { bannerIncidents, formatDuration, OPEN_INCIDENTS_QUERY, type Incident } from "@/lib/rca/incidents"
+import { bannerIncidents, formatDuration, incidentHref, OPEN_INCIDENTS_QUERY, type Incident } from "@/lib/rca/incidents"
 
 /**
  * One alert per stop that is still running. Starts from the server's open incidents, follows `incident` frames on the
@@ -44,7 +44,7 @@ export function PriorityStopBanner({ initial }: { initial: Incident[] }) {
             </p>
             <p>{incident.title}</p>
             <Link
-              href={`/dashboard/plant/incidents/${incident.id}`}
+              href={incidentHref(incident.id)}
               className={buttonVariants({ variant: "outline", size: "sm", className: "mt-3 min-h-11" })}
             >
               {plantCopy.banner.investigate}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { plantCopy, replayLabel, stackerLabel, stackerNumber, stopSummary } from "./copy.ts";
+import { incidentLinkPrefix, plantCopy, replayLabel, stackerLabel, stackerNumber, stopSummary } from "./copy.ts";
+import { INCIDENT_RANGE_HOURS } from "./incidents.ts";
 
 test("stackerLabel zero-pads the number", () => {
   assert.equal(stackerNumber(7), "07");
@@ -22,6 +23,16 @@ test("incident and detection copy", () => {
     plantCopy.detection.paused,
     "Detection paused — stops and incidents aren't being recorded. Check that rca-detect is running.",
   );
+});
+
+test("incident list copy: range labels follow the allowed ranges, link prefix names the stacker", () => {
+  assert.deepEqual(
+    plantCopy.incidents.ranges.map((range) => [range.hours, range.label]),
+    [[24, "24 h"], [168, "7 d"], [720, "30 d"]],
+  );
+  assert.deepEqual(plantCopy.incidents.ranges.map((range) => range.hours), [...INCIDENT_RANGE_HOURS]);
+  assert.equal(incidentLinkPrefix(7), "Stacker 07 incident, ");
+  assert.equal(plantCopy.incidents.empty, "No incidents in this period.");
 });
 
 test("replayLabel reads the day in UTC", () => {

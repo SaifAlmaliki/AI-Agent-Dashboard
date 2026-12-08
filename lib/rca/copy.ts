@@ -1,3 +1,4 @@
+import { INCIDENT_RANGE_HOURS } from "./incidents.ts";
 import { STATUS_META } from "./status.ts";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
@@ -21,6 +22,13 @@ export function stackerNumber(n: number): string {
 /** "Stacker 07". */
 export function stackerLabel(n: number): string {
   return `Stacker ${stackerNumber(n)}`;
+}
+
+const RANGE_LABELS: Record<(typeof INCIDENT_RANGE_HOURS)[number], string> = { 24: "24 h", 168: "7 d", 720: "30 d" };
+
+/** "Stacker 07 incident, ": the screen-reader-only start of an incident link, so a link that shows just a time still says what it opens. */
+export function incidentLinkPrefix(stacker: number): string {
+  return `${stackerLabel(stacker)} incident, `;
 }
 
 /** "Stacker 07 stopped · 4 min", plus " · Manual" when an operator mode was involved. `duration` is already formatted. */
@@ -54,11 +62,7 @@ export const plantCopy = {
     statusFilterLabel: "Status",
     statusAll: "All",
     rangeFilterLabel: "Time range",
-    ranges: [
-      { hours: 24, label: "24 h" },
-      { hours: 168, label: "7 d" },
-      { hours: 720, label: "30 d" },
-    ],
+    ranges: INCIDENT_RANGE_HOURS.map((hours) => ({ hours, label: RANGE_LABELS[hours] })),
     tableLabel: "Incidents",
     columns: {
       status: "Status",

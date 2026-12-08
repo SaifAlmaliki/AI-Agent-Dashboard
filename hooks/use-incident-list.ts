@@ -14,6 +14,9 @@ import type { RcaStream } from "@/hooks/use-rca-stream"
  * an older answer never overwrites a newer one; frames that arrive during the re-read are applied on top of it.
  *
  * `sourceNow` (epoch ms, the source clock) decides whether an incident is still inside the query's `hours`.
+ * Known limits between two `hello`s, both corrected by the next re-read or a reload: a row dropped to stay within the
+ * query's `limit` (or removed because it stopped matching) isn't backfilled with the next older incident, and rows don't
+ * age out of the window as time passes, only when a frame for them arrives.
  * A new `initial` or `query` needs a new component (`key`): the state starts from `initial` once.
  */
 export function useIncidentList(
