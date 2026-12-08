@@ -295,8 +295,8 @@ approval `expiresAt`, two-step deletes, the `web` Compose service, setup via CLI
 **Calls made by the designer (not discussed with the owner; check while reading):** acknowledge-and-run dispatch with
 re-dispatch after 60 s / 3 attempts; dropping the CloudHike-only columns; `expiresAt` on approval cards; `describeRule`
 stays TS display code while due-time logic moves to Python; two-step deletes; a `web` image + Compose service with
-`npm run dev` still supported; no setup wizard (CLI for the first admin). (Owner decision: one database URL / one
-pool for FastAPI with login `blyzk_api`; plant workers keep `twin_app`.)
+`npm run dev` still supported; no setup wizard (CLI for the first admin). (Owner decisions: one technical DB credential
+`blyzk_api` for every backend program — `twin_app` and `blyzk_app` removed; roles operator/engineer/admin, §6.3a.)
 
 **Left to the builder (the plan):**
 - The exact endpoint list per domain (derive from `.superpowers/sdd/data-access-inventory.md`, one endpoint per
