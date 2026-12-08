@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import { IncidentStatusBadge } from "@/components/plant/incident-status-badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
 import type { AuthUser } from "@/lib/auth/users"
 import { getIncidents } from "@/lib/rca/client"
 import { plantCopy } from "@/lib/rca/copy"
@@ -10,6 +11,22 @@ import { formatUtcTime } from "@/lib/rca/status"
 
 const HOURS = 720
 const LIMIT = 5
+
+/** Shown while `RecentIncidents` loads, so the page doesn't wait for the incident request. */
+export function RecentIncidentsSkeleton() {
+  return (
+    <Card aria-busy="true">
+      <CardHeader>
+        <CardTitle>{plantCopy.incidents.recentTitle}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {Array.from({ length: LIMIT }, (_, index) => (
+          <Skeleton key={index} className="h-11 w-full" />
+        ))}
+      </CardContent>
+    </Card>
+  )
+}
 
 /** The stacker's five latest incidents of the last 30 days. A failed request only affects this card, not the page. */
 export async function RecentIncidents({ user, stacker }: { user: Pick<AuthUser, "id" | "name" | "role">; stacker: number }) {

@@ -6,6 +6,10 @@ import {
   INCIDENT_STATUS_META,
   isDetectionPaused,
   isUuid,
+  OPEN_INCIDENTS_QUERY,
+  openIncidentsUrl,
+  reconcileIncidents,
+  sourceNowForMode,
   sourceNowMs,
   upsertIncident,
   type Incident,
@@ -90,6 +94,56 @@ test("sourceNowMs moves the server time forward by the elapsed wall time", () =>
   assert.equal(sourceNowMs(server, [{ last_seen: "2026-11-19T10:00:02Z" }], 5000), serverMs + 5000);
   assert.equal(sourceNowMs(server, [{ last_seen: "2026-11-19T10:01:00Z" }], 5000), Date.parse("2026-11-19T10:01:00Z"));
   assert.equal(sourceNowMs(server, [], 0), serverMs);
+});
+
+test("sourceNowForMode adds wall time in live mode", () => {
+  const server = "2026-11-19T10:00:00Z";
+  const serverMs = Date.parse(server);
+  assert.equal(sourceNowForMode("live", server, [], 5000), serverMs + 5000);
+  assert.equal(sourceNowForMode(null, server, [], 5000), serverMs + 5000, "unknown mode behaves like live");
+});
+
+test("sourceNowForMode in replay uses the polled time as it is, so a frozen meta.now gives a constant duration", () => {
+  const server = "2026-11-19T10:00:00Z";
+  const serverMs = Date.parse(server);
+  const startedAt = Date.parse("2026-11-19T09:58:00Z");
+  const durations = [0, 5000, 60_000, 3_600_000].map((elapsed) => sourceNowForMode("replay", server, [], elapsed) - startedAt);
+  assert.deepEqual(durations, [120_000, 120_000, 120_000, 120_000]);
+  assert.equal(sourceNowForMode("replay", server, [], 60_000), serverMs);
+  assert.equal(
+    sourceNowForMode("replay", server, [{ last_seen: "2026-11-19T10:00:04Z" }], 60_000),
+    Date.parse("2026-11-19T10:00:04Z"),
+    "a stacker that was seen later still moves the clock forward",
+  );
+});
+
+test("reconcileIncidents replaces the list with the fetched one", () => {
+  const stale = incident("gone", "2026-11-19T10:00:00Z");
+  const fetched = [incident("a", "2026-11-19T11:00:00Z"), incident("b", "2026-11-19T12:00:00Z")];
+  const next = reconcileIncidents(fetched, []);
+  assert.deepEqual(next.map((i) => i.id), ["b", "a"], "newest first");
+  assert.ok(!next.some((i) => i.id === stale.id));
+  assert.deepEqual(reconcileIncidents([], []), []);
+});
+
+test("reconcileIncidents applies frames that arrived during the fetch on top, in order", () => {
+  const fetched = [incident("a", "2026-11-19T11:00:00Z")];
+  const frames = [
+    incident("c", "2026-11-19T13:00:00Z"),
+    incident("a", "2026-11-19T11:00:00Z", { status: "resolved", ended_at: "2026-11-19T11:05:00Z" }),
+  ];
+  const next = reconcileIncidents(fetched, frames);
+  assert.deepEqual(next.map((i) => i.id), ["c", "a"]);
+  assert.equal(next.find((i) => i.id === "a")?.status, "resolved");
+  assert.deepEqual(bannerIncidents(next).map((i) => i.id), ["c"]);
+  assert.equal(fetched[0].status, "open", "the input is not changed");
+  const twice = reconcileIncidents(fetched, [incident("a", "2026-11-19T11:00:00Z", { status: "dismissed" }), frames[1]]);
+  assert.equal(twice.find((i) => i.id === "a")?.status, "resolved", "the last frame wins");
+});
+
+test("openIncidentsUrl asks the BFF for the open incidents of the last 30 days", () => {
+  assert.equal(openIncidentsUrl(), "/api/rca/incidents?status=open&hours=720&limit=20");
+  assert.deepEqual(OPEN_INCIDENTS_QUERY, { status: "open", hours: 720, limit: 20 });
 });
 
 test("isDetectionPaused", () => {

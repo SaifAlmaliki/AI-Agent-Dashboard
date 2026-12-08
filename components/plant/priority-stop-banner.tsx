@@ -1,34 +1,30 @@
 "use client"
 
-import * as React from "react"
 import Link from "next/link"
 import { OctagonAlert } from "lucide-react"
 
+import { usePlantMeta } from "@/components/plant/plant-meta-provider"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { buttonVariants } from "@/components/ui/button"
+import { useOpenIncidents } from "@/hooks/use-open-incidents"
 import { useRcaStream } from "@/hooks/use-rca-stream"
 import { useSourceNow } from "@/hooks/use-source-now"
-import { plantCopy, stopSummary } from "@/lib/rca/copy"
-import { bannerIncidents, formatDuration, upsertIncident, type Incident } from "@/lib/rca/incidents"
+import { plantCopy, stackerLabel, stopSummary } from "@/lib/rca/copy"
+import { bannerIncidents, formatDuration, type Incident } from "@/lib/rca/incidents"
 
 /**
- * One alert per stop that is still running. Starts from the server's open incidents and follows `incident` frames on
- * the stream, so a banner appears when a stop reaches 30 s and goes when it ends or is dismissed. The duration is
- * measured on the source clock and re-rendered every 5 s.
+ * One alert per stop that is still running. Starts from the server's open incidents, follows `incident` frames on the
+ * stream and re-reads the list after every stream gap (see `useOpenIncidents`), so a banner appears when a stop reaches
+ * 30 s and goes when it ends or is dismissed. The duration is measured on the source clock (the page's shared meta poll)
+ * and re-rendered every 5 s. Needs a `PlantMetaProvider` above it.
+ *
+ * Only the title is the live alert: the duration changes every few seconds and mustn't be announced each time.
  */
-export function PriorityStopBanner({ initial, serverNow }: { initial: Incident[]; serverNow: string }) {
+export function PriorityStopBanner({ initial }: { initial: Incident[] }) {
+  const { meta } = usePlantMeta()
   const stream = useRcaStream({ assets: [] })
-  const [incidents, setIncidents] = React.useState(initial)
-  const now = useSourceNow(serverNow, stream.states.values())
-
-  const { subscribe } = stream
-  React.useEffect(
-    () =>
-      subscribe((msg) => {
-        if (msg.type === "incident") setIncidents((list) => upsertIncident(list, msg.item))
-      }),
-    [subscribe],
-  )
+  const incidents = useOpenIncidents(initial, stream.subscribe)
+  const now = useSourceNow(meta.now, stream.states.values(), meta.source_mode)
 
   const running = bannerIncidents(incidents)
   if (running.length === 0) return null
@@ -36,10 +32,13 @@ export function PriorityStopBanner({ initial, serverNow }: { initial: Incident[]
   return (
     <div className="space-y-3">
       {running.map((incident) => (
-        <Alert key={incident.id} variant="destructive">
+        <Alert key={incident.id} variant="destructive" role="group">
           <OctagonAlert aria-hidden="true" />
-          <AlertTitle className="font-semibold tracking-wide">{plantCopy.banner.title}</AlertTitle>
-          <AlertDescription className="text-destructive/90">
+          <AlertTitle role="alert" className="font-semibold tracking-wide">
+            {plantCopy.banner.title}
+            <span className="sr-only">. {stackerLabel(incident.stacker)}</span>
+          </AlertTitle>
+          <AlertDescription className="[&_a]:no-underline">
             <p className="font-medium tabular-nums">
               {stopSummary(incident.stacker, formatDuration((now - Date.parse(incident.started_at)) / 1000), incident.manual)}
             </p>

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { ChevronLeft } from "lucide-react";
 import { PlantUnavailable } from "@/components/plant/plant-unavailable";
 import { ReadonlyBadge } from "@/components/plant/readonly-badge";
-import { RecentIncidents } from "@/components/plant/recent-incidents";
+import { RecentIncidents, RecentIncidentsSkeleton } from "@/components/plant/recent-incidents";
 import { SourceBadge } from "@/components/plant/source-badge";
 import { StationList } from "@/components/plant/station-list";
 import { getMeta, getStacker } from "@/lib/rca/client";
@@ -66,7 +67,9 @@ export default async function StackerPage({ params }: Props) {
         freshnessS={meta.data.freshness_s}
       />
 
-      <RecentIncidents user={user} stacker={number} />
+      <Suspense fallback={<RecentIncidentsSkeleton />}>
+        <RecentIncidents user={user} stacker={number} />
+      </Suspense>
     </div>
   );
 }

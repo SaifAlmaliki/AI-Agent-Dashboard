@@ -1,30 +1,26 @@
 "use client"
 
-import type * as React from "react"
+import * as React from "react"
 import { TriangleAlert } from "lucide-react"
 
+import { usePlantMeta } from "@/components/plant/plant-meta-provider"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { usePolledJson } from "@/hooks/use-polled-json"
-import type { components } from "@/lib/rca/api-types"
 import { plantCopy } from "@/lib/rca/copy"
 import { isDetectionPaused } from "@/lib/rca/incidents"
 
-type Meta = components["schemas"]["Meta"]
-
 /**
  * Warns when rca-detect has not sent a heartbeat for 5 minutes, so an empty incident list isn't mistaken for a quiet plant.
- * `detect_last_seen` is rca-api's wall clock, hence `Date.now()` and not the source clock. Re-read every 30 s.
+ * `detect_last_seen` is rca-api's wall clock, hence `Date.now()` and not the source clock. The first render (server and
+ * hydration) judges by the server's render time, so the HTML always matches; after mount it uses the browser's clock and
+ * is re-judged with every meta poll. Needs a `PlantMetaProvider` above it.
  * `incidentsFailed` adds the "Couldn't load incidents." notice for a page whose incident request failed.
  */
-export function DetectionNotice({
-  initialMeta,
-  incidentsFailed = false,
-}: {
-  initialMeta: Pick<Meta, "detect_last_seen">
-  incidentsFailed?: boolean
-}) {
-  const meta = usePolledJson<Pick<Meta, "detect_last_seen">>("/api/rca/meta", initialMeta)
-  const paused = isDetectionPaused(meta.detect_last_seen, Date.now())
+export function DetectionNotice({ incidentsFailed = false }: { incidentsFailed?: boolean }) {
+  const { meta, renderedAt } = usePlantMeta()
+  const [wallNow, setWallNow] = React.useState(renderedAt)
+  React.useEffect(() => setWallNow(Date.now()), [meta])
+
+  const paused = isDetectionPaused(meta.detect_last_seen, wallNow)
   if (!paused && !incidentsFailed) return null
 
   return (

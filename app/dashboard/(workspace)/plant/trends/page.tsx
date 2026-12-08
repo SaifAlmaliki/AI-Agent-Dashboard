@@ -6,7 +6,7 @@ import { SourceBadge } from "@/components/plant/source-badge";
 import { TrendsView } from "@/components/plant/trends-view";
 import { Card, CardContent } from "@/components/ui/card";
 import { getMeta, getSeries, getTags } from "@/lib/rca/client";
-import { plantCopy } from "@/lib/rca/copy";
+import { plantCopy, stackerLabel } from "@/lib/rca/copy";
 import {
   MAX_TAGS,
   defaultSelection,
@@ -66,7 +66,7 @@ export default async function TrendsPage({ searchParams }: Props) {
     <div className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm text-muted-foreground">{plantCopy.trends.eyebrow}</p>
+          {pilot !== undefined ? <p className="text-sm text-muted-foreground">{stackerLabel(pilot)}</p> : null}
           <h1 className="font-heading text-3xl font-semibold tracking-tight">{plantCopy.trends.title}</h1>
           {asset ? <p className="mt-1 font-mono text-xs text-muted-foreground">{asset}</p> : null}
         </div>

@@ -72,6 +72,37 @@ export function sourceNowMs(serverNowIso: string, states: Iterable<{ last_seen: 
 }
 
 /**
+ * `sourceNowMs` for a page that re-reads `meta.now` itself. In replay the polled `meta.now` is the source clock (it stands
+ * still while the replay is paused and runs faster than the wall clock at 10x), so no wall time is added. In live mode
+ * the source clock is the wall clock and `elapsedMs` (time since `serverNowIso` was read) moves it forward.
+ */
+export function sourceNowForMode(
+  mode: "live" | "replay" | null,
+  serverNowIso: string,
+  states: Iterable<{ last_seen: string | null }>,
+  elapsedMs = 0,
+): number {
+  return sourceNowMs(serverNowIso, states, mode === "replay" ? 0 : elapsedMs);
+}
+
+/** The open incidents the banner shows: same query for the server render and for the re-read after a stream gap. */
+export const OPEN_INCIDENTS_QUERY = { status: "open", hours: 720, limit: 20 } as const;
+
+/** BFF path of `OPEN_INCIDENTS_QUERY`. */
+export function openIncidentsUrl(): string {
+  const { status, hours, limit } = OPEN_INCIDENTS_QUERY;
+  return `/api/rca/incidents?status=${status}&hours=${hours}&limit=${limit}`;
+}
+
+/**
+ * The list after a re-read: the fetched incidents with every `incident` frame that arrived since the stream's `hello`
+ * applied on top, in arrival order (a frame can be newer than the answer, never the other way round). Returns a new array.
+ */
+export function reconcileIncidents(fetched: Incident[], frames: Incident[]): Incident[] {
+  return frames.reduce((list, item) => upsertIncident(list, item), newestFirst(fetched));
+}
+
+/**
  * True when `meta.detect_last_seen` is missing, unreadable or older than 5 minutes.
  * `detect_last_seen` is rca-api's WALL clock (the heartbeat arrival time), so `nowMs` must be wall time (`Date.now()`),
  * never `sourceNowMs(...)`: in replay mode the source clock is weeks behind and would flip the answer permanently.

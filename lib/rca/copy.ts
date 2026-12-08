@@ -85,7 +85,6 @@ export const plantCopy = {
   },
   trends: {
     title: "Trends",
-    eyebrow: "Stacker 7",
     rangeLabel: "Time range",
     ranges: [
       { value: "15m", label: "15 min" },
