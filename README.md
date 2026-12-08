@@ -36,14 +36,16 @@ Pages (sign in first, then use the sidebar group **Plant**):
 
 - `/dashboard/plant`: overview with a tile per stacker, alarm reports per stacker and the top five alarms of stacker 7. A red **PRIORITY STOP** banner appears while a pilot stacker has an open incident, and "Detection paused" when `rca-detect` has been silent for 5 minutes.
 - `/dashboard/plant/stackers/7`: status, active alarms, the live values of each station and the five latest incidents.
-- `/dashboard/plant/incidents`: incident list (filter by status, stacker and 24 h / 7 d / 30 d). One incident page shows the timeline (PackML states, alarms, anomalies, stops), the stops and the anomalies; **Dismiss** takes a reason (1 to 500 characters) and is kept with who and when.
+- `/dashboard/plant/incidents`: incident list (filter by status, stacker and 24 h / 7 d / 30 d). One incident page shows the timeline (PackML states, alarms, anomalies, stops), the stops and the anomalies; **Dismiss** takes a reason (1 to 500 characters) and is kept with who and when. A very long incident can hold more alarms or anomalies than the page reads (5,000 and 1,000); the page then says the timeline was cut (the newest ones are left out).
 - `/dashboard/plant/alarms`: alarm journal with filters (scope, station, type, text), "Show ignored" and "Load older".
 - `/dashboard/plant/trends`: live multi-tag trend chart (up to 10 tags, 15 min / 1 h / 6 h) with anomaly bands; an anomaly link from an incident opens it on the incident's fixed time window.
 
 Reset only the plant data with the steps in the service README (stop `rca-detect` and `rca-api`, `TRUNCATE`, start them); never `docker compose down -v`, which also deletes the app data. Raw data, stops, incidents and anomalies older than `RETENTION_DAYS` (30, source time) are removed by `rca-detect` every hour.
 
+If the app is served behind a TLS reverse proxy, the proxy must pass `X-Forwarded-Proto` and `X-Forwarded-Host` (the public scheme and host; without them the origin the browser sends, `https://…`, differs from the one Next.js sees): the Dismiss route compares the browser's `Origin` header with the site's own origin and answers 403 for any other.
+
 Setup of the secrets, the replay, the real broker and OPC UA: [services/rca-service/README.md](services/rca-service/README.md).
-Design: [docs/rca/PLAN.md](docs/rca/PLAN.md). Phase 1 results: [docs/rca/phase-1-report.md](docs/rca/phase-1-report.md). Phase 2 results: [docs/rca/phase-2-report.md](docs/rca/phase-2-report.md).
+Design: [docs/rca/PLAN.md](docs/rca/PLAN.md). Phase 1 results: [docs/rca/phase-1-report.md](docs/rca/phase-1-report.md). Phase 2 results: [docs/rca/phase-2-report.md](docs/rca/phase-2-report.md). Next: the plan that makes FastAPI the only database client ([docs/superpowers/plans/2026-12-08-fastapi-data-access.md](docs/superpowers/plans/2026-12-08-fastapi-data-access.md)), before Phase 5.
 
 ## Tech stack
 

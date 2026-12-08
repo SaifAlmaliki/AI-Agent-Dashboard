@@ -129,8 +129,8 @@ Run the steps by hand with uv (stack must be up): `uv run python -m rca.connecto
 (and writes one thing: a dismissal). It holds a Postgres advisory lock (key `0x52434144`) for as long as it runs, so a second
 instance, or a recompute, cannot write at the same time. If it loses the lock connection it exits and Docker restarts it.
 
-- **Start-up:** the lock check and the heartbeat start first. It waits for the bus connection, then replays the stored events since the newest stored stop (or an hour before the last event of a stacker without stops), so a stop that happened while it was down is recorded, then follows the bus. Events that arrived during the catch-up are fed afterwards; duplicates are dropped. If another process holds the lock it logs `detect_lock_busy` and exits with code 1 (Docker retries).
-- **Bus gaps:** the bus is QoS 0. After every reconnect rca-detect replays the stored events since the last one it fed (minus a minute) before it feeds the next live message, so a stop that happened while the subscription was down is still recorded (`reconnects`, `gap_catch_ups` in `detect_stats`).
+- **Start-up:** the lock check and the heartbeat start first. It waits for the bus connection, then replays the stored events from 10 min before the newest stored stop (from 70 min before the last event of a stacker without stops), and never from later than 29 min (1,740 s) before the stacker's last event, so a late alarm stored for an older stop after rca-detect last wrote it is applied too. Events are read up to `now` plus 5 min (a stacker's PLC clock may lead the gateway). So a stop that happened while it was down is recorded; then it follows the bus. Events that arrived during the catch-up are fed afterwards; duplicates are dropped. If another process holds the lock it logs `detect_lock_busy` and exits with code 1 (Docker retries).
+- **Bus gaps:** the bus is QoS 0. After every reconnect rca-detect replays the stored events from the start of the outage minus 25 min (`LATE_ALARM_REACH`, 1,500 s: an alarm stamped that long before the outage may only now be stored), up to `now` plus 5 min, before it feeds the next live message, so a stop that happened while the subscription was down is still recorded (`reconnects`, `gap_catch_ups` in `detect_stats`). While the bus is down, or a heal is pending, the 5-s tick is paused; if the bus never connects (`detect_bus_not_connected`) it never runs, and nothing is detected live anyway.
 - **Heartbeat** on the bus every 30 s (not stored). A `detect_stats` line is logged every 60 s.
 - **Retention** runs every hour: raw data, stops, incidents and anomalies older than `RETENTION_DAYS` (30) **of source time**
   are dropped. In replay mode that is the newest replayed event, and nothing is deleted before the first event was seen.
@@ -149,6 +149,13 @@ instance, or a recompute, cannot write at the same time. If it loses the lock co
   (same first stop, so same id) or dropped (their events are gone). While rca-detect runs it prints
   `stop rca-detect first (docker compose stop rca-detect)` and exits with code 2. Nothing is published on the bus, so
   restart rca-api afterwards if the UI should show the new rows at once.
+
+  Two limits of a recompute. It **assumes nobody dismisses an incident while it runs**: it reads the dismissals and
+  deletes the rows in separate transactions (one transaction cannot span the replay), so a dismissal made in between is
+  lost with the deleted row, and a dismissal attempted while the rows are gone gets a 404; run it at a quiet time.
+  And for a stacker that is still silent at the end of the data it ticks only up to that stacker's last event, not to the
+  end of the range, so the time that a live run would have spent waiting after the silence (to resolve an ended
+  incident, to mark `data_gap`) is not counted.
 - **Live and recompute give the same rows.** Recompute reads the stored events in event-time order, the live path in
   arrival order, and both decide on the same data: each stacker's own clock (its newest tag-point time, kept moving
   while it is quiet; another stacker's PLC offset never enters), one order for points with the same timestamp, and
@@ -156,7 +163,11 @@ instance, or a recompute, cannot write at the same time. If it loses the lock co
   gateway time; `alarm_count` counts distinct activations). On the 19 Nov replay the live run, a recompute and a
   restart's catch-up (it replays from 2 h before its first emitted item) gave identical rows (52 stops, 33 long
   stops, 10 incidents, 96 anomalies). A stacker that goes quiet in a stop gets its incident about 60 s after its last
-  point, not 30 s. See the Phase 2 report.
+  point, not 30 s. A late alarm can revise a stop, and its incident, for 27 min of the stacker's data time after the stop
+  ended (1,620 s); the incident builder forgets an incident when the stop detector has released all its stops, so live
+  and recompute agree on that too. In a replay a gap of more than about 330 s in all stackers' data is counted in full
+  by a recompute and as 30 s live, which can change a `data_gap` flag (shorter gaps only change when a decision is made).
+  See the Phase 2 report.
 
 ### Check a replay
 
@@ -314,6 +325,8 @@ Integration tests need Docker services and these variables (skipped when unset):
 | `RCA_TEST_BUS_HOST`, `RCA_TEST_BUS_PORT` | A Mosquitto broker **without** auth: `docker run -d --name twin-mqtt-test -p 127.0.0.1:1884:1883 eclipse-mosquitto:2 mosquitto -c /mosquitto-no-auth.conf` |
 | `RCA_TEST_OPCUA_ENDPOINT` | The simulator, for example `opc.tcp://127.0.0.1:4840/freeopcua/server/` |
 
+With all three set, `uv run pytest -q` runs 819 tests and skips 1 (the simulator test); without them it skips 4. `uv run pytest -m integration -q` runs 78 and skips 1 without the simulator. The test builders are in `tests/fixtures/builders.py`. Store, API and detection tests use **one fixed epoch** (`T0`, 2026-11-19 12:00 UTC), the date of the replay, not the wall clock. The retention job compares data with its source clock, so a test that starts a retention run with a wall-clock "now" on that data deletes it: pass the clock explicitly (the existing retention tests do).
+
 ## Troubleshooting
 
 - **`error during connect` / `The system cannot find the file specified` from docker**: Docker Desktop is not running. Start it and wait until it says "running".
@@ -322,7 +335,9 @@ Integration tests need Docker services and these variables (skipped when unset):
 - **`rca-api` exits with `RCA_SHARED_SECRET ... at least 32 characters`**: the placeholder is still there. Generate a real secret.
 - **`password authentication failed for user "twin_app"` (or `blyzk_owner`)**: the volume was created with an older password, or the password differs between `db.env` and `twin-app.env` / `migrate.env`. See the note under "What runs".
 - **`/v1/assets` shows everything `unconfirmed`**: the replay has not reached those stackers yet, or no PackML message arrived within 300 s of source time. Wait, or raise `REPLAY_SPEED`. Check `docker compose logs ingest-mqtt` for the `ingest_stats` lines (`received`, `skipped`, `written`).
-- **Incidents stay empty or stop growing**: check `docker logs --tail 50 ai-agentic-dashboard-rca-detect-1`. `detect_started` is logged first, then `detect_caught_up`, then `detect_stats` every 60 s (`received`, `fed`, `duplicates`, `skipped`, `written`, `write_dropped`). A `detect_task_died` line means the worker exited and Docker restarts it.
+- **Incidents stay empty or stop growing**: check `docker logs --tail 50 ai-agentic-dashboard-rca-detect-1`. `detect_started` is logged first, then `detect_caught_up`, then `detect_stats` every 60 s (`received`, `fed`, `duplicates`, `skipped`, `written`, `write_dropped`). A `detect_task_died` line means the worker exited and Docker restarts it. A `detect_bus_not_connected` line means the bus never connected: the 5-s tick (and with it every time-driven decision) stays paused until it does, so check `BUS_*` and the broker.
+- **An incident page says the timeline was cut**: the window holds more than 5,000 alarms (ignored and info ones count) or 1,000 anomalies; the newest are left out. Rebuild `rca-api` if the flag is missing from a response (`truncated` in `/v1/incidents/<id>`).
+- **Dismiss answers 403 behind a reverse proxy**: the browser's `Origin` differs from the origin Next.js sees. Make the proxy send `X-Forwarded-Proto` and `X-Forwarded-Host`.
 - **`scripts\dev-replay.ps1` stops with `NativeCommandError` right after "Image ... Building"**: you redirected its output with `2>&1` in Windows PowerShell 5, which turns docker's progress lines (stderr) into errors. Run the script without a redirect.
 - **`docker compose logs` seems to hang** on Windows PowerShell: use `docker logs --tail 50 <container>` instead.
 - **Replay: `refusing to replay`**: `TWIN_SOURCE_MODE` is not `replay`, or `REPLAY_BROKER_HOST` is not a local broker (or equals `MQTT_LIVE_HOST`).

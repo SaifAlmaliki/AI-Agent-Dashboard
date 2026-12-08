@@ -4,7 +4,10 @@ Date: 2026-12-07 · Status: approved 2026-12-07 (with 30-day retention) · Paren
 
 Sequencing (decided 2026-12-07): Phase 2 runs **before** the "Data access moves to FastAPI" plan. Phase 2 touches only
 rca-service, its `twin` tables and API-driven pages, so the order costs nothing. The data-access plan must land **before
-Phase 5** (roles, approvals and audit build on the `users` table); order: Phase 2 → data access → Phases 3–5.
+Phase 5** (roles, approvals and audit build on the `users` table); order: Phase 2 → data access → Phases 3–5. The plan now
+exists (`docs/superpowers/plans/2026-12-08-fastapi-data-access.md`, design in `docs/superpowers/specs/2026-12-08-fastapi-data-access-design.md`);
+it also moves the plant API to the one camelCase naming style, so the snake_case field names in this document are the
+Phase 2 contract.
 
 ## 1. Intent
 
@@ -90,11 +93,21 @@ Anti-goals
   end. Every stop stays open to alarms for `LATE_ALARM_WINDOW` = `ALARM_LATE_MAX_S` + 300 s skew + 120 s lookback
   (1 620 s, 27 min) of its stacker's data time after it ended: an alarm stamped at the stop's end arrives up to 20 min
   later, by when the stacker's newest point may be stamped 300 s ahead of the gateway, and the window must still
-  reach back to the stop's lookback. The buffer of alarms that came before a stop keeps activations for as long, so an
-  alarm stamped 30 s before a stop's start that arrives ten minutes after it still becomes its `first_alarm`. Such a
-  late alarm revises the stop (`updated`, also an ended stop) and its incident (title from the first stop's
-  `first_alarm`), also when the incident is already `resolved`; rca-detect writes and publishes the revised rows.
-  Memory is bounded by pruning on data time.
+  reach back to the stop's lookback. (`ALARM_LOOKBACK`, `LATE_ALARM_REACH` = 1 500 s and `LATE_ALARM_WINDOW` are
+  constants of `core/clock.py`; the heal, the catch-up and the template validator use them.) The buffer of alarms that
+  came before a stop keeps activations for as long, so an alarm stamped 30 s before a stop's start that arrives ten
+  minutes after it still becomes its `first_alarm`. Such a late alarm revises the stop (`updated`, also an ended stop)
+  and its incident (title from the first stop's `first_alarm`), also when the incident is already `resolved`;
+  rca-detect writes and publishes the revised rows. Memory is bounded by pruning on data time.
+- **One expiry for stops and incidents.** When the window has passed, the detector drops the stop from its hold and
+  hands it out once (`take_released`); the pipeline passes it to `IncidentBuilder.release` after the builder's tick,
+  and the builder forgets an incident (and its dismissal) when all of its stops are released. So a late alarm revises
+  the incident exactly as long as it can still revise the stop, and an ended incident is resolved before it is
+  forgotten. A running stop is never released.
+- **A stop revision never drops an incident link.** The stop upsert keeps the stored `incident_id` when the new row
+  has none (`incident_id = COALESCE(new, stored)`), in both stores; a non-null new link replaces the stored one. The
+  rule is a second line of defence behind the expiry above (a revision that comes from the detector alone, for a stop
+  that never joined an incident, carries no link).
 
 ### 4.2 Incidents
 - An incident is **created when a stop reaches `stop_min_s` (30 s)** while still running (checked on every event and
@@ -106,7 +119,11 @@ Anti-goals
   (`STACKER_JITTER`), and it never goes backwards. "Time that has passed" is counted on the shared source clock as an
   elapsed counter, not as a position, so another stacker's PLC offset does not enter it; one step of the shared clock
   counts at most 30 s (`STACKER_STEP_CAP`), so a stacker that shows up for the first time far ahead, or a gap in a
-  replay, cannot age the others. The shared clock (wall clock live, newest event in replay) still ages the dedupe
+  replay, cannot age the others. That one capped step is exactly the size of the jitter allowance: a stacker that
+  leads by up to 300 s (the skew rule's limit) and appears for the first time moves the shared clock once, which
+  counts 30 s for every other stacker and uses their allowance up, so a quiet stacker's own clock stands still for that
+  moment; it never runs ahead. (The same 30 s is the stop minimum, so a quiet stacker's incident comes one allowance
+  later than an active one's.) The shared clock (wall clock live, newest event in replay) still ages the dedupe
   memory, heartbeat and retention, and out-of-scope stackers still move it, but they never decide another stacker's
   incident. (Stacker 8's PLC clock runs 49 s ahead of the gateway on the 19 Nov file: deciding on the shared clock
   promoted an 8-s stop of stacker 7 to an incident live that the recompute never saw.) A stacker that goes quiet in a
@@ -116,7 +133,9 @@ Anti-goals
 - **Merging:** any stop (short or not) that starts within `incident_merge_s` (default 120 s) of the end of the stacker's
   latest *non-dismissed* incident joins it and adds its duration to `downtime_s` (restart attempts are one problem). A
   short stop *before* an incident is only logged, not linked. Dismissed incidents never absorb new stops; a new stop
-  after one opens a fresh incident.
+  after one opens a fresh incident. `incident_merge_s` must be below `LATE_ALARM_WINDOW` (1 620 s): the builder forgets
+  an incident only after the detector released its stops, so a stop inside a longer merge window would find the
+  incident already forgotten (the template refuses a larger value).
 - Status: `open` (a stop is still running, or ended less than `incident_merge_s` ago) → `resolved` · `dismissed` (a person
   said it wasn't a real stop; reason required; allowed while open — the incident stays dismissed and keeps its ongoing
   stop). Phase 4 adds analysis states.
@@ -129,14 +148,25 @@ Anti-goals
   `dismissed_at?`, `dismiss_reason?`, `source`, `created_at`, `updated_at`.
 - **Timeline** (built on read): window `[started_at − 10 min, (ended_at or now) + 2 min]`; items: PackML transitions,
   mode events, alarm activations/resets (non-ignored by default; `info` hidden by default), anomalies, the stops. Each item
-  carries station code so the UI can group by station.
+  carries station code so the UI can group by station. **A cut is never silent:** alarms (up to 5 000, all kinds, ignored
+  and info included, whatever the filters show) and anomalies (up to 1 000) are read oldest first with one row more
+  than the cap, so a cut drops the end of a very long window, not its lead-up, and `IncidentDetail.truncated` is true
+  when either read exceeded its cap (the page then says so). PackML state and mode points are read without a cap, so
+  the lane ends on the true last state; the state the window starts with is looked up `RETENTION_DAYS` back.
 
 ### 4.3 Anomalies
 - Run only on the RCA-scope stacker, only on numeric process tags (not counters, PackML, production rates or remaining-material
   tags), and only while the stacker is `running` — values collapse at a stop, which is a consequence, not a signal.
 - Detectors (pluggable `Detector` protocol, parameters per tag pattern in the template, these defaults):
   - **Rolling z-score:** 30-min window, min 60 samples; flag when |z| ≥ 4 for ≥ 3 consecutive samples.
-  - **EWMA:** α = 0.05 on mean and variance; flag when the deviation exceeds 4σ for ≥ 3 consecutive samples.
+  - **EWMA:** α = 0.05 on mean and variance; flag when the deviation exceeds 4σ for ≥ 3 consecutive samples (`min_std`
+    0.01, no judgement before 60 samples). It is a **level-shift detector**: the baseline is frozen while a sample is
+    flagged, so a step stays flagged until the signal is back inside the band (a short stop inside that time can open a
+    second anomaly), and only samples taken while the stacker runs update it. A level that stays changed is a new
+    normal: after `rebaseline_s` (30 min) of flagged data time the sample is reported as inside, which closes the
+    anomaly, and the detector re-seeds from that value and warms up again (ledger ruling P9). A **slow drift** is
+    followed by the mean and absorbed by the variance, so it is never flagged (ruling P8; on the engineer review
+    list). The z-score has the same `min_std`.
   - **Threshold rule:** optional `min`/`max` per tag in the template (none configured yet — real limits are 0 on this
     stream); flag while outside.
 - An anomaly runs from its first flagged sample to the first sample back inside; fields: `id`, `stacker`, `asset_path`, `tag`,
@@ -144,22 +174,36 @@ Anti-goals
 - An anomaly that overlaps an incident's timeline window is linked to it.
 
 ### 4.4 Alarm ignore list
-- Template key `alarm_ignore`: list of `{pattern: <regex, case-insensitive>, reason: <text>}` and/or `{alert_number: N, reason}`.
-  First draft: "duplex detection not enabled", "double[- ]sheet detection not", "camera (is )?not (on|turned on|running
-  automatically)", "not in auto(matic)? operation". On the engineer review list.
+- Template key `alarm_ignore`: list of `{pattern: <regex>, reason: <text>}` and/or `{alert_number: N, reason}`. A pattern
+  is searched in the alarm text without its trailing CR/LF, ignoring case, with `.` also matching a line break inside the
+  text (the same on both stores: Python `re.IGNORECASE | re.DOTALL`, Postgres `~*`); inline `(?…)` groups are refused so
+  the two engines cannot drift apart. The first draft is the list in `config/stacker.yaml` (it supersedes the patterns
+  this section first named): "duplex detection not enabled", "double[- ]sheet detection not", "camera (is )?not
+  (on|turned on|running automatically)( |/|$)" (the boundary keeps a word that merely starts with "on", such as "camera not online", out of it)
+  and "not in auto(matic)? operation". On the engineer review list.
 - Ignored alarms are still stored and shown in the journal (marked "ignored", with the reason). They are excluded from:
   stop `first_alarm`/`alarm_count`, the incident timeline (unless "show ignored" is on), and the overview's top-alarm card and
   alarms-per-stacker counts (a Phase 1 behaviour change).
 
 ### 4.5 Rebuild and catch-up
-- **Catch-up on start:** rca-detect first recomputes from the store for the window `[latest stored stop start (or the
-  newest stored data − 1 h if there is none) − 10 min, now]` for every RCA-scope stacker, then switches to the live bus.
+- **Catch-up on start:** rca-detect first replays the store for every RCA-scope stacker, then switches to the live bus.
+  Its emit window starts at `min(latest stored stop start − 10 min, newest stored event − 1 740 s)` (or the newest stored
+  data − 1 h − 10 min if there is no stop), so a late alarm that was stored for an older stop after rca-detect last wrote
+  it is applied too; it reads events up to `now + 300 s` (a stacker's PLC clock may lead the gateway by that much).
   Stops that happened while it was down are therefore recorded. A stop in progress keeps its true `started_at`. The
   stop identity makes this idempotent.
+- **Heal after a bus gap:** the bus is QoS 0, so after every reconnect rca-detect feeds the stored events from the
+  start of the outage, less `LATE_ALARM_REACH` (1 500 s: an alarm stamped that long before the outage may only now be
+  stored), to `now + 300 s`; the pipeline's de-duplication drops what it already had. The time that anchors the start
+  follows events of RCA-scope stackers only. **While the bus is down or a heal is pending the 5-s ticker does not
+  tick** (nothing new is known, and a tick would age a quiet stacker into a `data_gap` or split an anomaly that a
+  recompute would not). If the bus never connects the ticker never runs; detection is blind then anyway.
 - `python -m rca.workers.detect recompute --stacker 7 --from <iso> --to <iso>` deletes and recomputes stops, incidents
   and anomalies (derived data only) for the window from stored tag points, alarms and modes. Needed after an ignore-list or
   detector change, and after `reset-twin` + replay. Dismissals inside the window are kept by matching `(stacker, started_at)`
-  of the incident's first stop.
+  of the incident's first stop. **It assumes no dismissals while it runs:** the dismissals are read and the rows deleted in
+  separate transactions (the store commits per call, so one transaction cannot span the replay), so a dismissal made
+  between the two is lost with the deleted row, and one attempted while the rows are gone gets a 404.
 - **Recompute reproduces what operators saw.** The live path, the catch-up and `recompute` give the same stops, incidents
   and anomalies (ids and every field), because they decide on the same data: the stacker's own clock (§4.2), one tie
   order (§4.1) and alarms attached by their own timestamps (§4.1, "Alarm timing").
@@ -169,8 +213,11 @@ Anti-goals
   update it, so the replay has to start well before for its anomaly scores to equal the live ones (60 min changed
   four scores on the 19 Nov replay, 90 min added an anomaly, 120 min reproduced every row). Known limit: in replay mode the live
   worker's source clock only moves with events, while a recompute also ticks every 5 s through gaps; a gap of more
-  than 30 s in all stackers' data (one jump of the clock counts 30 s) can therefore change when, not what, a quiet
-  stacker's incident decisions are made.
+  than 30 s in all stackers' data (one jump of the clock counts 30 s) is therefore seen as 30 s live and in full by the
+  recompute. Up to about 330 s (the 300-s `data_gap` limit plus the 30-s allowance) that changes *when*, not *what*, a
+  quiet stacker's incident decisions are made; a longer gap can change *what* (a `data_gap` flag on a stop that is
+  open during the gap, set by the recompute only). The 19 Nov recording has no such gap, and in production (wall clock)
+  both paths see the same elapsed time. A recompute of a stacker that is still silent ticks only up to its last event.
 - **One writer at a time:** the live worker holds a Postgres advisory lock (`pg_try_advisory_lock`, fixed key) for its
   lifetime; `recompute` takes the same lock and exits with "stop rca-detect first (docker compose stop rca-detect)" when it
   can't. Catch-up on start runs inside the worker, under its lock.
@@ -208,23 +255,35 @@ ingest-mqtt ──► Timescale (tag_points, alarm_events, mode_events)
   source-broker credentials (it reads only the internal bus and the DB: `twin-app.env` + bus credentials).
 - rca-detect publishes with `BusPublisher` (local-only allowlist applies) and is subject to the no-plant-writes tripwire.
 - Health: rca-detect logs stats every 60 s and exits non-zero on a dead task (Docker restarts it). rca-api `/v1/meta` gains
-  `detect_last_seen` (newest stop/anomaly/heartbeat) so the UI can show "Detection paused" when it's older than 5 min.
-  rca-detect publishes a heartbeat on the bus every 30 s (`kind: "heartbeat"`, not stored) that rca-api records.
+  `detect_last_seen` so the UI can show "Detection paused" when it's older than 5 min. It is rca-api's own wall time of
+  the last message from rca-detect on the bus: an `incident`, an `anomaly` or a heartbeat (a heartbeat that says
+  `live=false`, i.e. still catching up, does not count). **Stops are not published on the bus**; rca-detect publishes
+  only incidents, anomalies and the heartbeat, and a stop reaches the UI inside its incident. rca-detect publishes a
+  heartbeat every 30 s (`kind: "heartbeat"`, not stored) that rca-api records. The browser compares `detect_last_seen`
+  with its own clock (a server wall time in `/v1/meta` is part of the data-access plan, Task 17).
 
 ## 6. API (rca-api, `/v1`, all GET unless stated)
 
-- `GET /stops?stacker=&hours=24&include_short=false&limit=200`
-- `GET /incidents?stacker=&status=&hours=168&limit=100` → list, newest first
+- `GET /stops?stacker=&hours=24&include_short=false&limit=200` → the stops that **started** in the window (not the ones that
+  overlap it, unlike incidents and anomalies; recompute's seed lookup relies on the start rule, a route-only overlap read
+  is a data-access follow-up)
+- `GET /incidents?stacker=&status=&hours=168&limit=100` → list, newest first (what overlaps the window)
 - `GET /incidents/{id}` → incident + its stops + linked anomalies + timeline items (`?show_ignored=false&show_info=false`)
+  + `truncated` (see §4.2)
 - `POST /incidents/{id}/dismiss` `{reason}` (1–500 chars) → 200 with the incident; 409 if already dismissed. In Phase 2
   any signed-in user may dismiss and the token's `sub`/`name` is stored; role limits arrive in Phase 5. rca-api writes
-  this one field set directly (the only rca-api write) — rca-detect never overwrites a dismissal.
-- `GET /anomalies?stacker=&hours=24&limit=200`
+  this one field set directly (the only rca-api write) — rca-detect never overwrites a dismissal. rca-detect learns of
+  a dismissal on its 5-s tick, asking for the incidents that started within the last day (`DISMISSAL_LOOKBACK`); older
+  ones are not in its memory any more.
+- `GET /anomalies?stacker=&hours=24&limit=200`, or `?start=&end=` (both, at most 30 days; replaces `hours`) for a fixed
+  window such as an incident's; the trends page uses it for its bands
 - `GET /alarms` (journal) gains: `station=`, `include_ignored=true`, `q=` (text contains), `before=<iso>` cursor; each alarm
   carries `ignored` and `ignore_reason`.
 - `/alarms/top` and `/alarms/per-stacker` exclude ignored alarms.
 - BFF (`app/api/rca/[...path]`): allowlist adds `stops`, `incidents`, `anomalies`; POST allowed only for
-  `incidents/<uuid>/dismiss` with a JSON body ≤ 2 KB; everything else stays GET-only.
+  `incidents/<uuid>/dismiss` with a JSON body ≤ 2 KB (read with a byte cap, so a chunked body is cut too); a request
+  whose `Origin` is present and is not this site's own origin (or its `X-Forwarded-Host`) gets 403 — a TLS reverse
+  proxy must therefore pass `X-Forwarded-Proto` and `X-Forwarded-Host`; everything else stays GET-only.
 
 ## 7. Pages (blyzk theme, existing shell; copy in `lib/rca/copy.ts`)
 
@@ -251,7 +310,8 @@ Alarm journal  /dashboard/plant/alarms
 - Trends: `anomalyBands` finally gets data (from `/anomalies` for the shown keys and window); `?from=&to=` URL params to
   open a fixed incident window (live updates off while a fixed window is shown).
 - Live: `incident` messages update the banner, the list and an open detail page; "Detection paused" notice from
-  `meta.detect_last_seen`.
+  `meta.detect_last_seen`. The banner is always mounted on the overview: if the server's first read of the incidents
+  failed, it shows "Couldn't load incidents." until the first re-read through the stream (`hello`) works.
 
 ## 8. Acceptance on real data
 

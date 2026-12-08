@@ -3,10 +3,14 @@
 Date: 2026-12-07 · Status: approved 2026-12-07 · Phase 0 deliverable
 
 Phase 1 complete (2026-12-07, commits `76b323b..173b7a5` plus the docs commit; report: [phase-1-report.md](phase-1-report.md)).
-Phase 2 complete (2026-12-08, commits `250c328..b949bd5` plus the docs commit; report: [phase-2-report.md](phase-2-report.md)): stop log, incidents, anomalies, `rca-detect`, priority-stop banner, incident list and timeline, alarm journal, anomaly bands on trends. Acceptance on the 19 Nov replay: 52 stops, 33 of them 30 s or longer, 10 incidents. Open decisions and pending browser checks are in the report.
+Phase 2 complete (2026-12-08, commits `44add8a..a94efa9` plus the docs commit of the final fix wave; report: [phase-2-report.md](phase-2-report.md)): stop log, incidents, anomalies, `rca-detect`, priority-stop banner, incident list and timeline, alarm journal, anomaly bands on trends. Acceptance on the 19 Nov replay: 52 stops, 33 of them 30 s or longer, 10 incidents, 96 anomalies; live, restart and recompute give identical rows. Final tests: 819 unit and 78 integration Python tests, 204 Node tests. Open decisions and pending browser checks are in the report.
 Task 11b (one database, Alembic only, per-container secrets) was added to Phase 1 and is done. The follow-up plan "Data
 access moves to FastAPI" (section 4, "Data ownership") follows Phase 2 (re-sequenced 2026-12-07: Phase 2 touches no
-Next.js tables) and must land before Phase 5. Order: Phase 2 → data access → Phases 3–5. Phase 2 design:
+Next.js tables) and must land before Phase 5. Order: Phase 2 → data access → Phases 3–5. The plan is written
+([2026-12-08-fastapi-data-access.md](../superpowers/plans/2026-12-08-fastapi-data-access.md), 20 tasks; design
+[2026-12-08-fastapi-data-access-design.md](../superpowers/specs/2026-12-08-fastapi-data-access-design.md)). It also settles one
+naming style for the whole API (camelCase fields and query parameters, kebab-case path segments, snake_case only in SQL),
+the roles operator, engineer and admin, and one database credential for every backend program. Phase 2 design:
 [phase-2-design.md](phase-2-design.md).
 
 ## 1. Intent
@@ -118,11 +122,13 @@ blyzk is one system: frontend (Next.js), backend (FastAPI), database (one Postgr
 - **One database, one migration tool.** Alembic (in `services/rca-service/alembic`) owns every table: app tables in schema
   `public` (converted once from `db/schema.ts`), plant tables in schema `twin`. drizzle-kit is removed. Done in Phase 1 (Task 11b).
 - **Target: only the backend touches the database.** FastAPI becomes the single gateway to all data, and Next.js becomes
-  frontend + a thin API proxy with no database credentials. This is a separate plan right after Phase 1 ("Data access moves to
-  FastAPI"); until it lands, Next.js still queries `public` through Drizzle as a query library only, with its own limited role.
+  frontend + a thin API proxy with no database credentials. This is a separate plan, after Phase 2 and before Phase 5 ("Data access
+  moves to FastAPI", written: `docs/superpowers/plans/2026-12-08-fastapi-data-access.md`); until it lands, Next.js still
+  queries `public` through Drizzle as a query library only, with its own limited role.
 - **Roles:** `blyzk_owner` runs migrations; `twin_app` (rca-service runtime) reads and writes `twin` only; `blyzk_app`
   (Next.js runtime, interim) reads and writes `public` only and is removed by the follow-up plan. Each container receives
-  only its own secret.
+  only its own secret. (The data-access design replaces `twin_app` and `blyzk_app` by one technical login `blyzk_api` for
+  every backend program, DML only.)
 
 ### Approaches considered for the Python side
 - **A. One codebase, several processes (chosen 2026-12-07).** One `uv` project in `services/rca-service` with shared
@@ -412,7 +418,7 @@ design scales to all stackers · Overview shows all stackers, only 7 clickable �
 Success = 50% less downtime through faster root cause, no baseline period · Firewall allows Cybus + internet together ·
 A PowerCo engineer reviews the causal graph · Documents: build and test the pipeline, wait for real PowerCo docs (option B) · Python side: option A ·
 Native MQTT and OPC UA clients, not MCP · Roles `admin` / `engineer` / `operator`, `member` removed ·
-One database `blyzk`, Alembic only; FastAPI becomes the only database client in a follow-up plan after Phase 1.
+One database `blyzk`, Alembic only; FastAPI becomes the only database client in a follow-up plan after Phase 2 (before Phase 5).
 
 ## 14. My calls (correct any)
 roles `admin` / `engineer` / `operator` with `member → operator` migration, and the permission matrix in section 7 · stop = PackML state leaves Execute (counter stall as fallback), not alarms · multilingual local embeddings · no write flag (no write path exists) · approved action = human task · incident triggers in section 5 ·
