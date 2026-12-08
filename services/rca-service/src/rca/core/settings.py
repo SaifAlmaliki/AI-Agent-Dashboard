@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     BLYZK_API_PASSWORD: SecretStr | None = None
     RCA_SHARED_SECRET: SecretStr = Field(min_length=32)
 
+    # False: rca-api serves the app domains only (no plant routes, stores, tracker or bus consumer).
+    TWIN_ENABLED: bool = True
     TWIN_SOURCE_MODE: Literal["live", "replay"] = "live"
     TWIN_OVERVIEW_SCOPE: str = "stacking:*"
     TWIN_RCA_SCOPE: str = "stacking:7"

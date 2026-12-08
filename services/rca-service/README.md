@@ -75,7 +75,7 @@ The Next.js app runs on the host (`npm run dev`) and reads `RCA_API_URL`, `RCA_W
 | --- | --- | --- |
 | `db` | | `timescale/timescaledb-ha:pg17`, `127.0.0.1:5432`, volume `blyzk-db`. First start (`infra/db/10-init.sh`, which runs `apply-roles.sh`) creates the one database `blyzk` and two login roles (`infra/db/roles.sql`, `infra/db/grants.sql`): `blyzk_owner` (owns the database and the schemas, runs the migrations) and `blyzk_api` (read/write on schemas `twin` and `public`; no DDL, no access to `alembic_version`; used by every backend program, and by the Next.js app until FastAPI is its only database client). `CONNECT` is revoked from `PUBLIC`, and so is `CREATE` on `public`. The extensions `timescaledb` and `vector` are created by the superuser. |
 | `mosquitto` | | Dev broker, `127.0.0.1:1883`, no anonymous access. The password file is generated at start from `MOSQUITTO_USERNAME` / `MOSQUITTO_PASSWORD`. |
-| `migrate` | | One-shot `alembic upgrade heads` as `blyzk_owner`. Two independent branches: `twin` (`0001`, plant tables in schema `twin`, needs TimescaleDB) and `app` (`0002`, app tables in `public`, plain Postgres). The only login that can change the schema. |
+| `migrate` | | One-shot `alembic upgrade heads` as `blyzk_owner`. Two independent branches: `twin` (`0001`, plant tables in schema `twin`, needs TimescaleDB) and `app` (`0002` app tables in `public`, `0005` their CHECK constraints, indexes and task dispatch columns; plain Postgres). The only login that can change the schema. |
 | `rca-api` | | FastAPI on `127.0.0.1:8080`. |
 | `ingest-mqtt` | | Subscribes to the source broker (read-only), writes time series, publishes events on the internal bus. |
 | `rca-detect` | | The only writer of stops, incidents and anomalies (schema `twin`). Takes the advisory lock, catches up on the stored events after a start, then follows the internal bus and publishes incidents, anomalies and a heartbeat on it. Runs the retention job every hour. No ports; only one instance can run (see "Detection"). |
@@ -214,6 +214,7 @@ the file named in the table under "What runs": `MQTT_*` in `infra/env/ingest.env
 | `BLYZK_API_PASSWORD`, `DB_HOST` | required unless `RCA_DATABASE_URL` is set; `db` | Password of the `blyzk_api` login (`infra/env/api.env`) and the database host the URL is built with. |
 | `MIGRATION_DATABASE_URL` | none | URL of role `blyzk_owner` for Alembic (falls back to `RCA_DATABASE_URL`, which only works on a database you own). Compose builds it in `migrate`. |
 | `RCA_SHARED_SECRET` | required | HS256 secret shared with Next.js, at least 32 characters. |
+| `TWIN_ENABLED` | `true` | `false` makes `rca-api` serve the app domains only: no plant routes, no plant stores, no state tracker, no bus consumer; `/v1/ready` then checks the database alone. |
 | `TWIN_SOURCE_MODE` | `live` in code, `replay` in `.env.example` | `live` or `replay`. |
 | `TWIN_OVERVIEW_SCOPE` | `stacking:*` | Stackers shown on the overview. |
 | `TWIN_RCA_SCOPE` | `stacking:7` | Stacker with full process values and detail page. |
@@ -324,6 +325,8 @@ tables only (plain Postgres, no TimescaleDB: this is what the setup wizard runs)
 in schema `twin` for plant tables (branch `twin`) and `public` for app tables (branch `app`). New tables get the right grants for `blyzk_api`
 through the default privileges set in `infra/db/grants.sql`; after every upgrade `alembic/env.py` takes `alembic_version` away from it again.
 
+The app tables are also defined as SQLAlchemy Core tables in `src/rca/db/app_tables.py`, which the API code queries. They are not generated from the migrations or the other way round: `tests/integration/test_app_schema.py` runs Alembic's `compare_metadata` against the migrated database and fails on any difference in columns, types, defaults, keys or indexes (CHECK constraints are compared by a separate test). Change the migration and `app_tables.py` together. The text enums (`WIDGET_STATUSES` ...) live in `app_tables.py` only.
+
 ## Development
 
 From `services/rca-service` (GNU make; on Windows run the commands shown):
@@ -345,7 +348,7 @@ Integration tests need Docker services and these variables (skipped when unset):
 | `RCA_TEST_BUS_HOST`, `RCA_TEST_BUS_PORT` | A Mosquitto broker **without** auth: `docker run -d --name twin-mqtt-test -p 127.0.0.1:1884:1883 eclipse-mosquitto:2 mosquitto -c /mosquitto-no-auth.conf` |
 | `RCA_TEST_OPCUA_ENDPOINT` | The simulator, for example `opc.tcp://127.0.0.1:4840/freeopcua/server/` |
 
-With all three set, `uv run pytest -q` runs 832 tests and skips 1 (the simulator test); without them it skips 4. `uv run pytest -m integration -q` runs 79 and skips 1 without the simulator. The test builders are in `tests/fixtures/builders.py`. Store, API and detection tests use **one fixed epoch** (`T0`, 2026-11-19 12:00 UTC), the date of the replay, not the wall clock. The retention job compares data with its source clock, so a test that starts a retention run with a wall-clock "now" on that data deletes it: pass the clock explicitly (the existing retention tests do).
+`uv run pytest -q` runs the 842 unit tests (4 skipped). With all three set, `uv run pytest -m integration -q` runs 105; without the simulator it runs 101 and skips 1. The test builders are in `tests/fixtures/builders.py`. Store, API and detection tests use **one fixed epoch** (`T0`, 2026-11-19 12:00 UTC), the date of the replay, not the wall clock. The retention job compares data with its source clock, so a test that starts a retention run with a wall-clock "now" on that data deletes it: pass the clock explicitly (the existing retention tests do).
 
 ### Running the Python processes natively on Windows
 

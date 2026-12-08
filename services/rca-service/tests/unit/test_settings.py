@@ -56,6 +56,15 @@ def test_missing_url_and_password_fails(monkeypatch):
         Settings(_env_file=None)
 
 
+def test_twin_is_enabled_unless_switched_off(monkeypatch):
+    monkeypatch.setenv("RCA_DATABASE_URL", "postgresql+asyncpg://u:p@h/twin")
+    monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)
+    monkeypatch.delenv("TWIN_ENABLED", raising=False)
+    assert Settings(_env_file=None).TWIN_ENABLED is True
+    monkeypatch.setenv("TWIN_ENABLED", "false")
+    assert Settings(_env_file=None).TWIN_ENABLED is False
+
+
 def test_get_settings_is_cached(monkeypatch):
     monkeypatch.setenv("RCA_DATABASE_URL", "postgresql+asyncpg://u:p@h/twin")
     monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)

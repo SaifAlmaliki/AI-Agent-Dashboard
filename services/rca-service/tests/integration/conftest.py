@@ -79,17 +79,26 @@ async def _provision(admin: URL) -> None:
         await conn.close()
 
 
-def upgrade(owner_url: str, target: str) -> None:
-    """`alembic upgrade <target>` as blyzk_owner."""
+def _alembic(run, owner_url: str, target: str) -> None:
     previous = os.environ.get("MIGRATION_DATABASE_URL")
     os.environ["MIGRATION_DATABASE_URL"] = owner_url
     try:
-        command.upgrade(Config(str(SERVICE_ROOT / "alembic.ini")), target)
+        run(Config(str(SERVICE_ROOT / "alembic.ini")), target)
     finally:
         if previous is None:
             os.environ.pop("MIGRATION_DATABASE_URL")
         else:
             os.environ["MIGRATION_DATABASE_URL"] = previous
+
+
+def upgrade(owner_url: str, target: str) -> None:
+    """`alembic upgrade <target>` as blyzk_owner."""
+    _alembic(command.upgrade, owner_url, target)
+
+
+def downgrade(owner_url: str, target: str) -> None:
+    """`alembic downgrade <target>` as blyzk_owner."""
+    _alembic(command.downgrade, owner_url, target)
 
 
 @pytest.fixture(scope="session")

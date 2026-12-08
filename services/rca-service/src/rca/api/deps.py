@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import HTTPConnection
 
 from rca.core.auth import AuthError, Principal, verify_token
@@ -14,6 +15,7 @@ from rca.detect.state import StateTracker
 from rca.ingest.derived import DerivedStore
 from rca.ingest.hub import StreamHub
 from rca.ingest.store import MICROSECOND, TimeSeriesStore
+from rca.ingest.timescale import ping_engine
 from rca.workers.bus_consumer import BusConsumer
 
 _bearer = HTTPBearer(auto_error=False, description="HS256 JWT signed by the Next.js app")
@@ -21,16 +23,25 @@ _bearer = HTTPBearer(auto_error=False, description="HS256 JWT signed by the Next
 
 @dataclass
 class Runtime:
+    """`engine` is None only when the stores were injected without one (unit tests); the plant
+    members are None when `TWIN_ENABLED` is false."""
+
     settings: Settings
     template: StackerTemplate
-    store: TimeSeriesStore
+    engine: AsyncEngine | None
+    store: TimeSeriesStore | None
     clock: SourceClock
-    tracker: StateTracker
+    tracker: StateTracker | None
     hub: StreamHub
-    consumer: BusConsumer
+    consumer: BusConsumer | None
     overview_scope: Scope
     rca_scope: Scope
-    derived: DerivedStore
+    derived: DerivedStore | None
+
+    async def db_ready(self) -> bool:
+        if self.engine is not None:
+            return await ping_engine(self.engine)
+        return await self.store.ping()
 
     def stackers_in(self, scope: Scope) -> list[int]:
         return [n for n in range(1, self.template.stacker_count + 1) if scope.matches(n)]

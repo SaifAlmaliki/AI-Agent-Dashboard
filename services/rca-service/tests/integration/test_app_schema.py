@@ -1,0 +1,227 @@
+import asyncio
+import re
+import uuid
+
+import pytest
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Column,
+    DefaultClause,
+    MetaData,
+    Text,
+    insert,
+    text,
+)
+from sqlalchemy.exc import IntegrityError
+from tests.integration.conftest import downgrade, upgrade
+from tests.integration.test_schemas import versions_in
+
+from rca.core.db import create_engine
+from rca.db import app_tables
+from rca.db.app_tables import agent_approvals, agents, metadata, users
+
+pytestmark = pytest.mark.integration
+
+UUID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+NEW_INDEXES = {
+    "agent_tasks_status_dispatched_at_idx",
+    "agent_tasks_user_source_created_idx",
+    "widgets_user_id_idx",
+}
+
+
+@pytest.fixture
+async def owner(database):
+    engine = create_engine(database.owner_url)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def txn(owner):
+    """The owner connection in a transaction that is rolled back, so tests leave no rows."""
+    async with owner.connect() as conn:
+        transaction = await conn.begin()
+        yield conn
+        await transaction.rollback()
+
+
+def _ignore_migration_state(obj, name, type_, reflected, compare_to) -> bool:
+    return not (type_ == "table" and name == "alembic_version")
+
+
+def _differences(target):
+    def compare(sync_conn):
+        context = MigrationContext.configure(
+            sync_conn,
+            opts={
+                "compare_type": True,
+                "compare_server_default": True,
+                "include_object": _ignore_migration_state,
+            },
+        )
+        return compare_metadata(context, target)
+
+    return compare
+
+
+async def test_app_tables_match_the_migrated_schema(owner):
+    async with owner.connect() as conn:
+        assert await conn.run_sync(_differences(metadata)) == []
+
+
+async def test_the_schema_check_reports_differences(owner):
+    changed = MetaData()
+    for table in metadata.tables.values():
+        table.to_metadata(changed)
+    changed.tables["agents"].append_column(Column("not_in_the_database", Text))
+    changed.tables["widgets"].c.size.server_default = DefaultClause("large")
+    changed.tables["agent_tasks"].c.dispatch_attempts.type = BigInteger()
+    async with owner.connect() as conn:
+        found = await conn.run_sync(_differences(changed))
+    kinds = sorted(diff[0] if isinstance(diff, tuple) else diff[0][0] for diff in found)
+    assert kinds == ["add_column", "modify_default", "modify_type"]
+
+# every (table, column) 0005 puts a CHECK on
+CHECKED_COLUMNS = [
+    ("widgets", "status"),
+    ("widgets", "size"),
+    ("agent_schedules", "status"),
+    ("agent_tasks", "status"),
+    ("agent_tasks", "source"),
+    ("ai_usage", "source"),
+    ("ai_usage", "kind"),
+    ("agent_approvals", "decision"),
+    ("agent_browsers", "session_kind"),
+    ("agent_messages", "role"),
+]
+
+
+async def _seed_owner(conn) -> tuple[str, uuid.UUID]:
+    user_id = (
+        await conn.execute(
+            insert(users)
+            .values(name="Schema Test", email=f"{uuid.uuid4()}@example.com", password_hash="x")
+            .returning(users.c.id)
+        )
+    ).scalar_one()
+    agent_id = (
+        await conn.execute(
+            insert(agents)
+            .values(user_id=user_id, name="a", avatar="a", color="c")
+            .returning(agents.c.id)
+        )
+    ).scalar_one()
+    return user_id, agent_id
+
+
+def _minimal_row(table: str, user_id: str, agent_id: uuid.UUID) -> dict:
+    owner = {"user_id": user_id}
+    both = {**owner, "agent_id": agent_id}
+    usage = {"run_id": uuid.uuid4(), "source": "chat", "kind": "agent", "model": "m"}
+    return {
+        "widgets": {**both, "title": "t", "data": {}},
+        "agent_schedules": {**both, "title": "t", "brief": "b", "rule": {}},
+        "agent_tasks": {**both, "title": "t", "prompt": "p"},
+        "ai_usage": {**owner, **usage},
+        "agent_approvals": {**both, "id": uuid.uuid4(), "decision": "approved"},
+        "agent_browsers": {**both, "context_id": "c"},
+        "agent_messages": {**both, "role": "user"},
+    }[table]
+
+
+@pytest.mark.parametrize(("table", "column"), CHECKED_COLUMNS)
+async def test_text_enums_are_checked(txn, table, column):
+    user_id, agent_id = await _seed_owner(txn)
+    row = {**_minimal_row(table, user_id, agent_id), column: "nope"}
+    with pytest.raises(IntegrityError, match=f"{table}_{column}_check"):
+        await txn.execute(insert(app_tables.metadata.tables[table]).values(row))
+
+
+async def test_a_browser_without_a_session_kind_is_allowed(txn):
+    user_id, agent_id = await _seed_owner(txn)
+    row = _minimal_row("agent_browsers", user_id, agent_id)
+    await txn.execute(insert(app_tables.agent_browsers).values({**row, "session_kind": None}))
+
+
+async def test_check_constraints_list_the_same_values_as_the_tables(owner):
+    expected = {
+        constraint.name: set(re.findall(r"'([^']*)'", str(constraint.sqltext)))
+        for table in metadata.tables.values()
+        for constraint in table.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+    assert {name.rsplit("_check", 1)[0] for name in expected} == {
+        f"{t}_{c}" for t, c in CHECKED_COLUMNS
+    }
+    async with owner.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE contype = 'c' AND connamespace = 'public'::regnamespace"
+            )
+        )
+        actual = {name: set(re.findall(r"'([^']*)'", definition)) for name, definition in rows}
+    assert actual == expected
+
+
+async def test_users_id_defaults_to_a_uuid(txn):
+    user_id = (
+        await txn.execute(
+            insert(users)
+            .values(name="Default Id", email="default-id@example.com", password_hash="x")
+            .returning(users.c.id)
+        )
+    ).scalar_one()
+    assert UUID_PATTERN.match(user_id)
+
+
+async def test_new_indexes_exist(owner):
+    async with owner.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")
+        )
+        assert NEW_INDEXES <= {r[0] for r in rows}
+
+
+async def test_an_approval_id_is_chosen_by_the_caller(txn):
+    user_id, agent_id = await _seed_owner(txn)
+    card_id = uuid.uuid4()
+    await txn.execute(
+        insert(agent_approvals).values(
+            id=card_id, agent_id=agent_id, user_id=user_id, decision="declined"
+        )
+    )
+    with pytest.raises(IntegrityError, match="agent_approvals_pkey"):
+        await txn.execute(
+            insert(agent_approvals).values(
+                id=card_id, agent_id=agent_id, user_id=user_id, decision="approved"
+            )
+        )
+
+
+async def test_0005_downgrades_and_upgrades_again(plain_owner_url):
+    """On the plain database: 0005 leaves no trace after a downgrade and applies again."""
+    owner = create_engine(plain_owner_url)
+    try:
+        await asyncio.to_thread(downgrade, plain_owner_url, "0002")
+        assert await versions_in(owner) == {"0002"}
+        async with owner.connect() as conn:
+            left = await conn.execute(
+                text(
+                    "SELECT (SELECT count(*) FROM pg_constraint WHERE conname LIKE '%\\_check' "
+                    "AND connamespace = 'public'::regnamespace), "
+                    "(SELECT count(*) FROM pg_indexes WHERE indexname = ANY(:names)), "
+                    "(SELECT count(*) FROM information_schema.columns WHERE table_name = "
+                    "'agent_tasks' AND column_name IN ('dispatched_at', 'dispatch_attempts'))"
+                ),
+                {"names": sorted(NEW_INDEXES)},
+            )
+            assert left.one() == (0, 0, 0)
+    finally:
+        await asyncio.to_thread(upgrade, plain_owner_url, "app@head")
+        assert await versions_in(owner) == {"0005"}
+        await owner.dispose()

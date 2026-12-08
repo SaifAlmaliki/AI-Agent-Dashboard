@@ -5,6 +5,7 @@ from typing import Any
 
 import structlog
 from fastapi import Depends, FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from rca import __version__
 from rca.api.deps import Runtime, require_principal
@@ -61,41 +62,52 @@ def create_app(
     derived: DerivedStore | None = None,
     bus_source: AsyncIterator[BusMessage] | None = None,
     template: StackerTemplate | None = None,
+    engine: AsyncEngine | None = None,
 ) -> FastAPI:
     """Build the API. Tests inject an `InMemoryStore`, an `InMemoryDerivedStore` and a fake async
     iterator as `bus_source`; by default the stores are TimescaleDB at RCA_DATABASE_URL and events
-    come from the bus."""
+    come from the bus. One engine serves the whole app: the one passed in, or one created here
+    (not when both stores are injected, as in the unit tests). With TWIN_ENABLED false there are
+    no plant stores, tracker, bus consumer or plant routes."""
     settings = settings or get_settings()
     configure_logging(settings.LOG_LEVEL)
     template = template or load_template(Path(settings.TEMPLATE_PATH))
+    twin = settings.TWIN_ENABLED
 
-    engine = None
-    if store is None or derived is None:
+    owns_engine = engine is None and (not twin or store is None or derived is None)
+    if owns_engine:
         engine = create_engine(settings.RCA_DATABASE_URL)
+
+    clock = SourceClock(settings.TWIN_SOURCE_MODE)
+    hub = StreamHub()
+    tracker: StateTracker | None = None
+    consumer: BusConsumer | None = None
+    if twin:
         if store is None:
             store = TimescaleStore(engine, template)
         if derived is None:
             derived = TimescaleDerivedStore(engine)
+        tracker = StateTracker(template, settings.FRESHNESS_S, clock)
+        if bus_source is None:
 
-    clock = SourceClock(settings.TWIN_SOURCE_MODE)
-    tracker = StateTracker(template, settings.FRESHNESS_S, clock)
-    hub = StreamHub()
-    if bus_source is None:
+            def source(on_status: StatusCallback) -> AsyncIterator[BusMessage]:
+                return bus_subscribe(settings, on_status=on_status)
+        else:
 
-        def source(on_status: StatusCallback) -> AsyncIterator[BusMessage]:
-            return bus_subscribe(settings, on_status=on_status)
+            def source(_on_status: StatusCallback) -> AsyncIterator[BusMessage]:
+                return bus_source
+
+        async def warm() -> list[StackerState]:
+            return await _warm(runtime)
+
+        consumer = BusConsumer(source, tracker, hub, warm=warm, reports_status=bus_source is None)
     else:
+        store = derived = None
 
-        def source(_on_status: StatusCallback) -> AsyncIterator[BusMessage]:
-            return bus_source
-
-    async def warm() -> list[StackerState]:
-        return await _warm(runtime)
-
-    consumer = BusConsumer(source, tracker, hub, warm=warm, reports_status=bus_source is None)
     runtime = Runtime(
         settings=settings,
         template=template,
+        engine=engine,
         store=store,
         clock=clock,
         tracker=tracker,
@@ -108,25 +120,30 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        try:
-            await _warm(runtime)
-        except Exception as exc:
-            log.error("warm_failed", error=repr(exc))
-            consumer.request_warm()
-        consumer.start()
+        if consumer is not None:
+            try:
+                await _warm(runtime)
+            except Exception as exc:
+                log.error("warm_failed", error=repr(exc))
+                consumer.request_warm()
+            consumer.start()
         try:
             yield
         finally:
-            await consumer.stop()
-            if engine is not None:
+            if consumer is not None:
+                await consumer.stop()
+            if owns_engine:
                 await engine.dispose()
 
     app = FastAPI(title="blyzk knowledge twin", version=__version__, lifespan=lifespan)
     app.state.runtime = runtime
     app.include_router(health.router, prefix="/v1")
-    app.include_router(stream.router, prefix="/v1")
-    for router in (meta, assets, tags, series, alarms, stops, incidents, anomalies):
-        app.include_router(router.router, prefix="/v1", dependencies=[Depends(require_principal)])
+    if twin:
+        app.include_router(stream.router, prefix="/v1")
+        for router in (meta, assets, tags, series, alarms, stops, incidents, anomalies):
+            app.include_router(
+                router.router, prefix="/v1", dependencies=[Depends(require_principal)]
+            )
     return app
 
 

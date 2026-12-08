@@ -115,6 +115,28 @@ def bus() -> FakeBus:
     return FakeBus()
 
 
+class FakeEngine:
+    """Enough of an `AsyncEngine` for `/v1/ready`: `connect()` runs `SELECT 1` or raises."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.statements: list[str] = []
+
+    def connect(self) -> "FakeEngine":
+        if self.error is not None:
+            raise self.error
+        return self
+
+    async def __aenter__(self) -> "FakeEngine":
+        return self
+
+    async def __aexit__(self, *_exc) -> None:
+        return None
+
+    async def execute(self, statement) -> None:
+        self.statements.append(str(statement))
+
+
 @pytest.fixture
 def store(template: StackerTemplate) -> InMemoryStore:
     return InMemoryStore(template)
