@@ -142,6 +142,21 @@ export function incidentHref(id: string): string {
   return `${INCIDENTS_PATH}/${id}`;
 }
 
+/** A dismissal's reason must be 1 to this many characters once trimmed (the API's limit). */
+export const DISMISS_REASON_MAX = 500;
+
+export function dismissReasonLength(reason: string): number {
+  return reason.trim().length;
+}
+
+/** What the BFF's answer to a dismissal means for the dialog: it worked, someone was first (409), the session is gone (401), or it failed. */
+export function dismissOutcome(status: number): "done" | "conflict" | "signed-out" | "error" {
+  if (status === 200) return "done";
+  if (status === 409) return "conflict";
+  if (status === 401) return "signed-out";
+  return "error";
+}
+
 /** The time ranges the list offers, in hours (24 h, 7 d, 30 d). `copy.ts` labels them; the API accepts up to 720. */
 export const INCIDENT_RANGE_HOURS = [24, 168, 720] as const;
 export const DEFAULT_INCIDENT_HOURS = 168;

@@ -3,6 +3,8 @@ import { plantCopy } from "./copy.ts";
 /** `[epoch_ms, value]`, the shape rca-api's `/v1/series` uses once its nulls are dropped. */
 export type Points = [number, number][];
 
+export const TRENDS_PATH = "/dashboard/plant/trends";
+
 export type TrendRange = "15m" | "1h" | "6h";
 
 export const DEFAULT_RANGE: TrendRange = "1h";
@@ -46,11 +48,26 @@ export function parseSelection(raw: string | undefined, max: number = MAX_TAGS):
   return keys;
 }
 
-export function trendsQuery({ asset, keys, range }: { asset: string; keys: string[]; range: TrendRange }): string {
+/** The trends page's query string. `from`/`to` (ISO times) open a fixed window and replace `range`, which is left out when not given. */
+export function trendsQuery({
+  asset,
+  keys,
+  range,
+  from,
+  to,
+}: {
+  asset: string;
+  keys: string[];
+  range?: TrendRange;
+  from?: string;
+  to?: string;
+}): string {
   const params = new URLSearchParams();
   params.set("asset", asset);
   params.set("tags", keys.join(","));
-  params.set("range", range);
+  if (range !== undefined) params.set("range", range);
+  if (from !== undefined) params.set("from", from);
+  if (to !== undefined) params.set("to", to);
   return params.toString();
 }
 

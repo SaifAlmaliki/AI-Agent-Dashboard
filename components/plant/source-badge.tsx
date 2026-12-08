@@ -1,4 +1,4 @@
-import { badgeVariants } from "@/components/ui/badge"
+import { Badge, badgeVariants } from "@/components/ui/badge"
 import { plantCopy } from "@/lib/rca/copy"
 import type { RcaMeta } from "@/lib/rca/client"
 import { cn } from "@/lib/utils"
@@ -17,4 +17,9 @@ export function SourceBadge({ meta }: { meta: Pick<RcaMeta, "source_mode" | "now
       {live ? plantCopy.badges.live : plantCopy.replayLabel(meta.now)}
     </span>
   )
+}
+
+/** Marks an incident that was recorded from a replayed day, in the list and on its page. Nothing for a live one. */
+export function IncidentSourceBadge({ source }: { source: "live" | "replay" }) {
+  return source === "replay" ? <Badge variant="outline">{plantCopy.incidents.replay}</Badge> : null
 }

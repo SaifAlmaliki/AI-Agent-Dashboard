@@ -8,33 +8,38 @@ export type StatusIconKey = "play" | "square" | "pause" | "circle-dashed";
 
 export const STATUS_ORDER: readonly StackerStatus[] = ["running", "stopped", "suspended", "unconfirmed"];
 
+/** One map for every status colour. `fillClass` is for SVG shapes (the incident timeline bands) and uses the same token as the tile. */
 export const STATUS_META: Record<
   StackerStatus,
-  { label: string; icon: StatusIconKey; tileClass: string; dotClass: string }
+  { label: string; icon: StatusIconKey; tileClass: string; dotClass: string; fillClass: string }
 > = {
   running: {
     label: "Running",
     icon: "play",
     tileClass: "bg-status-running text-status-running-foreground",
     dotClass: "bg-status-running ring-1 ring-foreground/20",
+    fillClass: "fill-status-running",
   },
   stopped: {
     label: "Stopped",
     icon: "square",
     tileClass: "bg-status-stopped text-status-stopped-foreground",
     dotClass: "bg-status-stopped ring-1 ring-foreground/20",
+    fillClass: "fill-status-stopped",
   },
   suspended: {
     label: "Suspended",
     icon: "pause",
     tileClass: "bg-status-suspended text-status-suspended-foreground",
     dotClass: "bg-status-suspended ring-1 ring-foreground/20",
+    fillClass: "fill-status-suspended",
   },
   unconfirmed: {
     label: "No data",
     icon: "circle-dashed",
     tileClass: "bg-status-unknown text-status-unknown-foreground status-hatched",
     dotClass: "bg-status-unknown status-hatched ring-1 ring-foreground/20",
+    fillClass: "fill-status-unknown",
   },
 };
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { incidentLinkPrefix, plantCopy, replayLabel, stackerLabel, stackerNumber, stopSummary } from "./copy.ts";
+import { dismissedBy, incidentLinkPrefix, plantCopy, reasonCounter, replayLabel, stackerLabel, stackerNumber, stopSummary } from "./copy.ts";
 import { INCIDENT_RANGE_HOURS } from "./incidents.ts";
 
 test("stackerLabel zero-pads the number", () => {
@@ -51,4 +51,17 @@ test("plant copy has the agreed strings", () => {
   assert.equal(plantCopy.unavailable.message, "The twin service isn't reachable. Check that rca-api is running.");
   assert.equal(plantCopy.trends.tagLimitMessage, "You can compare up to 10 tags.");
   assert.equal(plantCopy.status.unconfirmed, "No data");
+});
+
+test("incident detail copy: toggles, dismissal messages and the dismissed line", () => {
+  const { detail, dismiss } = plantCopy.incidents;
+  assert.equal(detail.timelineTitle, "Timeline");
+  assert.equal(detail.stopsTitle, "Stops");
+  assert.equal(detail.showIgnored, "Show ignored alarms");
+  assert.equal(detail.showInfo, "Show info messages");
+  assert.equal(dismiss.button, "Dismiss");
+  assert.equal(dismiss.conflict, "Someone already dismissed this incident.");
+  assert.equal(dismissedBy("Ada", "19 Nov 12:30 UTC", "sensor test"), "Dismissed by Ada at 19 Nov 12:30 UTC: sensor test");
+  assert.equal(dismissedBy(null, "19 Nov 12:30 UTC", undefined), "Dismissed by someone at 19 Nov 12:30 UTC:");
+  assert.equal(reasonCounter(12, 500), "12 / 500");
 });

@@ -60,6 +60,21 @@ test("trendsQuery round-trips through URLSearchParams", () => {
   assert.ok(!query.includes("|"), "keys are percent-encoded");
 });
 
+test("trendsQuery keeps from and to, and leaves range out when none is given", () => {
+  const from = "2026-11-19T11:50:00+00:00";
+  const to = "2026-11-19T12:20:00+00:00";
+  const query = trendsQuery({ asset: "de.sz/cp/stacking/7", keys: [`${A}|a`], from, to });
+  const params = new URLSearchParams(query);
+  assert.equal(params.get("from"), from);
+  assert.equal(params.get("to"), to);
+  assert.equal(params.has("range"), false);
+  assert.deepEqual(parseSelection(params.get("tags") ?? undefined), [`${A}|a`]);
+  const plain = new URLSearchParams(trendsQuery({ asset: "x/y", keys: [], range: "15m" }));
+  assert.equal(plain.get("range"), "15m");
+  assert.equal(plain.has("from"), false);
+  assert.equal(plain.has("to"), false);
+});
+
 test("trendsQuery keeps an empty selection as an empty tags parameter", () => {
   const params = new URLSearchParams(trendsQuery({ asset: "x/y", keys: [], range: "1h" }));
   assert.equal(params.get("tags"), "");

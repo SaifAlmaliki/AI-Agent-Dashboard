@@ -37,6 +37,16 @@ export function stopSummary(stacker: number, duration: string, manual: boolean):
   return manual ? `${base} · ${plantCopy.banner.manual}` : base;
 }
 
+/** "Dismissed by Ada at 19 Nov 12:30 UTC: test". `time` is already formatted; a missing name reads "someone". */
+export function dismissedBy(name: string | null | undefined, time: string, reason: string | null | undefined): string {
+  return `Dismissed by ${name || "someone"} at ${time}: ${reason ?? ""}`.trimEnd();
+}
+
+/** "12 / 500": the dismissal reason's length against its limit. */
+export function reasonCounter(length: number, max: number): string {
+  return `${length} / ${max}`;
+}
+
 export const plantCopy = {
   nav: {
     overview: "Overview",
@@ -74,6 +84,69 @@ export const plantCopy = {
     noMode: "—",
     replay: "Replay",
     empty: "No incidents in this period.",
+    detail: {
+      back: "Incidents",
+      started: "Started",
+      ended: "Ended",
+      stillRunning: "Still running",
+      ongoing: "ongoing",
+      none: "—",
+      station: "Station",
+      notFoundTitle: "Incident not found",
+      timelineTitle: "Timeline",
+      timelineHint: "Source time in UTC, one row per station. Hover a shape for its details.",
+      showIgnored: "Show ignored alarms",
+      showInfo: "Show info messages",
+      togglesLabel: "Timeline filters",
+      legend: {
+        label: "Legend",
+        alarm: "Alarm",
+        warning: "Warning",
+        info: "Info",
+        ignored: "Ignored alarm",
+        reset: "Reset",
+        mode: "Mode change",
+        anomaly: "Anomaly",
+        stop: "Stop",
+        packml: "PackML state",
+      },
+      kinds: { packml: "PackML", mode: "Mode", alarm: "Alarm", anomaly: "Anomaly", stop: "Stop" },
+      alarmReset: "reset",
+      ignoredSuffix: "ignored",
+      itemsSummary: "All timeline items",
+      itemsEmpty: "Nothing recorded in this window.",
+      stopsTitle: "Stops",
+      stopsEmpty: "No stops.",
+      stopColumns: {
+        started: "Started",
+        ended: "Ended",
+        duration: "Duration",
+        firstAlarm: "First alarm",
+        alarms: "Alarms",
+        notes: "Notes",
+      },
+      stopNotes: { manual: "Manual", dataGap: "Data gap", short: "Short" },
+      anomaliesTitle: "Anomalies",
+      anomaliesEmpty: "No anomalies in this window.",
+      anomalyDirection: { high: "high", low: "low" },
+      openInTrends: "Open in trends",
+      scoreLabel: "score",
+      peakLabel: "peak",
+    },
+    dismiss: {
+      button: "Dismiss",
+      title: "Dismiss this incident?",
+      description: "Dismissing marks it as not worth following up, for everyone. It can't be undone.",
+      reasonLabel: "Reason",
+      reasonPlaceholder: "Why doesn't this need follow-up?",
+      submit: "Dismiss incident",
+      submitting: "Dismissing…",
+      cancel: "Cancel",
+      conflict: "Someone already dismissed this incident.",
+      signedOut: "Please sign in again.",
+      failed: "Couldn't dismiss the incident. Try again.",
+      tooLong: "Use at most 500 characters.",
+    },
   },
   overview: {
     title: "Stacking area",

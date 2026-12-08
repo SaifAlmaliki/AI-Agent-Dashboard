@@ -8,6 +8,9 @@ import {
   INCIDENT_STATUS_META,
   INCIDENTS_PATH,
   DEFAULT_INCIDENT_HOURS,
+  DISMISS_REASON_MAX,
+  dismissOutcome,
+  dismissReasonLength,
   incidentHref,
   incidentsHref,
   incidentsUrl,
@@ -259,4 +262,18 @@ test("every incident status has a label and an icon key", () => {
   assert.equal(INCIDENT_STATUS_META.resolved.label, "Resolved");
   assert.equal(INCIDENT_STATUS_META.dismissed.label, "Dismissed");
   assert.equal(new Set(Object.values(INCIDENT_STATUS_META).map((m) => m.icon)).size, 3, "status is never colour alone");
+});
+
+test("dismissReasonLength counts the trimmed text", () => {
+  assert.equal(DISMISS_REASON_MAX, 500);
+  assert.equal(dismissReasonLength("  test \n"), 4);
+  assert.equal(dismissReasonLength("   "), 0);
+  assert.equal(dismissReasonLength("x".repeat(500)), 500);
+});
+
+test("dismissOutcome: 200 done, 409 conflict, 401 signed out, anything else an error", () => {
+  assert.equal(dismissOutcome(200), "done");
+  assert.equal(dismissOutcome(409), "conflict");
+  assert.equal(dismissOutcome(401), "signed-out");
+  for (const status of [400, 404, 413, 422, 500, 502, 503]) assert.equal(dismissOutcome(status), "error", String(status));
 });

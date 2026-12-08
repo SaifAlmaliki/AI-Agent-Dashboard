@@ -4,8 +4,8 @@ import Link from "next/link"
 
 import { IncidentStatusBadge } from "@/components/plant/incident-status-badge"
 import { usePlantMeta } from "@/components/plant/plant-meta-provider"
+import { IncidentSourceBadge } from "@/components/plant/source-badge"
 import { StreamStatus } from "@/components/plant/stream-status"
-import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useIncidentList } from "@/hooks/use-incident-list"
@@ -59,7 +59,7 @@ export function IncidentTable({ initial, query }: { initial: Incident[]; query: 
                   <TableCell>
                     <span className="flex items-center gap-2">
                       <IncidentStatusBadge status={incident.status} />
-                      {incident.source === "replay" ? <Badge variant="outline">{copy.replay}</Badge> : null}
+                      <IncidentSourceBadge source={incident.source} />
                     </span>
                   </TableCell>
                   <TableCell className="tabular-nums">{stackerNumber(incident.stacker)}</TableCell>

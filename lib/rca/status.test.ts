@@ -99,3 +99,9 @@ test("formatUtcTime reads the time in UTC", () => {
   assert.equal(formatUtcTime(null), "No data");
   assert.equal(formatUtcTime("later"), "No data");
 });
+
+test("every status has a fill class built from its own token, for SVG shapes", () => {
+  for (const status of STATUS_ORDER) {
+    assert.equal(STATUS_META[status].fillClass, `fill-status-${status === "unconfirmed" ? "unknown" : status}`);
+  }
+});
