@@ -60,14 +60,6 @@ class StopDetector:
         self._alarms: dict[int, list[_Activation]] = {}
         self._newest: dict[int, datetime] = {}
 
-    def open_stop(self, stacker: int) -> Stop | None:
-        return self._open.get(stacker)
-
-    def seed_open(self, stop: Stop) -> None:
-        if stop.ended_at is not None:
-            raise ValueError("seed_open needs a stop that has not ended")
-        self._open[stop.stacker] = stop
-
     def update(self, view: StackerView, now: datetime, source: DerivedSource) -> list[StopChange]:
         """`now` is the source clock; start and end times never use it."""
         stop = self._open.get(view.stacker)

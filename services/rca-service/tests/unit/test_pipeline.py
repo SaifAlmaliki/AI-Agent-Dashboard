@@ -390,27 +390,12 @@ def test_seeded_running_incident_is_silent_until_emit_from(template, clock):
     assert stop.incident_id == stored.id
 
 
-def test_seeded_open_stop_ending_after_emit_from_is_emitted_with_its_incident(template, clock):
-    pipeline = make(template, clock, emit_from={7: at(0)})
-    pipeline.seed_open_stop(stored_stop(-200))
-
-    pre_roll = run(pipeline, packml(6, -310), packml(2, -200), batch(point(TENSION, 5.0, at(-50))))
-    assert pre_roll.empty
-
-    out = pipeline.feed(packml(6, 20))
-
-    (stop,) = out.stops
-    assert (stop.started_at, stop.ended_at, stop.duration_s) == (at(-200), at(20), 220)
-    (incident,) = out.incidents
-    assert incident.id == incident_id(7, at(-200))
-    assert stop.incident_id == incident.id
-
-
-def test_seeded_open_stop_that_started_before_emit_until_is_emitted_with_its_final_state(
+def test_seeded_running_incident_that_started_before_emit_until_is_emitted_with_its_final_state(
     template, clock
 ):
+    running = stored_stop(-200)
     pipeline = make(template, clock, emit_until=at(10))
-    pipeline.seed_open_stop(stored_stop(-200))
+    pipeline.seed(stored_incident([running]), [running])
 
     out = run(pipeline, packml(6, -310), packml(2, -200), packml(6, 20))
 
@@ -421,8 +406,9 @@ def test_seeded_open_stop_that_started_before_emit_until_is_emitted_with_its_fin
 
 
 def test_stop_that_starts_at_emit_until_is_not_emitted_even_when_seeded(template, clock):
+    running = stored_stop(10)
     pipeline = make(template, clock, emit_until=at(10))
-    pipeline.seed_open_stop(stored_stop(10))
+    pipeline.seed(stored_incident([running]), [running])
 
     out = run(pipeline, packml(6, 0), packml(2, 10), packml(6, 60))
 
@@ -819,15 +805,16 @@ def test_stop_changes_for_one_stop_collapse_to_the_latest(template, clock):
     assert out.stops[0].ended_at == at(45)
 
 
-def test_mark_dismissed_and_merge_candidate(template, clock):
+def test_a_marked_dismissed_incident_absorbs_no_later_stop(template, clock):
     pipeline = make(template, clock)
     out = run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40))
     (incident,) = out.incidents
-    assert pipeline.merge_candidate(7) == incident.id
 
     pipeline.mark_dismissed(incident.id)
 
-    assert pipeline.merge_candidate(7) is None
+    later = run(pipeline, packml(2, 100), packml(6, 140))
+    (next_incident,) = later.incidents
+    assert next_incident.id == incident_id(7, at(100)) and next_incident.stop_count == 1
 
 
 def test_seeded_dismissed_incident_absorbs_only_its_own_stops(template, clock):
@@ -842,7 +829,6 @@ def test_seeded_dismissed_incident_absorbs_only_its_own_stops(template, clock):
     )
     pipeline = make(template, clock)
     pipeline.seed(dismissed, [old])
-    assert pipeline.merge_candidate(7) is None
 
     out = run(pipeline, packml(6, -20), packml(2, 10), packml(6, 50))
 
@@ -850,17 +836,6 @@ def test_seeded_dismissed_incident_absorbs_only_its_own_stops(template, clock):
     assert incident.id == incident_id(7, at(10))
     assert incident.stop_count == 1
     assert incident.status == "open"
-
-
-def test_seed_open_stop_is_continued(template, clock):
-    pipeline = make(template, clock)
-    pipeline.seed_open_stop(stored_stop(0))
-
-    out = run(pipeline, packml(6, 45))
-
-    (stop,) = out.stops
-    assert (stop.started_at, stop.ended_at) == (at(0), at(45))
-    assert len(out.incidents) == 1
 
 
 def test_results_do_not_depend_on_the_wall_clock(zscore_template):

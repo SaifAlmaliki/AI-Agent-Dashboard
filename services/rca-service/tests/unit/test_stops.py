@@ -54,6 +54,11 @@ class Rig:
         self.changes += changes
         return changes
 
+    def open_stop(self, stacker: int) -> Stop | None:
+        """The stacker's stop as its newest change says it, unless that one has ended."""
+        latest = next((c.stop for c in reversed(self.changes) if c.stop.stacker == stacker), None)
+        return latest if latest is not None and latest.ended_at is None else None
+
 
 @pytest.fixture
 def rig(tracker: StateTracker, clock: SourceClock, detector: StopDetector) -> Rig:
@@ -81,7 +86,7 @@ def test_real_restart_2_4_6_is_one_stop(rig: Rig):
     assert stop.short is False
     assert stop.packml_state == 2
     assert stop.source == SOURCE
-    assert rig.detector.open_stop(7) is None
+    assert rig.open_stop(7) is None
 
 
 def test_twenty_second_blip_is_short(rig: Rig):
@@ -136,7 +141,7 @@ def test_stale_gap_during_stop_sets_data_gap_and_keeps_stop_open(rig: Rig):
     assert kinds(gap) == ["updated"]
     assert gap[0].stop.data_gap is True
     assert gap[0].stop.ended_at is None
-    assert rig.detector.open_stop(7) == gap[0].stop
+    assert rig.open_stop(7) == gap[0].stop
     assert rig.tick(7) == []
 
     ended = rig.packml(6, 500)
@@ -172,7 +177,7 @@ def test_counters_do_not_end_a_stop_that_packml_started(rig: Rig):
     rig.counter(10, 0)
     rig.packml(2, 5)
     assert rig.counter(11, 20) == []
-    assert rig.detector.open_stop(7) is not None
+    assert rig.open_stop(7) is not None
 
 
 def test_first_alarm_window_and_count(rig: Rig):
@@ -230,46 +235,11 @@ def test_unchanged_view_returns_nothing(rig: Rig):
 def test_stoppers_are_tracked_per_stacker(rig: Rig):
     rig.packml(2, 0, stacker=3)
     rig.packml(2, 5, stacker=4)
-    assert rig.detector.open_stop(3).started_at == at(0)
-    assert rig.detector.open_stop(4).started_at == at(5)
+    assert rig.open_stop(3).started_at == at(0)
+    assert rig.open_stop(4).started_at == at(5)
     rig.packml(6, 20, stacker=3)
-    assert rig.detector.open_stop(3) is None
-    assert rig.detector.open_stop(4) is not None
-
-
-def test_seeded_open_stop_is_continued_and_ended(rig: Rig, template: StackerTemplate):
-    rig.packml(2, 0)
-    seeded = last_stop(rig)
-    fresh = StopDetector(template)
-    fresh.seed_open(seeded)
-    assert fresh.open_stop(7) == seeded
-
-    rig.tracker.apply(batch(point("machine_packml_state", 6, at(40))))
-    now = rig.clock.now()
-    ended = fresh.update(rig.tracker.view(7, now), now, SOURCE)
-
-    assert kinds(ended) == ["ended"]
-    assert ended[0].stop.id == seeded.id
-    assert ended[0].stop.ended_at == at(40)
-
-
-def test_seeded_stop_ignores_a_stale_execute_from_before_it(rig: Rig, template: StackerTemplate):
-    rig.packml(6, 0)
-    rig.packml(2, 10)
-    open_stop = last_stop(rig)
-    older = open_stop.model_copy(update={"started_at": at(20), "id": stop_id(7, at(20))})
-    fresh = StopDetector(template)
-    fresh.seed_open(older)
-    rig.tracker.apply(batch(point("machine_packml_state", 6, at(15))))
-    now = rig.clock.now()
-    assert fresh.update(rig.tracker.view(7, now), now, SOURCE) == []
-
-
-def test_seed_open_rejects_a_closed_stop(rig: Rig, detector: StopDetector):
-    rig.packml(2, 0)
-    ended = rig.packml(6, 40)[0].stop
-    with pytest.raises(ValueError):
-        detector.seed_open(ended)
+    assert rig.open_stop(3) is None
+    assert rig.open_stop(4) is not None
 
 
 def test_repeated_stopped_points_in_one_update_start_at_the_first(rig: Rig):
@@ -281,8 +251,8 @@ def test_repeated_stopped_points_in_one_update_start_at_the_first(rig: Rig):
 
     assert rig.packml(2, 10, stacker=4)[0].stop.started_at == at(10)
     assert rig.packml(2, 11, stacker=4) == []
-    assert rig.detector.open_stop(4).started_at == at(10)
-    assert rig.detector.open_stop(4).id == stop_id(4, at(10))
+    assert rig.open_stop(4).started_at == at(10)
+    assert rig.open_stop(4).id == stop_id(4, at(10))
 
 
 def test_stopped_to_stopped_in_one_update_starts_at_the_first(rig: Rig):
@@ -335,7 +305,7 @@ def test_late_alarm_inside_an_ended_stop_revises_it(rig: Rig):
     assert [c.kind for c in changes] == ["updated"]
     stop = changes[0].stop
     assert (stop.ended_at, stop.alarm_count) == (at(55), 1)
-    assert rig.detector.open_stop(7) is None
+    assert rig.open_stop(7) is None
     assert rig.alarm(alarm(8, at(52), text="later alert"))[0].stop.alarm_count == 2
 
 
@@ -357,7 +327,7 @@ def test_late_alarm_window_is_20_min_plus_the_skew_plus_the_lookback_after_the_s
     assert rig.alarm(alarm(8, at(51))) == []
 
     rig.packml(2, 3000)
-    assert rig.detector.open_stop(7).alarm_count == 0
+    assert rig.open_stop(7).alarm_count == 0
 
 
 def test_an_alarm_stamped_at_the_stop_end_still_counts_when_the_stackers_clock_leads_by_300_s(
@@ -455,7 +425,7 @@ def test_re_reports_of_one_activation_count_once(rig: Rig):
     assert started[0].stop.alarm_count == 1
 
     assert rig.alarm(alarm(7, at(-5), event_id="report-4")) == []
-    assert rig.detector.open_stop(7).alarm_count == 1
+    assert rig.open_stop(7).alarm_count == 1
 
 
 def test_alarms_with_another_number_or_time_are_distinct_activations(rig: Rig):

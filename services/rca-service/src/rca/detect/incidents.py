@@ -72,13 +72,11 @@ class IncidentBuilder:
         self._dismissal: dict[UUID, dict[str, Any]] = {}
         self._orphaned: dict[UUID, datetime] = {}
         self._rewrite: set[UUID] = set()
-        self._seen: dict[int, datetime] = {}
 
     def on_stop(self, change: StopChange, now: datetime) -> BuilderResult:
         """`now` is the stop's stacker's time (see the class docstring)."""
         stop = change.stop
         result = BuilderResult()
-        self._observe(stop.stacker, now)
         group = self._by_stop.get(stop.id)
         if group is not None:
             self._update_member(group, stop, now, result)
@@ -106,8 +104,6 @@ class IncidentBuilder:
         stacker's own time for everything decided about its stops and incidents (default: `now`)."""
         result = BuilderResult()
         of = stacker_now or (lambda _stacker: now)
-        for stacker in {*self._groups, *self._pending}:
-            self._observe(stacker, of(stacker))
         for stop in list(self._pending.values()):
             if self._qualifies(stop, of(stop.stacker)):
                 self._create(stop, of(stop.stacker), result)
@@ -117,20 +113,6 @@ class IncidentBuilder:
                 self._forget(group)
         self._prune_dismissals(now)
         return result
-
-    def merge_candidate(self, stacker: int) -> UUID | None:
-        """The incident a stop starting now would extend: the stacker's latest non-dismissed
-        incident, if it is running or ended within the merge window of the newest time seen for
-        that stacker (the same rule `on_stop` joins by, so a resolved one still counts until the
-        window closes)."""
-        group = self._latest(stacker)
-        if group is None:
-            return None
-        seen = self._seen.get(stacker)
-        if group.incident.ended_at is not None and seen is not None:
-            if self._joinable(stacker, seen) is None:
-                return None
-        return group.incident.id
 
     def mark_dismissed(self, incident_id: UUID) -> None:
         self._dismissal.setdefault(incident_id, {"status": "dismissed"})
@@ -189,10 +171,6 @@ class IncidentBuilder:
         if started_at - group.incident.ended_at > self._merge:
             return None
         return group
-
-    def _observe(self, stacker: int, now: datetime) -> None:
-        seen = self._seen.get(stacker)
-        self._seen[stacker] = now if seen is None else max(seen, now)
 
     def _create(self, stop: Stop, now: datetime, result: BuilderResult) -> None:
         incident = Incident(

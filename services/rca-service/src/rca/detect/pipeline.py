@@ -134,12 +134,12 @@ class DetectPipeline:
     longer than the freshness window, at its last data time.
 
     Emit window: outputs that started before `emit_from[stacker]` or at/after `emit_until` are not
-    returned, so pre-roll only warms state. Incidents and stops seeded with `seed` or
-    `seed_open_stop` (and incidents such a stop creates or joins) are stored ones that later
-    events may extend or end: they are emitted whatever their start once the source clock has
-    reached `emit_from` (before it the replayed pre-roll would only re-derive them from less data
-    than the store has), as long as they started before `emit_until`; events after `emit_until`
-    still extend them, so they come out with their final state.
+    returned, so pre-roll only warms state. Incidents seeded with `seed`, and the stops they
+    hold, are stored ones that later events may extend or end: they are emitted whatever their
+    start once the source clock has reached `emit_from` (before it the replayed pre-roll would
+    only re-derive them from less data than the store has), as long as they started before
+    `emit_until`; events after `emit_until` still extend them, so they come out with their final
+    state.
     """
 
     def __init__(
@@ -239,10 +239,6 @@ class DetectPipeline:
             )
         return event.timestamp if event.stacker in self._stackers else None
 
-    def merge_candidate(self, stacker: int) -> UUID | None:
-        """Advisory: the incident a stop starting now would extend. Ask after feeding the event."""
-        return self._builder.merge_candidate(stacker)
-
     def mark_dismissed(self, incident_id: UUID) -> None:
         self._builder.mark_dismissed(incident_id)
 
@@ -255,10 +251,6 @@ class DetectPipeline:
 
     def seed_dismissed(self, incidents: list[Incident]) -> None:
         self._builder.seed_dismissed(incidents)
-
-    def seed_open_stop(self, stop: Stop) -> None:
-        self._seeded_stops.add(stop.id)
-        self._stops.seed_open(stop)
 
     def _trusted(self, point: TagPoint) -> TagPoint:
         ts = trusted_time(point.timestamp, point.gateway_ts)
@@ -370,8 +362,6 @@ class DetectPipeline:
                 else []
             )
             result = self._builder.on_stop(change, now)
-            if stop.id in self._seeded_stops:
-                self._seeded.update(incident.id for incident in result.incidents)
             changes = changes.merge(
                 DerivedChanges((stop, *result.stops), tuple(result.incidents), tuple(anomalies))
             )

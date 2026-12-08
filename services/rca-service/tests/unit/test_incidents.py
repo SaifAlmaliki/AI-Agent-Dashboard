@@ -270,7 +270,6 @@ def test_dismissed_incident_absorbs_nothing(rig: Rig, builder: IncidentBuilder):
     assert new.id == incident_id(7, at(100))
     assert new.status == "open"
     assert new.stop_count == 1
-    assert builder.merge_candidate(7) == new.id
 
 
 def test_dismissed_status_is_kept_while_its_stop_keeps_running(rig: Rig, builder: IncidentBuilder):
@@ -382,13 +381,14 @@ def test_a_rewrite_seed_that_is_never_replayed_emits_nothing(rig: Rig, builder: 
     assert builder._rewrite == {incident_id(7, at(0)), stop_id(7, at(0))}
 
 
-def test_seed_without_stops_is_skipped_with_a_warning(builder: IncidentBuilder):
+def test_seed_without_stops_is_skipped_with_a_warning(rig: Rig, builder: IncidentBuilder):
     with capture_logs() as logs:
         builder.seed(stored_incident(0, 40), [])
 
-    assert builder.merge_candidate(7) is None
     assert [e["event"] for e in logs] == ["incident_seed_skipped"]
     assert logs[0]["log_level"] == "warning"
+    rig.run(100, 140)  # within the merge window of the skipped incident, which it cannot join
+    assert rig.last.id == incident_id(7, at(100))
 
 
 def test_forgotten_incident_drops_its_dismissal(rig: Rig, builder: IncidentBuilder):
@@ -558,7 +558,6 @@ def test_revision_after_the_incident_was_forgotten_is_ignored(rig: Rig):
 def test_seeded_incident_is_extended_and_resolved(rig: Rig, builder: IncidentBuilder):
     first = make_stop(0, 40)
     builder.seed(stored_incident(0, 40), [first])
-    assert builder.merge_candidate(7) == incident_id(7, at(0))
 
     rig.started(make_stop(100))
     rig.ended(make_stop(100, 120))
@@ -577,18 +576,6 @@ def test_seeded_running_stop_updates_its_incident(rig: Rig, builder: IncidentBui
     assert result.stops[0].incident_id == incident_id(7, at(0))
 
 
-def test_merge_candidate(rig: Rig, builder: IncidentBuilder):
-    assert builder.merge_candidate(7) is None
-    rig.run(0, 40)
-    assert builder.merge_candidate(7) == incident_id(7, at(0))
-    assert builder.merge_candidate(8) is None
-    rig.tick(160)
-    assert rig.last.status == "resolved"
-    assert builder.merge_candidate(7) == incident_id(7, at(0))
-    rig.tick(161)
-    assert builder.merge_candidate(7) is None
-
-
 def test_a_tick_decides_each_stacker_on_its_own_time(rig: Rig, builder: IncidentBuilder):
     seven, eight = make_stop(0, stacker=7), make_stop(0, stacker=8)
     rig.started(seven)
@@ -603,33 +590,14 @@ def test_a_tick_decides_each_stacker_on_its_own_time(rig: Rig, builder: Incident
     assert [i.stacker for i in result.incidents] == [7]
 
 
-def test_merge_candidate_follows_the_stackers_own_time(rig: Rig, builder: IncidentBuilder):
-    rig.run(0, 40)
-    rig.collect(builder.tick(at(500), {7: at(160)}.__getitem__))
-    assert rig.last.status == "resolved"
-    assert builder.merge_candidate(7) == incident_id(7, at(0))
-
-    rig.collect(builder.tick(at(500), {7: at(161)}.__getitem__))
-
-    assert builder.merge_candidate(7) is None
-
-
-def test_merge_candidate_agrees_with_the_join_window_for_a_seeded_resolved_incident(
+def test_a_stop_at_the_end_of_the_merge_window_reopens_a_seeded_resolved_incident(
     rig: Rig, builder: IncidentBuilder
 ):
     builder.seed(stored_incident(0, 40, status="resolved"), [make_stop(0, 40)])
-    assert builder.merge_candidate(7) == incident_id(7, at(0))
 
     rig.tick(160)
-    assert builder.merge_candidate(7) == incident_id(7, at(0))
     assert rig.started(make_stop(160)).incidents[0].id == incident_id(7, at(0))
     assert rig.last.status == "open"
-
-
-def test_merge_candidate_is_none_for_a_dismissed_incident(rig: Rig, builder: IncidentBuilder):
-    rig.run(0, 40)
-    builder.mark_dismissed(incident_id(7, at(0)))
-    assert builder.merge_candidate(7) is None
 
 
 @pytest.mark.parametrize(
