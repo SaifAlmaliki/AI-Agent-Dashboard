@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createIncidentRefresh, createThrottle, type Timers } from "./live-refresh.ts";
+import { createIncidentRefresh, createPauseGate, createThrottle, type Timers } from "./live-refresh.ts";
 import type { StreamMessage } from "./stream.ts";
 
 /** A clock and timer queue the test moves by hand. */
@@ -151,4 +151,60 @@ test("cancel stops a pending refresh", () => {
   live.cancel();
   clock.advance(10_000);
   assert.equal(refreshes, 1);
+});
+
+test("while paused nothing refreshes, not even the trailing run; resume runs it once if an update was missed", () => {
+  const clock = fakeTimers();
+  let refreshes = 0;
+  const live = createIncidentRefresh(ID, () => (refreshes += 1), 5000, clock.timers);
+  live.onMessage(incidentFrame(ID));
+  assert.equal(refreshes, 1);
+  live.onMessage(incidentFrame(ID));
+  live.pause();
+  live.onMessage(incidentFrame(ID));
+  live.onMessage(hello);
+  clock.advance(20_000);
+  assert.equal(refreshes, 1, "paused: the page under an open dialog stays as it is");
+  live.resume();
+  assert.equal(refreshes, 2, "one refresh for everything missed");
+  clock.advance(20_000);
+  assert.equal(refreshes, 2);
+});
+
+test("resume without a missed update refreshes nothing; a pending trailing run counts as missed", () => {
+  const clock = fakeTimers();
+  let refreshes = 0;
+  const live = createIncidentRefresh(ID, () => (refreshes += 1), 5000, clock.timers);
+  live.pause();
+  live.resume();
+  assert.equal(refreshes, 0);
+
+  live.onMessage(incidentFrame(ID));
+  live.onMessage(incidentFrame(ID));
+  assert.equal(refreshes, 1);
+  live.pause();
+  clock.advance(1000);
+  live.resume();
+  assert.equal(refreshes, 1, "inside the interval: the trailing run is back, not an immediate one");
+  clock.advance(4000);
+  assert.equal(refreshes, 2);
+});
+
+test("the pause gate is paused while anyone holds it, tells subscribers, and a release works once", () => {
+  const gate = createPauseGate();
+  const seen: boolean[] = [];
+  const unsubscribe = gate.subscribe((paused) => seen.push(paused));
+  assert.equal(gate.paused(), false);
+  const first = gate.pause();
+  const second = gate.pause();
+  assert.deepEqual(seen, [true]);
+  first();
+  first();
+  assert.equal(gate.paused(), true, "the second holder is still there");
+  second();
+  assert.equal(gate.paused(), false);
+  assert.deepEqual(seen, [true, false]);
+  unsubscribe();
+  gate.pause();
+  assert.deepEqual(seen, [true, false]);
 });

@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { plantCopy, reasonCounter } from "@/lib/rca/copy"
 import { DISMISS_REASON_MAX, dismissOutcome, dismissReasonLength } from "@/lib/rca/incidents"
+import { incidentPageGate } from "@/lib/rca/live-refresh"
 import { cn } from "@/lib/utils"
 
 const copy = plantCopy.incidents.dismiss
@@ -27,8 +28,12 @@ const copy = plantCopy.incidents.dismiss
  * "Dismiss" button and its dialog. The reason is required (1 to 500 characters once trimmed) and goes through the BFF's
  * one write route. Done: close, re-read the page and move focus to the "Dismissed by" note (the button is gone by then).
  * Someone was first (409): say so and keep the dialog open, because re-reading the page would remove it and the message
- * with it; the page is re-read when the dialog is closed. Anything else: a message in the dialog, which stays open so
- * the text isn't lost.
+ * with it; the page is re-read when the dialog is closed, and focus moves to the "Dismissed by" note that appears.
+ * Anything else: a message in the dialog, which stays open so the text isn't lost.
+ *
+ * While the dialog is open the page's live refresh is paused (`incidentPageGate`): a refresh that shows the incident as
+ * dismissed would unmount the dialog under the user. If someone dismissed it meanwhile, the submit answers 409 and the
+ * conflict message above appears.
  */
 export function DismissIncidentDialog({ id }: { id: string }) {
   const router = useRouter()
@@ -38,6 +43,8 @@ export function DismissIncidentDialog({ id }: { id: string }) {
   const [pending, setPending] = React.useState(false)
   const [message, setMessage] = React.useState<string | null>(null)
   const [conflicted, setConflicted] = React.useState(false)
+
+  React.useEffect(() => (open ? incidentPageGate.pause() : undefined), [open])
 
   const length = dismissReasonLength(reason)
   const tooLong = length > DISMISS_REASON_MAX
@@ -50,6 +57,7 @@ export function DismissIncidentDialog({ id }: { id: string }) {
       setMessage(null)
       setConflicted(false)
     } else if (conflicted) {
+      focusDismissedNote()
       router.refresh()
     }
     setOpen(next)

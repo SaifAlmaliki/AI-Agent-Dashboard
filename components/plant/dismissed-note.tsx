@@ -7,21 +7,30 @@ import * as React from "react"
 // note only exists after the refresh lands.
 let current: HTMLElement | null = null
 let wanted = false
+let expiry: ReturnType<typeof setTimeout> | undefined
+
+function stopWanting() {
+  wanted = false
+  clearTimeout(expiry)
+}
 
 function flush() {
   if (wanted && current !== null) {
     current.focus()
-    wanted = false
+    stopWanting()
   }
 }
 
-/** Ask for focus to move to the "Dismissed by" note: now if it is on the page, otherwise when it appears (within 10 s). */
+/**
+ * Ask for focus to move to the "Dismissed by" note: now if it is on the page, otherwise when it appears (within 10 s).
+ * One timer: a newer request replaces the older one's, so an old request can't cancel a later one.
+ */
 export function focusDismissedNote() {
   wanted = true
   flush()
-  setTimeout(() => {
-    wanted = false
-  }, 10_000)
+  if (!wanted) return
+  clearTimeout(expiry)
+  expiry = setTimeout(stopWanting, 10_000)
 }
 
 /** The "Dismissed by {name} at {time}: {reason}" line. Focusable by script only (`tabIndex={-1}`). */
