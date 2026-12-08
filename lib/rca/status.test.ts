@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { components } from "./api-types.ts";
+import type { components } from "@/lib/api/types";
 import { STATUS_META, STATUS_ORDER, formatFreshness, formatUtcTime, statusCounts } from "./status.ts";
 
 type StackerState = components["schemas"]["StackerState"];

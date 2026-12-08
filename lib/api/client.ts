@@ -1,0 +1,126 @@
+// Server-only: the one typed client for rca-api. Import from Server Components, Server Actions and route handlers, never from client components.
+import type { paths } from "./types.ts";
+
+type Method = "get" | "post" | "patch" | "put" | "delete";
+type Success = 200 | 201 | 202 | 204;
+
+type Op<P extends keyof paths, M extends Method> = NonNullable<paths[P][M]>;
+
+/** Paths that have an operation for the method. */
+export type PathsFor<M extends Method> = {
+  [P in keyof paths]: paths[P][M] extends undefined ? never : P;
+}[keyof paths];
+
+export type PathParams<P extends keyof paths, M extends Method> =
+  Op<P, M> extends { parameters: { path?: infer X } } ? NonNullable<X> : never;
+
+export type QueryOf<P extends keyof paths, M extends Method> =
+  Op<P, M> extends { parameters: { query?: infer Q } } ? NonNullable<Q> : never;
+
+export type BodyOf<P extends keyof paths, M extends Method> =
+  Op<P, M> extends { requestBody?: infer R }
+    ? [NonNullable<R>] extends [never]
+      ? never
+      : NonNullable<R> extends { content: { "application/json": infer B } }
+        ? B
+        : never
+    : never;
+
+export type ResponseOf<P extends keyof paths, M extends Method> =
+  Op<P, M> extends { responses: infer R }
+    ? {
+        [C in keyof R & Success]: R[C] extends { content: { "application/json": infer J } } ? J : undefined;
+      }[keyof R & Success]
+    : never;
+
+export type ApiAuth = { bearer: string };
+export type ApiFailure = { ok: false; status: number; code: string; detail: string };
+export type ApiResult<T> = { ok: true; data: T } | ApiFailure;
+
+const DEFAULT_TIMEOUT_MS = 10_000;
+const UNREACHABLE: ApiFailure = { ok: false, status: 503, code: "unreachable", detail: "The service isn't reachable." };
+const GENERIC_DETAIL = "Something went wrong. Try again.";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly detail: string;
+
+  constructor(failure: ApiFailure) {
+    super(failure.detail);
+    this.name = "ApiError";
+    this.status = failure.status;
+    this.code = failure.code;
+    this.detail = failure.detail;
+  }
+}
+
+export function expectOk<T>(result: ApiResult<T>): T {
+  if (!result.ok) throw new ApiError(result);
+  return result.data;
+}
+
+/** The text a form or toast shows for a failure: rca-api's own message, or a retry hint when it can't be reached. */
+export function userMessage(failure: ApiFailure): string {
+  return failure.status === 503 ? "The service isn't reachable. Try again." : failure.detail;
+}
+
+function buildUrl(base: string, path: string, params: object | undefined, query: object | undefined) {
+  const values = (params ?? {}) as Record<string, unknown>;
+  const filled = path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(String(values[name])));
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value === undefined || value === null) continue;
+    for (const item of Array.isArray(value) ? value : [value]) search.append(key, String(item));
+  }
+  const text = search.toString();
+  return `${base}${filled}${text ? `?${text}` : ""}`;
+}
+
+async function failureOf(response: Response): Promise<ApiFailure> {
+  try {
+    const body = (await response.json()) as { detail?: unknown; code?: unknown };
+    if (typeof body.detail === "string" && typeof body.code === "string") {
+      return { ok: false, status: response.status, code: body.code, detail: body.detail };
+    }
+  } catch {
+    // not our error body
+  }
+  return { ok: false, status: response.status, code: `http_${response.status}`, detail: GENERIC_DETAIL };
+}
+
+/**
+ * Calls rca-api. Network errors, timeouts and a missing RCA_API_URL all come back as
+ * `{ ok: false, status: 503, code: "unreachable" }`; error responses carry rca-api's `{detail, code}`.
+ */
+export async function api<M extends Method, P extends PathsFor<M>>(
+  auth: ApiAuth | null,
+  method: M,
+  path: P,
+  init: {
+    params?: PathParams<P, M>;
+    query?: QueryOf<P, M>;
+    body?: BodyOf<P, M>;
+    timeoutMs?: number;
+  } = {},
+): Promise<ApiResult<ResponseOf<P, M>>> {
+  const base = process.env.RCA_API_URL?.replace(/\/+$/, "");
+  if (!base) return UNREACHABLE;
+  try {
+    const headers = new Headers({ Accept: "application/json" });
+    if (auth) headers.set("Authorization", `Bearer ${auth.bearer}`);
+    if (init.body !== undefined) headers.set("Content-Type", "application/json");
+    const response = await fetch(buildUrl(base, path, init.params, init.query), {
+      method: method.toUpperCase(),
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+    if (!response.ok) return await failureOf(response);
+    const data = response.status === 204 ? undefined : await response.json();
+    return { ok: true, data: data as ResponseOf<P, M> };
+  } catch {
+    return UNREACHABLE;
+  }
+}

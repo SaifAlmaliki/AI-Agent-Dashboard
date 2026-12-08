@@ -1,6 +1,6 @@
 // Server-only: calls rca-api with a freshly minted token. Import from Server Components and route handlers, never from client components.
-import type { AuthUser } from "@/lib/auth/users";
-import type { components, paths } from "./api-types";
+import type { AuthUser } from "@/lib/api/auth";
+import type { components, paths } from "@/lib/api/types";
 import { mintRcaToken } from "./token";
 
 export type RcaResult<T> = { ok: true; data: T } | { ok: false; status: number };

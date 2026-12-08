@@ -2,7 +2,7 @@
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { usePolledJson } from "@/hooks/use-polled-json"
-import type { components } from "@/lib/rca/api-types"
+import type { components } from "@/lib/api/types"
 import { plantCopy, stackerLabel } from "@/lib/rca/copy"
 
 type StackerAlarmCount = components["schemas"]["StackerAlarmCount"]

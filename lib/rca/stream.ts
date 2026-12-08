@@ -1,4 +1,4 @@
-import type { components } from "./api-types.ts";
+import type { components } from "@/lib/api/types";
 
 export type StackerState = components["schemas"]["StackerState"];
 export type TagPoint = components["schemas"]["TagPoint"];

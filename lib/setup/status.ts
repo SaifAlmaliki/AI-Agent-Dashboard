@@ -4,7 +4,7 @@ import { countActiveAdmins } from "@/lib/auth/users";
 // What first-run setup needs to know. Never holds secret values, only whether each one is set.
 
 /** The values the app can't start without. */
-const CORE_KEYS = ["DATABASE_URL"] as const;
+const CORE_KEYS = ["RCA_API_URL"] as const;
 
 export const API_KEY_FIELDS = [
   "OPENROUTER_API_KEY",
@@ -15,7 +15,7 @@ export const API_KEY_FIELDS = [
 ] as const;
 export type ApiKeyField = (typeof API_KEY_FIELDS)[number];
 
-/** True once the database is configured, so the app itself can run. */
+/** True once rca-api is configured, so the app itself can run. */
 export function isAppConfigured() {
   return CORE_KEYS.every((key) => Boolean(process.env[key]));
 }

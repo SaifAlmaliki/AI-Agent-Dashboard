@@ -1,4 +1,4 @@
-import type { components } from "./api-types.ts";
+import type { components } from "@/lib/api/types";
 import { INCIDENT_HISTORY_HOURS, INCIDENT_RANGE_HOURS } from "./ranges.ts";
 import { firstParam, type SearchParam } from "./search-params.ts";
 

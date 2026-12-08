@@ -4,7 +4,7 @@ import * as React from "react"
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import type { components } from "@/lib/rca/api-types"
+import type { components } from "@/lib/api/types"
 import { plantCopy } from "@/lib/rca/copy"
 import { MAX_TAGS, selectionKey, stationCode } from "@/lib/rca/trends"
 import { cn } from "@/lib/utils"

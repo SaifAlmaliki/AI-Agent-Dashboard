@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { components } from "./api-types.ts";
+import type { components } from "@/lib/api/types";
 import {
   applyStreamMessage,
   displayStates,

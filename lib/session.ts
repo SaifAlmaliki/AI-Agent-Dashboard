@@ -1,11 +1,12 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { ApiError, type ApiAuth } from "@/lib/api/client";
+import { fetchSession, type AuthUser } from "@/lib/api/auth";
 import { SESSION_COOKIE } from "@/lib/auth-constants";
-import { findSession } from "@/lib/auth/sessions";
-import { toAuthUser, type AuthUser } from "@/lib/auth/users";
 
 export { SESSION_COOKIE };
+export type { AuthUser };
 
 /** Call from Server Actions / Route Handlers only. */
 export async function setSessionCookie(token: string, expiresAt: Date) {
@@ -23,14 +24,21 @@ export async function clearSessionCookie() {
   (await cookies()).delete(SESSION_COOKIE);
 }
 
+/** The session cookie as the bearer for rca-api, or null when signed out. Deduped per request. */
+export const getApiAuth = cache(async (): Promise<ApiAuth | null> => {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  return token ? { bearer: token } : null;
+});
+
 /** Current session, even if the user still has to change their password. Deduped per request. */
 export const getSessionAllowingPasswordChange = cache(
   async (): Promise<{ user: AuthUser } | null> => {
-    const token = (await cookies()).get(SESSION_COOKIE)?.value;
-    if (!token) return null;
-    const found = await findSession(token);
-    if (!found) return null;
-    return { user: toAuthUser(found.user) };
+    const auth = await getApiAuth();
+    if (!auth) return null;
+    const result = await fetchSession(auth);
+    if (result.ok) return { user: result.data.user };
+    if (result.status === 401) return null;
+    throw new ApiError(result);
   },
 );
 
@@ -49,8 +57,16 @@ export async function requireUser(): Promise<AuthUser> {
   return session.user;
 }
 
+/** Use in protected pages that call rca-api: the bearer, or a redirect like `requireUser`. */
+export async function requireApiAuth(): Promise<ApiAuth> {
+  await requireUser();
+  const auth = await getApiAuth();
+  if (!auth) redirect("/sign-in");
+  return auth;
+}
+
 export async function requireAdmin(): Promise<AuthUser> {
   const user = await requireUser();
-  if (user.role !== "admin") notFound();
+  if (!user.permissions.includes("users.manage")) notFound();
   return user;
 }

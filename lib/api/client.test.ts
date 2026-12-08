@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, mock, test } from "node:test";
+import { api, ApiError, expectOk } from "./client.ts";
+
+const BASE = "http://rca.test";
+let calls: { url: string; init: RequestInit }[] = [];
+
+function reply(body: BodyInit | null, status = 200) {
+  mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(body, { status });
+  });
+}
+
+beforeEach(() => {
+  calls = [];
+  process.env.RCA_API_URL = `${BASE}/`;
+});
+afterEach(() => {
+  mock.restoreAll();
+  delete process.env.RCA_API_URL;
+});
+
+test("substitutes path params and query", async () => {
+  reply("{}");
+  await api({ bearer: "t" }, "get", "/v1/incidents/{id}", { params: { id: "a/b c" }, query: { show_ignored: true } });
+  assert.equal(calls[0].url, `${BASE}/v1/incidents/a%2Fb%20c?show_ignored=true`);
+  assert.equal(calls[0].init.method, "GET");
+  assert.equal(calls[0].init.cache, "no-store");
+});
+
+test("sends the bearer and a JSON body", async () => {
+  reply('{"token":"x"}');
+  await api({ bearer: "secret-token" }, "post", "/v1/auth/change-password", {
+    body: { current: "a", next: "b" },
+  });
+  const headers = new Headers(calls[0].init.headers);
+  assert.equal(headers.get("authorization"), "Bearer secret-token");
+  assert.equal(headers.get("content-type"), "application/json");
+  assert.equal(calls[0].init.body, JSON.stringify({ current: "a", next: "b" }));
+});
+
+test("sends no authorization without auth", async () => {
+  reply('{"token":"x","expiresAt":"2030-01-01T00:00:00Z","mustChangePassword":false}');
+  const result = await api(null, "post", "/v1/auth/sign-in", { body: { email: "a@b.c", password: "pw" } });
+  assert.equal(new Headers(calls[0].init.headers).get("authorization"), null);
+  assert.equal(result.ok && result.data.token, "x");
+});
+
+test("maps {detail, code} errors", async () => {
+  reply(JSON.stringify({ detail: "Email or password is incorrect.", code: "bad_credentials" }), 401);
+  const result = await api(null, "post", "/v1/auth/sign-in", { body: { email: "a", password: "b" } });
+  assert.deepEqual(result, { ok: false, status: 401, code: "bad_credentials", detail: "Email or password is incorrect." });
+});
+
+test("an unreadable error body is http_<status>", async () => {
+  reply("<html>bad gateway</html>", 502);
+  const result = await api({ bearer: "t" }, "get", "/v1/auth/session");
+  assert.deepEqual(result, { ok: false, status: 502, code: "http_502", detail: "Something went wrong. Try again." });
+});
+
+test("maps network failures and timeouts to 503 unreachable", async () => {
+  const unreachable = { ok: false, status: 503, code: "unreachable", detail: "The service isn't reachable." };
+  mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("fetch failed");
+  });
+  assert.deepEqual(await api({ bearer: "t" }, "get", "/v1/auth/session"), unreachable);
+  mock.restoreAll();
+
+  mock.method(globalThis, "fetch", (_url: string, init: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+    }),
+  );
+  assert.deepEqual(await api({ bearer: "t" }, "get", "/v1/auth/session", { timeoutMs: 20 }), unreachable);
+});
+
+test("missing RCA_API_URL is 503 unreachable", async () => {
+  delete process.env.RCA_API_URL;
+  reply("{}");
+  const result = await api({ bearer: "t" }, "get", "/v1/auth/session");
+  assert.deepEqual(result, { ok: false, status: 503, code: "unreachable", detail: "The service isn't reachable." });
+  assert.equal(calls.length, 0);
+});
+
+test("204 gives undefined data", async () => {
+  reply(null, 204);
+  const result = await api({ bearer: "t" }, "post", "/v1/auth/sign-out");
+  assert.deepEqual(result, { ok: true, data: undefined });
+});
+
+test("expectOk returns the data or throws an ApiError", () => {
+  assert.equal(expectOk({ ok: true, data: 5 }), 5);
+  assert.throws(
+    () => expectOk({ ok: false, status: 401, code: "unauthorized", detail: "Please sign in again." }),
+    (error: unknown) => error instanceof ApiError && error.status === 401 && error.code === "unauthorized",
+  );
+});

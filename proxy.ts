@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE } from "@/lib/auth-constants";
 
-// Optimistic check only (cookie present). Pages validate the session server-side.
+// Optimistic check only (cookie present). Pages validate the session with rca-api; it slides the
+// session in the database, this refresh keeps the browser cookie in step.
 export function proxy(request: NextRequest) {
-  // Not set up yet (no database): the home page runs first-time setup.
-  if (!process.env.DATABASE_URL) return NextResponse.redirect(new URL("/", request.url));
+  // Not set up yet (no rca-api): the home page runs first-time setup.
+  if (!process.env.RCA_API_URL) return NextResponse.redirect(new URL("/", request.url));
 
   const { pathname } = request.nextUrl;
   const token = request.cookies.get(SESSION_COOKIE)?.value;

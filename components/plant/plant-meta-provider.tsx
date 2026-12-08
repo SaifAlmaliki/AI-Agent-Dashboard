@@ -3,7 +3,7 @@
 import * as React from "react"
 
 import { usePolledJson } from "@/hooks/use-polled-json"
-import type { components } from "@/lib/rca/api-types"
+import type { components } from "@/lib/api/types"
 import { metaPollIntervalMs } from "@/lib/rca/meta"
 
 type Meta = components["schemas"]["Meta"]
