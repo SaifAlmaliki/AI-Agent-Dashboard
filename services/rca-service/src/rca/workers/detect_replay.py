@@ -21,10 +21,13 @@ from rca.ingest.store import TimeSeriesStore
 
 # How long before the first emitted item a replay starts, so the detectors warm up on what a live
 # run had. The EWMA baseline stays frozen while a level is flagged, for up to `rebaseline_s`
-# (30 min by default), so a replay that starts inside such a period seeds on the shifted level;
-# it has to start before the period began, with the warm-up (`min_samples`, a few minutes of
-# 1 Hz samples) and the decay of the seed (about 300 samples for 1e-6) before that: 2 x 30 min.
-PRE_ROLL = timedelta(minutes=60)
+# (30 min by default), so a replay that starts inside such a period seeds on the shifted level; it
+# has to start before the period began, and the baseline before that needs min_samples and some
+# 300 samples to forget its seed, counted on *running* samples only. A stacker that runs a third
+# of the time (the 19 Nov replay) makes that more than the 2 x 30 min the rule of thumb gives.
+# Measured on that replay, restart vs live: 60 min changed 4 scores, 90 min added an anomaly, 120
+# min (and 180, 300) reproduced every row.
+PRE_ROLL = timedelta(minutes=120)
 EMIT_LEAD = timedelta(minutes=10)
 STATE_LOOKBACK = timedelta(hours=1)
 REPLAY_TICK = timedelta(seconds=5)
