@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
@@ -47,6 +47,7 @@ async def get_incident(
     stacker = incident.stacker
     path = runtime.stacker_path(stacker)
     packml = runtime.template.packml
+    retention = timedelta(days=runtime.settings.RETENTION_DAYS)  # older state is gone anyway
     # Independent reads, each on its own connection. Alarms and anomalies are read oldest first and
     # one row past the cap, so a cut loses the end of a long window, never its lead-up, and is
     # noticed. The PackML state and mode tags change rarely: all of their points are read, so the
@@ -63,8 +64,8 @@ async def get_incident(
         runtime.derived.stops_for_incident(id),
         runtime.derived.anomalies(stacker, start, end, DETAIL_ANOMALY_LIMIT + 1, oldest_first=True),
         runtime.store.points(path, [packml.state_tag, packml.mode_tag], start, end, limit=None),
-        runtime.store.latest_point_before(path, packml.state_tag, start),
-        runtime.store.latest_point_before(path, packml.mode_tag, start),
+        runtime.store.latest_point_before(path, packml.state_tag, start, retention),
+        runtime.store.latest_point_before(path, packml.mode_tag, start, retention),
         runtime.store.modes(stacker, start, end),
         runtime.store.alarms(stacker, start, end, None, DETAIL_ALARM_LIMIT + 1, oldest_first=True),
     )

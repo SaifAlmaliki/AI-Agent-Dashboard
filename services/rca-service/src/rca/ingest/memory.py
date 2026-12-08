@@ -1,11 +1,10 @@
 from collections import defaultdict
 from collections.abc import AsyncIterator, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
 from rca.core.template import IgnoreSpec, StackerTemplate
 from rca.ingest.store import (
-    LATEST_POINT_LOOKBACK,
     Series,
     StateInputs,
     StateTags,
@@ -257,11 +256,11 @@ class InMemoryStore:
         return found[:limit]
 
     async def latest_point_before(
-        self, asset_prefix: str, tag: str, before: datetime
+        self, asset_prefix: str, tag: str, before: datetime, lookback: timedelta
     ) -> TagPoint | None:
         found = [
             p
-            for p in self._points_between(before - LATEST_POINT_LOOKBACK, before)
+            for p in self._points_between(before - lookback, before)
             if p.tag == tag and under_prefix(p.asset_path, asset_prefix)
         ]
         if not found:

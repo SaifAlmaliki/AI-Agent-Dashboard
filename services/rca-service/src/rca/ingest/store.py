@@ -9,7 +9,6 @@ from rca.core.template import IgnoreSpec, StackerTemplate
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 MICROSECOND = timedelta(microseconds=1)
-LATEST_POINT_LOOKBACK = timedelta(days=7)
 
 
 class _Frozen(BaseModel):
@@ -143,10 +142,11 @@ class TimeSeriesStore(Protocol):
         ...
 
     async def latest_point_before(
-        self, asset_prefix: str, tag: str, before: datetime
+        self, asset_prefix: str, tag: str, before: datetime, lookback: timedelta
     ) -> TagPoint | None:
         """The newest point of `tag` under `asset_prefix` strictly before `before`, looking back at
-        most `LATEST_POINT_LOOKBACK` (an older state is not worth a scan to the start of time)."""
+        most `lookback` (so the scan is bounded: callers pass the retention period, older data is
+        gone anyway)."""
         ...
 
     async def modes(self, stacker: int, start: datetime, end: datetime) -> list[ModeEvent]: ...

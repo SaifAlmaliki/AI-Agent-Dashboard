@@ -279,6 +279,19 @@ async def test_incident_detail_starts_the_packml_lane_with_the_state_from_before
     ]
 
 
+async def test_incident_detail_finds_a_state_that_has_not_changed_for_the_whole_retention(
+    api, auth, seeded, store
+):
+    c, app = api
+    retention = timedelta(days=app.state.runtime.settings.RETENTION_DAYS)
+    await store.write([batch(point(STATE, 6, T0 - retention + timedelta(days=1)))])
+
+    body = (await c.get(f"/v1/incidents/{INCIDENT.id}", headers=auth)).json()
+
+    first = body["timeline"][0]
+    assert (first["kind"], first["code"], first["at"]) == ("packml", 6, body["window_start"])
+
+
 async def test_incident_detail_shows_ignored_and_info_alarms_on_request(api, auth, seeded):
     c, _ = api
 

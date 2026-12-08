@@ -6,9 +6,10 @@ from tests.fixtures.builders import T0, alarm, batch, mode, point_on
 from rca.core.models import TagBatch
 from rca.core.template import IgnoreSpec
 from rca.ingest.memory import InMemoryStore
-from rca.ingest.store import LATEST_POINT_LOOKBACK, TimeSeriesStore
+from rca.ingest.store import TimeSeriesStore
 
 M7 = "de.sz/cp/stacking/7/M"
+LOOKBACK = timedelta(days=30)
 E7 = "de.sz/cp/stacking/7/E"
 M8 = "de.sz/cp/stacking/8/M"
 
@@ -606,28 +607,31 @@ async def test_latest_point_before_is_the_newest_strictly_earlier_point(store):
         ]
     )
 
-    latest = await store.latest_point_before("de.sz/cp/stacking/7", "s", T0)
+    latest = await store.latest_point_before("de.sz/cp/stacking/7", "s", T0, LOOKBACK)
 
     assert latest is not None
     assert (latest.asset_path, latest.tag, latest.value) == (M7, "s", 2)
     assert latest.timestamp == T0 - timedelta(hours=1)
     assert latest.unit is None and latest.gateway_ts == latest.timestamp
-    older = await store.latest_point_before(M7, "s", T0 - timedelta(hours=1))
+    older = await store.latest_point_before(M7, "s", T0 - timedelta(hours=1), LOOKBACK)
     assert older is not None and older.value == 6
-    assert await store.latest_point_before(M7, "s", T0 - timedelta(hours=3)) is None
-    assert await store.latest_point_before(M7, "missing", T0) is None
-    assert await store.latest_point_before("de.sz/cp/stacking/9", "s", T0) is None
+    assert await store.latest_point_before(M7, "s", T0 - timedelta(hours=3), LOOKBACK) is None
+    assert await store.latest_point_before(M7, "missing", T0, LOOKBACK) is None
+    assert await store.latest_point_before("de.sz/cp/stacking/9", "s", T0, LOOKBACK) is None
 
 
-async def test_latest_point_before_looks_back_a_bounded_time(store):
-    inside = T0 - LATEST_POINT_LOOKBACK + timedelta(minutes=1)
-    outside = T0 - LATEST_POINT_LOOKBACK - timedelta(minutes=1)
+async def test_latest_point_before_looks_back_the_given_time(store):
+    lookback = timedelta(days=12)
+    inside = T0 - lookback + timedelta(minutes=1)
+    outside = T0 - lookback - timedelta(minutes=1)
     await store.write([batch(point_on(M7, "s", 6, inside), point_on(M7, "old", 1, outside))])
 
-    found = await store.latest_point_before(M7, "s", T0)
+    found = await store.latest_point_before(M7, "s", T0, lookback)
 
     assert found is not None and found.value == 6
-    assert await store.latest_point_before(M7, "old", T0) is None
+    assert await store.latest_point_before(M7, "old", T0, lookback) is None
+    wider = await store.latest_point_before(M7, "old", T0, lookback + timedelta(hours=1))
+    assert wider is not None and wider.value == 1
 
 
 async def test_drop_raw_before(store):

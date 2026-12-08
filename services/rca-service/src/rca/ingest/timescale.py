@@ -11,7 +11,6 @@ from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
 from rca.core.template import IgnoreSpec, StackerTemplate
 from rca.ingest.store import (
     EPOCH,
-    LATEST_POINT_LOOKBACK,
     Series,
     StateInputs,
     StateTags,
@@ -597,12 +596,12 @@ class TimescaleStore:
             )
 
     async def latest_point_before(
-        self, asset_prefix: str, tag: str, before: datetime
+        self, asset_prefix: str, tag: str, before: datetime, lookback: timedelta
     ) -> TagPoint | None:
         async with self._engine.connect() as conn:
             found = await self._points(
                 conn,
-                before - LATEST_POINT_LOOKBACK,
+                before - lookback,
                 before,
                 prefix=asset_prefix.rstrip("/"),
                 tags=[tag],
