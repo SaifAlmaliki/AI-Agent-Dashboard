@@ -132,7 +132,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Ended At"
           },
           "id": {
@@ -230,6 +229,21 @@
         "title": "AssetOverview",
         "type": "object"
       },
+      "DismissRequest": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "DismissRequest",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -287,7 +301,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Created At"
           },
           "dismiss_reason": {
@@ -299,7 +312,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Dismiss Reason"
           },
           "dismissed_at": {
@@ -312,7 +324,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Dismissed At"
           },
           "dismissed_by": {
@@ -324,7 +335,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Dismissed By"
           },
           "dismissed_by_sub": {
@@ -336,7 +346,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Dismissed By Sub"
           },
           "downtime_s": {
@@ -408,7 +417,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Updated At"
           }
         },
@@ -425,6 +433,54 @@
           "source"
         ],
         "title": "Incident",
+        "type": "object"
+      },
+      "IncidentDetail": {
+        "properties": {
+          "anomalies": {
+            "items": {
+              "$ref": "#/components/schemas/Anomaly"
+            },
+            "title": "Anomalies",
+            "type": "array"
+          },
+          "incident": {
+            "$ref": "#/components/schemas/Incident"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/Stop"
+            },
+            "title": "Stops",
+            "type": "array"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineItem"
+            },
+            "title": "Timeline",
+            "type": "array"
+          },
+          "window_end": {
+            "format": "date-time",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incident",
+          "stops",
+          "anomalies",
+          "timeline",
+          "window_start",
+          "window_end"
+        ],
+        "title": "IncidentDetail",
         "type": "object"
       },
       "IncidentMessage": {
@@ -873,6 +929,130 @@
         "title": "StationSummary",
         "type": "object"
       },
+      "Stop": {
+        "properties": {
+          "alarm_count": {
+            "default": 0,
+            "title": "Alarm Count",
+            "type": "integer"
+          },
+          "data_gap": {
+            "default": false,
+            "title": "Data Gap",
+            "type": "boolean"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "first_alarm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Alarm"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "incident_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident Id"
+          },
+          "manual": {
+            "default": false,
+            "title": "Manual",
+            "type": "boolean"
+          },
+          "packml_mode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Packml Mode"
+          },
+          "packml_state": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Packml State"
+          },
+          "short": {
+            "default": false,
+            "title": "Short",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "replay"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stacker": {
+            "title": "Stacker",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "stacker",
+          "started_at",
+          "packml_state",
+          "packml_mode",
+          "source"
+        ],
+        "title": "Stop",
+        "type": "object"
+      },
       "StreamMessage": {
         "discriminator": {
           "mapping": {
@@ -1095,6 +1275,112 @@
           "items"
         ],
         "title": "TagsMessage",
+        "type": "object"
+      },
+      "TimelineItem": {
+        "properties": {
+          "alarm_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "reset"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alarm State"
+          },
+          "alert_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "alarm",
+                  "warning",
+                  "info"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert Type"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "ignored": {
+            "default": false,
+            "title": "Ignored",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "packml",
+              "mode",
+              "alarm",
+              "anomaly",
+              "stop"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "station": {
+            "title": "Station",
+            "type": "string"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          }
+        },
+        "required": [
+          "kind",
+          "at",
+          "station",
+          "label"
+        ],
+        "title": "TimelineItem",
         "type": "object"
       },
       "TopAlarm": {
@@ -1446,6 +1732,128 @@
         "summary": "Top Alarms"
       }
     },
+    "/v1/anomalies": {
+      "get": {
+        "operationId": "list_anomalies_v1_anomalies_get",
+        "parameters": [
+          {
+            "description": "Only this stacker",
+            "in": "query",
+            "name": "stacker",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this stacker",
+              "title": "Stacker"
+            }
+          },
+          {
+            "description": "Window ending at the source clock now",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "description": "Window ending at the source clock now",
+              "maximum": 720,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "With end: a fixed window, instead of hours",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With end: a fixed window, instead of hours",
+              "title": "Start"
+            }
+          },
+          {
+            "description": "With start; at most 30 days after it",
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With start; at most 30 days after it",
+              "title": "End"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Anomaly"
+                  },
+                  "title": "Response List Anomalies V1 Anomalies Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Anomalies"
+      }
+    },
     "/v1/assets": {
       "get": {
         "operationId": "list_assets_v1_assets_get",
@@ -1536,6 +1944,245 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/v1/incidents": {
+      "get": {
+        "operationId": "list_incidents_v1_incidents_get",
+        "parameters": [
+          {
+            "description": "Only this stacker",
+            "in": "query",
+            "name": "stacker",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this stacker",
+              "title": "Stacker"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "resolved",
+                    "dismissed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Window ending at the source clock now",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 168,
+              "description": "Window ending at the source clock now",
+              "maximum": 720,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Incident"
+                  },
+                  "title": "Response List Incidents V1 Incidents Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Incidents"
+      }
+    },
+    "/v1/incidents/{id}": {
+      "get": {
+        "operationId": "get_incident_v1_incidents__id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include alarms the template ignores",
+            "in": "query",
+            "name": "show_ignored",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include alarms the template ignores",
+              "title": "Show Ignored",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include info alarms",
+            "in": "query",
+            "name": "show_info",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include info alarms",
+              "title": "Show Info",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such incident"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Incident"
+      }
+    },
+    "/v1/incidents/{id}/dismiss": {
+      "post": {
+        "description": "The API's only write. rca-detect keeps a dismissal when it updates the incident.",
+        "operationId": "dismiss_incident_v1_incidents__id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such incident"
+          },
+          "409": {
+            "description": "Already dismissed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dismiss Incident"
       }
     },
     "/v1/meta": {
@@ -1700,6 +2347,102 @@
           }
         ],
         "summary": "Get Series"
+      }
+    },
+    "/v1/stops": {
+      "get": {
+        "operationId": "list_stops_v1_stops_get",
+        "parameters": [
+          {
+            "description": "Only this stacker",
+            "in": "query",
+            "name": "stacker",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this stacker",
+              "title": "Stacker"
+            }
+          },
+          {
+            "description": "Window ending at the source clock now",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "description": "Window ending at the source clock now",
+              "maximum": 720,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Also stops under the minimum length",
+            "in": "query",
+            "name": "include_short",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also stops under the minimum length",
+              "title": "Include Short",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Stop"
+                  },
+                  "title": "Response List Stops V1 Stops Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Stops"
       }
     },
     "/v1/tags": {

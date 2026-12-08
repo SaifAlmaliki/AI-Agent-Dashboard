@@ -8,7 +8,18 @@ from fastapi import Depends, FastAPI
 
 from rca import __version__
 from rca.api.deps import Runtime, require_principal
-from rca.api.routers import alarms, assets, health, meta, series, stream, tags
+from rca.api.routers import (
+    alarms,
+    anomalies,
+    assets,
+    health,
+    incidents,
+    meta,
+    series,
+    stops,
+    stream,
+    tags,
+)
 from rca.core.clock import SourceClock
 from rca.core.db import create_engine
 from rca.core.logging import configure_logging
@@ -17,6 +28,8 @@ from rca.core.settings import Settings, get_settings
 from rca.core.template import Scope, StackerTemplate, load_template
 from rca.detect.state import StateTracker
 from rca.ingest.bus import bus_subscribe
+from rca.ingest.derived import DerivedStore
+from rca.ingest.derived_timescale import TimescaleDerivedStore
 from rca.ingest.hub import StreamHub
 from rca.ingest.store import TimeSeriesStore
 from rca.ingest.timescale import TimescaleStore
@@ -45,19 +58,24 @@ def create_app(
     settings: Settings | None = None,
     *,
     store: TimeSeriesStore | None = None,
+    derived: DerivedStore | None = None,
     bus_source: AsyncIterator[BusMessage] | None = None,
     template: StackerTemplate | None = None,
 ) -> FastAPI:
-    """Build the API. Tests inject an `InMemoryStore` and a fake async iterator as `bus_source`;
-    by default the store is TimescaleDB at RCA_DATABASE_URL and events come from the bus."""
+    """Build the API. Tests inject an `InMemoryStore`, an `InMemoryDerivedStore` and a fake async
+    iterator as `bus_source`; by default the stores are TimescaleDB at RCA_DATABASE_URL and events
+    come from the bus."""
     settings = settings or get_settings()
     configure_logging(settings.LOG_LEVEL)
     template = template or load_template(Path(settings.TEMPLATE_PATH))
 
     engine = None
-    if store is None:
+    if store is None or derived is None:
         engine = create_engine(settings.RCA_DATABASE_URL)
-        store = TimescaleStore(engine, template)
+        if store is None:
+            store = TimescaleStore(engine, template)
+        if derived is None:
+            derived = TimescaleDerivedStore(engine)
 
     clock = SourceClock(settings.TWIN_SOURCE_MODE)
     tracker = StateTracker(template, settings.FRESHNESS_S, clock)
@@ -85,6 +103,7 @@ def create_app(
         consumer=consumer,
         overview_scope=Scope.parse(settings.TWIN_OVERVIEW_SCOPE),
         rca_scope=Scope.parse(settings.TWIN_RCA_SCOPE),
+        derived=derived,
     )
 
     @asynccontextmanager
@@ -106,7 +125,7 @@ def create_app(
     app.state.runtime = runtime
     app.include_router(health.router, prefix="/v1")
     app.include_router(stream.router, prefix="/v1")
-    for router in (meta, assets, tags, series, alarms):
+    for router in (meta, assets, tags, series, alarms, stops, incidents, anomalies):
         app.include_router(router.router, prefix="/v1", dependencies=[Depends(require_principal)])
     return app
 

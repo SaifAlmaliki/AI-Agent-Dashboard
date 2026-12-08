@@ -11,6 +11,7 @@ from rca.core.clock import SourceClock
 from rca.core.settings import Settings
 from rca.core.template import Scope, StackerTemplate
 from rca.detect.state import StateTracker
+from rca.ingest.derived import DerivedStore
 from rca.ingest.hub import StreamHub
 from rca.ingest.store import TimeSeriesStore
 from rca.workers.bus_consumer import BusConsumer
@@ -29,6 +30,7 @@ class Runtime:
     consumer: BusConsumer
     overview_scope: Scope
     rca_scope: Scope
+    derived: DerivedStore
 
     def stackers_in(self, scope: Scope) -> list[int]:
         return [n for n in range(1, self.template.stacker_count + 1) if scope.matches(n)]

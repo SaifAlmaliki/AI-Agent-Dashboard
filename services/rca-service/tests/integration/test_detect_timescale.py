@@ -5,7 +5,6 @@ from sqlalchemy import text
 from tests.fixtures.stacker_events import at, batch, point, scripted_fault
 
 from rca.core.clock import SourceClock
-from rca.core.db import create_engine
 from rca.core.lock import DETECT_LOCK_KEY, LockLost, WriterLock
 from rca.ingest.derived_timescale import TimescaleDerivedStore
 from rca.ingest.timescale import TimescaleStore
@@ -14,29 +13,7 @@ from rca.workers.detect_replay import recompute
 
 pytestmark = pytest.mark.integration
 
-TABLES = (
-    "twin.tag_points",
-    "twin.alarm_events",
-    "twin.mode_events",
-    "twin.tag_names",
-    "twin.stops",
-    "twin.incidents",
-    "twin.anomalies",
-)
 RANGE = (at(-200), at(300))
-
-
-@pytest.fixture
-async def engine(database):
-    owner = create_engine(database.owner_url)
-    async with owner.begin() as conn:
-        await conn.execute(text(f"TRUNCATE {', '.join(TABLES)}"))
-    await owner.dispose()
-    engine = create_engine(database.twin_url)
-    try:
-        yield engine
-    finally:
-        await engine.dispose()
 
 
 async def test_the_lock_is_exclusive_and_free_again_after_release(engine):

@@ -15,12 +15,27 @@ from pydantic import TypeAdapter
 from rca.api.app import create_app
 from rca.core.settings import Settings
 from rca.core.template import load_template
+from rca.ingest.derived_memory import InMemoryDerivedStore
 from rca.ingest.hub import StreamMessage
 from rca.ingest.memory import InMemoryStore
 
 SERVICE_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_OUT = SERVICE_ROOT / "openapi.json"
 REF_TEMPLATE = "#/components/schemas/{model}"
+
+
+def _without_null_defaults(node: Any) -> Any:
+    """FastAPI leaves `"default": null` out of the REST schemas; do the same for the stream ones,
+    so a model that is in both compares equal."""
+    if isinstance(node, dict):
+        return {
+            key: _without_null_defaults(value)
+            for key, value in node.items()
+            if not (key == "default" and value is None)
+        }
+    if isinstance(node, list):
+        return [_without_null_defaults(item) for item in node]
+    return node
 
 
 def build_openapi() -> dict[str, Any]:
@@ -30,10 +45,17 @@ def build_openapi() -> dict[str, Any]:
         RCA_DATABASE_URL="postgresql+asyncpg://export:export@localhost/export",
         RCA_SHARED_SECRET="x" * 32,
     )
-    app = create_app(settings, store=InMemoryStore(template), template=template)
+    app = create_app(
+        settings,
+        store=InMemoryStore(template),
+        derived=InMemoryDerivedStore(),
+        template=template,
+    )
     spec = app.openapi()
 
-    stream = TypeAdapter(StreamMessage).json_schema(ref_template=REF_TEMPLATE, mode="serialization")
+    stream = _without_null_defaults(
+        TypeAdapter(StreamMessage).json_schema(ref_template=REF_TEMPLATE, mode="serialization")
+    )
     schemas: dict[str, Any] = spec.setdefault("components", {}).setdefault("schemas", {})
     for name, schema in {**stream.pop("$defs", {}), "StreamMessage": stream}.items():
         if schemas.setdefault(name, schema) != schema:

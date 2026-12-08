@@ -7,12 +7,24 @@ import asyncpg
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import text
 from sqlalchemy.engine import URL, make_url
+
+from rca.core.db import create_engine
 
 SERVICE_ROOT = Path(__file__).resolve().parents[2]
 INFRA_DB = SERVICE_ROOT.parents[1] / "infra" / "db"
 DB_NAME = "blyzk_test"
 PLAIN_DB_NAME = "blyzk_test_plain"
+TWIN_TABLES = (
+    "twin.tag_points",
+    "twin.alarm_events",
+    "twin.mode_events",
+    "twin.tag_names",
+    "twin.stops",
+    "twin.incidents",
+    "twin.anomalies",
+)
 PASSWORDS = {
     "blyzk_owner": "test-owner",
     "twin_app": "test-twin-app",
@@ -120,3 +132,17 @@ def plain_owner_url(database: TestDatabase) -> str:
 def migrated_url(database: TestDatabase) -> str:
     """The RCA service's own login (twin_app), on the migrated database."""
     return database.twin_url
+
+
+@pytest.fixture
+async def engine(database: TestDatabase):
+    """An engine for twin_app on emptied raw and derived tables (only the owner may TRUNCATE)."""
+    owner = create_engine(database.owner_url)
+    async with owner.begin() as conn:
+        await conn.execute(text(f"TRUNCATE {', '.join(TWIN_TABLES)}"))
+    await owner.dispose()
+    engine = create_engine(database.twin_url)
+    try:
+        yield engine
+    finally:
+        await engine.dispose()

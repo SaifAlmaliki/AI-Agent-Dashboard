@@ -58,6 +58,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/anomalies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Anomalies */
+        get: operations["list_anomalies_v1_anomalies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/assets": {
         parameters: {
             query?: never;
@@ -109,6 +126,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Incidents */
+        get: operations["list_incidents_v1_incidents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/incidents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Incident */
+        get: operations["get_incident_v1_incidents__id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/incidents/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Incident
+         * @description The API's only write. rca-detect keeps a dismissal when it updates the incident.
+         */
+        post: operations["dismiss_incident_v1_incidents__id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/meta": {
         parameters: {
             query?: never;
@@ -152,6 +223,23 @@ export interface paths {
         };
         /** Get Series */
         get: operations["get_series_v1_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Stops */
+        get: operations["list_stops_v1_stops_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -245,11 +333,8 @@ export interface components {
              * @enum {string}
              */
             direction: "high" | "low";
-            /**
-             * Ended At
-             * @default null
-             */
-            ended_at: string | null;
+            /** Ended At */
+            ended_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -292,6 +377,11 @@ export interface components {
             /** Stackers */
             stackers: components["schemas"]["StackerSummary"][];
         };
+        /** DismissRequest */
+        DismissRequest: {
+            /** Reason */
+            reason: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -314,31 +404,16 @@ export interface components {
         };
         /** Incident */
         Incident: {
-            /**
-             * Created At
-             * @default null
-             */
-            created_at: string | null;
-            /**
-             * Dismiss Reason
-             * @default null
-             */
-            dismiss_reason: string | null;
-            /**
-             * Dismissed At
-             * @default null
-             */
-            dismissed_at: string | null;
-            /**
-             * Dismissed By
-             * @default null
-             */
-            dismissed_by: string | null;
-            /**
-             * Dismissed By Sub
-             * @default null
-             */
-            dismissed_by_sub: string | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Dismiss Reason */
+            dismiss_reason?: string | null;
+            /** Dismissed At */
+            dismissed_at?: string | null;
+            /** Dismissed By */
+            dismissed_by?: string | null;
+            /** Dismissed By Sub */
+            dismissed_by_sub?: string | null;
             /** Downtime S */
             downtime_s: number;
             /** Ended At */
@@ -371,11 +446,28 @@ export interface components {
             stop_count: number;
             /** Title */
             title: string;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** IncidentDetail */
+        IncidentDetail: {
+            /** Anomalies */
+            anomalies: components["schemas"]["Anomaly"][];
+            incident: components["schemas"]["Incident"];
+            /** Stops */
+            stops: components["schemas"]["Stop"][];
+            /** Timeline */
+            timeline: components["schemas"]["TimelineItem"][];
             /**
-             * Updated At
-             * @default null
+             * Window End
+             * Format: date-time
              */
-            updated_at: string | null;
+            window_end: string;
+            /**
+             * Window Start
+             * Format: date-time
+             */
+            window_start: string;
         };
         /** IncidentMessage */
         IncidentMessage: {
@@ -544,6 +636,58 @@ export interface components {
             /** Tags */
             tags: components["schemas"]["TagInfo"][];
         };
+        /** Stop */
+        Stop: {
+            /**
+             * Alarm Count
+             * @default 0
+             */
+            alarm_count: number;
+            /**
+             * Data Gap
+             * @default false
+             */
+            data_gap: boolean;
+            /** Duration S */
+            duration_s?: number | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /** First Alarm */
+            first_alarm?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Incident Id */
+            incident_id?: string | null;
+            /**
+             * Manual
+             * @default false
+             */
+            manual: boolean;
+            /** Packml Mode */
+            packml_mode: number | null;
+            /** Packml State */
+            packml_state: number | null;
+            /**
+             * Short
+             * @default false
+             */
+            short: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "live" | "replay";
+            /** Stacker */
+            stacker: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
         StreamMessage: components["schemas"]["HelloMessage"] | components["schemas"]["TagsMessage"] | components["schemas"]["AlarmMessage"] | components["schemas"]["ModeMessage"] | components["schemas"]["StateMessage"] | components["schemas"]["IncidentMessage"] | components["schemas"]["AnomalyMessage"] | components["schemas"]["LaggedMessage"];
         /** TagInfo */
         TagInfo: {
@@ -607,6 +751,38 @@ export interface components {
              * @enum {string}
              */
             type: "tags";
+        };
+        /** TimelineItem */
+        TimelineItem: {
+            /** Alarm State */
+            alarm_state?: ("active" | "reset") | null;
+            /** Alert Type */
+            alert_type?: ("alarm" | "warning" | "info") | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Code */
+            code?: number | null;
+            /**
+             * Ignored
+             * @default false
+             */
+            ignored: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "packml" | "mode" | "alarm" | "anomaly" | "stop";
+            /** Label */
+            label: string;
+            /** Station */
+            station: string;
+            /** Tag */
+            tag?: string | null;
+            /** Until */
+            until?: string | null;
         };
         /** TopAlarm */
         TopAlarm: {
@@ -748,6 +924,45 @@ export interface operations {
             };
         };
     };
+    list_anomalies_v1_anomalies_get: {
+        parameters: {
+            query?: {
+                /** @description Only this stacker */
+                stacker?: number | null;
+                /** @description Window ending at the source clock now */
+                hours?: number;
+                /** @description With end: a fixed window, instead of hours */
+                start?: string | null;
+                /** @description With start; at most 30 days after it */
+                end?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Anomaly"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_assets_v1_assets_get: {
         parameters: {
             query?: never;
@@ -828,6 +1043,134 @@ export interface operations {
             };
         };
     };
+    list_incidents_v1_incidents_get: {
+        parameters: {
+            query?: {
+                /** @description Only this stacker */
+                stacker?: number | null;
+                status?: ("open" | "resolved" | "dismissed") | null;
+                /** @description Window ending at the source clock now */
+                hours?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incident"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_incident_v1_incidents__id__get: {
+        parameters: {
+            query?: {
+                /** @description Include alarms the template ignores */
+                show_ignored?: boolean;
+                /** @description Include info alarms */
+                show_info?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentDetail"];
+                };
+            };
+            /** @description No such incident */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_incident_v1_incidents__id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incident"];
+                };
+            };
+            /** @description No such incident */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Already dismissed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     meta_v1_meta_get: {
         parameters: {
             query?: never;
@@ -904,6 +1247,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Series"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_stops_v1_stops_get: {
+        parameters: {
+            query?: {
+                /** @description Only this stacker */
+                stacker?: number | null;
+                /** @description Window ending at the source clock now */
+                hours?: number;
+                /** @description Also stops under the minimum length */
+                include_short?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stop"][];
                 };
             };
             /** @description Validation Error */

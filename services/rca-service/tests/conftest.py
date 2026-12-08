@@ -131,9 +131,21 @@ def derived() -> InMemoryDerivedStore:
 
 
 @pytest.fixture
-def build_app(test_settings: Settings, template: StackerTemplate, store: InMemoryStore, bus):
+def build_app(
+    test_settings: Settings,
+    template: StackerTemplate,
+    store: InMemoryStore,
+    derived: InMemoryDerivedStore,
+    bus,
+):
     def build(settings: Settings | None = None, **overrides) -> FastAPI:
-        kwargs = {"store": store, "bus_source": bus, "template": template, **overrides}
+        kwargs = {
+            "store": store,
+            "derived": derived,
+            "bus_source": bus,
+            "template": template,
+            **overrides,
+        }
         return create_app(settings or test_settings, **kwargs)
 
     return build

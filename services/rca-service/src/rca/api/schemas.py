@@ -1,8 +1,9 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
-from rca.core.models import StackerState
+from rca.core.models import Anomaly, Incident, StackerState, Stop
+from rca.detect.timeline import TimelineItem
 from rca.ingest.store import TagInfo
 
 
@@ -55,3 +56,16 @@ class StackerDetail(_Out):
 class StackerAlarmCount(_Out):
     stacker: int
     count: int
+
+
+class IncidentDetail(_Out):
+    incident: Incident
+    stops: list[Stop]
+    anomalies: list[Anomaly]
+    timeline: list[TimelineItem]
+    window_start: AwareDatetime
+    window_end: AwareDatetime
+
+
+class DismissRequest(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]

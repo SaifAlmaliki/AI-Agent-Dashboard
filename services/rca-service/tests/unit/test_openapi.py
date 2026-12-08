@@ -45,6 +45,11 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/alarms",
         "/v1/alarms/per-stacker",
         "/v1/alarms/top",
+        "/v1/stops",
+        "/v1/incidents",
+        "/v1/incidents/{id}",
+        "/v1/incidents/{id}/dismiss",
+        "/v1/anomalies",
     }
     assert "security" not in spec["paths"]["/v1/health"]["get"]
     assert spec["paths"]["/v1/assets"]["get"]["security"] == [{"HTTPBearer": []}]

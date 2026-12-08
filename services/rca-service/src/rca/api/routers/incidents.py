@@ -1,0 +1,94 @@
+from datetime import UTC, datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query
+
+from rca.api.deps import PrincipalDep, RuntimeDep
+from rca.api.schemas import DismissRequest, IncidentDetail
+from rca.api.windows import Hours, StackerFilter, resolve_window
+from rca.core.models import Incident, IncidentEvent, IncidentStatus
+from rca.detect.timeline import build_timeline, timeline_window
+from rca.ingest.derived import AlreadyDismissed, IncidentNotFound
+from rca.ingest.hub import to_stream_message
+
+router = APIRouter()
+
+DETAIL_ANOMALY_LIMIT = 1000
+DETAIL_ALARM_LIMIT = 5000
+NOT_FOUND = {404: {"description": "No such incident"}}
+
+
+@router.get("/incidents")
+async def list_incidents(
+    runtime: RuntimeDep,
+    stacker: StackerFilter = None,
+    status: IncidentStatus | None = None,
+    hours: Hours = 168,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[Incident]:
+    start, end = resolve_window(runtime, hours)
+    return await runtime.derived.incidents(stacker, status, start, end, limit)
+
+
+@router.get("/incidents/{id}", responses=NOT_FOUND)
+async def get_incident(
+    id: UUID,
+    runtime: RuntimeDep,
+    show_ignored: Annotated[bool, Query(description="Include alarms the template ignores")] = False,
+    show_info: Annotated[bool, Query(description="Include info alarms")] = False,
+) -> IncidentDetail:
+    incident = await runtime.derived.get_incident(id)
+    if incident is None:
+        raise HTTPException(404, detail="incident not found")
+    now = runtime.clock.now()
+    start, end = timeline_window(incident, now)
+    stacker = incident.stacker
+    stops = await runtime.derived.stops_for_incident(id)
+    anomalies = await runtime.derived.anomalies(stacker, start, end, DETAIL_ANOMALY_LIMIT)
+    packml = await runtime.store.points(
+        runtime.stacker_path(stacker), [runtime.template.packml.state_tag], start, end
+    )
+    modes = await runtime.store.modes(stacker, start, end)
+    alarms = await runtime.store.alarms(stacker, start, end, None, DETAIL_ALARM_LIMIT)
+    window_start, window_end, timeline = build_timeline(
+        incident,
+        stops,
+        anomalies,
+        packml,
+        modes,
+        alarms,
+        runtime.template,
+        now,
+        show_ignored=show_ignored,
+        show_info=show_info,
+    )
+    return IncidentDetail(
+        incident=incident,
+        stops=stops,
+        anomalies=anomalies,
+        timeline=timeline,
+        window_start=window_start,
+        window_end=window_end,
+    )
+
+
+@router.post(
+    "/incidents/{id}/dismiss",
+    responses={**NOT_FOUND, 409: {"description": "Already dismissed"}},
+)
+async def dismiss_incident(
+    id: UUID, body: DismissRequest, runtime: RuntimeDep, principal: PrincipalDep
+) -> Incident:
+    """The API's only write. rca-detect keeps a dismissal when it updates the incident."""
+    try:
+        incident = await runtime.derived.dismiss(
+            id, principal.name, principal.sub, body.reason, datetime.now(UTC)
+        )
+    except IncidentNotFound:
+        raise HTTPException(404, detail="incident not found") from None
+    except AlreadyDismissed:
+        raise HTTPException(409, detail="incident is already dismissed") from None
+    event = IncidentEvent(asset_path=runtime.stacker_path(incident.stacker), item=incident)
+    runtime.hub.broadcast(to_stream_message(event))
+    return incident
