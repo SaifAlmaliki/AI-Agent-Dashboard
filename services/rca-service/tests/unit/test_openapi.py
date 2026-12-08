@@ -48,6 +48,8 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/users/{id}/reset-password",
         "/v1/users/{id}/disable",
         "/v1/users/{id}/enable",
+        "/v1/dashboards",
+        "/v1/dashboards/{id}/appearance",
         "/v1/meta",
         "/v1/assets",
         "/v1/assets/{stacker}",

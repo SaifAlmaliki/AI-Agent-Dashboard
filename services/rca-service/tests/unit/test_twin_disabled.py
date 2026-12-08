@@ -27,6 +27,8 @@ async def test_twin_disabled_skips_plant_routes_and_bus(disabled: Settings):
         "/v1/users/{id}/reset-password",
         "/v1/users/{id}/disable",
         "/v1/users/{id}/enable",
+        "/v1/dashboards",
+        "/v1/dashboards/{id}/appearance",
     }
 
     async with app.router.lifespan_context(app):

@@ -4,6 +4,7 @@ import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from sqlalchemy import insert
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from rca.core.db import create_engine
 from rca.db.app_tables import users
 from rca.domains.auth import repository as auth
+from rca.domains.dashboards import repository as dashboards_repository
 from rca.domains.users import repository as users_repository
 
 pytestmark = pytest.mark.integration
@@ -52,7 +54,22 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "users.promote_to_admin": lambda c: users_repository.promote_to_admin(c, "u1", "x"),
     "users.delete_user": lambda c: users_repository.delete_user(c, "u1"),
     "users.browsers_of": lambda c: users_repository.browsers_of(c, "u1"),
+    "dashboards.list_dashboards": lambda c: dashboards_repository.list_dashboards(c, "u1"),
+    "dashboards.insert_dashboard": lambda c: _insert_dashboard(c),
+    "dashboards.set_appearance": lambda c: dashboards_repository.set_appearance(
+        c, "u1", UUID(int=1), {"pattern": "dots"}
+    ),
 }
+
+
+async def _insert_dashboard(conn: AsyncConnection) -> None:
+    """The dashboard needs an owner: a throwaway user, rolled back with the rest."""
+    await conn.execute(
+        insert(users).values(id="smoke-owner", name="S", email="so@example.com", password_hash="x")
+    )
+    await dashboards_repository.insert_dashboard(
+        conn, "smoke-owner", name="N", icon="bot", color="blue", template="blank"
+    )
 
 
 async def _create_session(conn: AsyncConnection) -> None:

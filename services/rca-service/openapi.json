@@ -277,6 +277,38 @@
         "title": "ChangePasswordIn",
         "type": "object"
       },
+      "CreateDashboardIn": {
+        "properties": {
+          "color": {
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "icon": {
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "Icon",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 40,
+            "title": "Name",
+            "type": "string"
+          },
+          "template": {
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "icon",
+          "color",
+          "template"
+        ],
+        "title": "CreateDashboardIn",
+        "type": "object"
+      },
       "CreateUserIn": {
         "properties": {
           "email": {
@@ -310,6 +342,114 @@
           "password"
         ],
         "title": "CreateUserIn",
+        "type": "object"
+      },
+      "DashboardAppearance": {
+        "description": "The user's background and grid settings; mirrors `dashboardAppearanceSchema` in\nlib/widgets/appearance.ts field for field, defaults included.",
+        "properties": {
+          "background": {
+            "default": {
+              "kind": "theme"
+            },
+            "discriminator": {
+              "mapping": {
+                "gradient": "#/components/schemas/GradientBackground",
+                "image": "#/components/schemas/ImageBackground",
+                "solid": "#/components/schemas/SolidBackground",
+                "theme": "#/components/schemas/ThemeBackground"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThemeBackground"
+              },
+              {
+                "$ref": "#/components/schemas/SolidBackground"
+              },
+              {
+                "$ref": "#/components/schemas/GradientBackground"
+              },
+              {
+                "$ref": "#/components/schemas/ImageBackground"
+              }
+            ],
+            "title": "Background"
+          },
+          "compact": {
+            "default": true,
+            "title": "Compact",
+            "type": "boolean"
+          },
+          "pattern": {
+            "default": "none",
+            "enum": [
+              "none",
+              "dots",
+              "grid"
+            ],
+            "title": "Pattern",
+            "type": "string"
+          }
+        },
+        "title": "DashboardAppearance",
+        "type": "object"
+      },
+      "DashboardOut": {
+        "properties": {
+          "appearance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DashboardAppearance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "template": {
+            "title": "Template",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "icon",
+          "color",
+          "template",
+          "appearance",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "DashboardOut",
         "type": "object"
       },
       "DisableIn": {
@@ -357,6 +497,39 @@
         "title": "GeneratedPassword",
         "type": "object"
       },
+      "GradientBackground": {
+        "properties": {
+          "angle": {
+            "maximum": 360.0,
+            "minimum": 0.0,
+            "title": "Angle",
+            "type": "integer"
+          },
+          "from": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "From",
+            "type": "string"
+          },
+          "kind": {
+            "const": "gradient",
+            "title": "Kind",
+            "type": "string"
+          },
+          "to": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "from",
+          "to",
+          "angle"
+        ],
+        "title": "GradientBackground",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -400,6 +573,34 @@
           "states"
         ],
         "title": "HelloMessage",
+        "type": "object"
+      },
+      "ImageBackground": {
+        "description": "`dim` darkens the picture, in percent, so text on it stays readable.",
+        "properties": {
+          "dim": {
+            "maximum": 85.0,
+            "minimum": 0.0,
+            "title": "Dim",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "image",
+            "title": "Kind",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2048,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "url",
+          "dim"
+        ],
+        "title": "ImageBackground",
         "type": "object"
       },
       "Incident": {
@@ -973,6 +1174,26 @@
         "title": "SessionOut",
         "type": "object"
       },
+      "SetAppearanceIn": {
+        "description": "`appearance: null` goes back to the default look.",
+        "properties": {
+          "appearance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DashboardAppearance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "appearance"
+        ],
+        "title": "SetAppearanceIn",
+        "type": "object"
+      },
       "SetRoleIn": {
         "properties": {
           "role": {
@@ -1047,6 +1268,26 @@
           "mustChangePassword"
         ],
         "title": "SignInOut",
+        "type": "object"
+      },
+      "SolidBackground": {
+        "properties": {
+          "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "kind": {
+            "const": "solid",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "color"
+        ],
+        "title": "SolidBackground",
         "type": "object"
       },
       "StackerAlarmCount": {
@@ -1611,6 +1852,21 @@
           "items"
         ],
         "title": "TagsMessage",
+        "type": "object"
+      },
+      "ThemeBackground": {
+        "description": "The app's plain background.",
+        "properties": {
+          "kind": {
+            "const": "theme",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ThemeBackground",
         "type": "object"
       },
       "TimelineItem": {
@@ -2621,6 +2877,133 @@
         "summary": "Sign Out",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/v1/dashboards": {
+      "get": {
+        "operationId": "list_dashboards_v1_dashboards_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DashboardOut"
+                  },
+                  "title": "Response List Dashboards V1 Dashboards Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Dashboards",
+        "tags": [
+          "dashboards"
+        ]
+      },
+      "post": {
+        "operationId": "create_dashboard_v1_dashboards_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDashboardIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Dashboard",
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
+    "/v1/dashboards/{id}/appearance": {
+      "patch": {
+        "operationId": "set_appearance_v1_dashboards__id__appearance_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAppearanceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such dashboard of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Appearance",
+        "tags": [
+          "dashboards"
         ]
       }
     },
