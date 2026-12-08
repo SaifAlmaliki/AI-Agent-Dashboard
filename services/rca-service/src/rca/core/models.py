@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypeGuard
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -166,6 +166,12 @@ BusMessage = Annotated[
     Field(discriminator="kind"),
 ]
 
+
+def is_raw_event(message: BusMessage) -> TypeGuard[TagBatch | AlarmEvent | ModeEvent]:
+    """Raw plant events, as opposed to what rca-detect derives from them or its heartbeat."""
+    return isinstance(message, (TagBatch, AlarmEvent, ModeEvent))
+
+
 __all__ = [
     "ANOMALY_NAMESPACE",
     "INCIDENT_NAMESPACE",
@@ -193,5 +199,6 @@ __all__ = [
     "anomaly_id",
     "derived_source",
     "incident_id",
+    "is_raw_event",
     "stop_id",
 ]

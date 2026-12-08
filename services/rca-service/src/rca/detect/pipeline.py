@@ -140,9 +140,24 @@ class DetectPipeline:
     def skipped(self) -> int:
         return sum(engine.skipped for engine in self._engines.values())
 
+    @property
+    def stackers(self) -> list[int]:
+        return list(self._stackers)
+
+    @property
+    def clock(self) -> SourceClock:
+        return self._clock
+
     def use_clock(self, clock: SourceClock) -> None:
         self._clock = clock
         self._tracker.use_clock(clock)
+
+    def set_emit_window(
+        self, emit_from: dict[int, datetime] | None = None, emit_until: datetime | None = None
+    ) -> None:
+        """Replaces the emit window; no arguments opens it (what the live phase wants)."""
+        self._emit_from = dict(emit_from or {})
+        self._emit_until = emit_until
 
     def feed(self, event: BusEvent) -> DerivedChanges:
         if isinstance(event, TagBatch):
@@ -171,10 +186,12 @@ class DetectPipeline:
     def mark_dismissed(self, incident_id: UUID) -> None:
         self._builder.mark_dismissed(incident_id)
 
-    def seed(self, incident: Incident, stops: list[Stop]) -> None:
+    def seed(self, incident: Incident, stops: list[Stop], *, rewrite: bool = False) -> None:
+        """`rewrite`: the stored rows were deleted, so emit them again when replayed even if they
+        come out unchanged."""
         self._seeded.add(incident.id)
         self._seeded_stops.update(stop.id for stop in stops)
-        self._builder.seed(incident, stops)
+        self._builder.seed(incident, stops, rewrite=rewrite)
 
     def seed_dismissed(self, incidents: list[Incident]) -> None:
         self._builder.seed_dismissed(incidents)

@@ -26,19 +26,19 @@ replace every `REPLACE_ME`:
 | --- | --- | --- |
 | `infra/env/db.env` | `POSTGRES_PASSWORD`, `BLYZK_OWNER_PASSWORD`, `TWIN_APP_PASSWORD`, `BLYZK_APP_PASSWORD` | `db` only |
 | `infra/env/mosquitto.env` | `MOSQUITTO_USERNAME`, `MOSQUITTO_PASSWORD` | `mosquitto` only |
-| `infra/env/migrate.env` | `BLYZK_OWNER_PASSWORD`, `RETENTION_DAYS` | `migrate` only |
-| `infra/env/twin-app.env` | `TWIN_APP_PASSWORD` | `rca-api`, `ingest-mqtt`, `collector-opcua`, `replay` |
+| `infra/env/migrate.env` | `BLYZK_OWNER_PASSWORD` (`RETENTION_DAYS` only matters for a downgrade) | `migrate` only |
+| `infra/env/twin-app.env` | `TWIN_APP_PASSWORD` | `rca-api`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
 | `infra/env/ingest.env` | `MQTT_*`: source broker host, login, TLS files | `ingest-mqtt` only |
 | `infra/env/collector.env` | `OPCUA_*`: security policy, certificates, read-only account | `collector-opcua` only |
 | `infra/env/replay.env` | `REPLAY_BROKER_*`: dev broker login for the replay | `replay` only |
-| `services/rca-service/.env` | non-secret settings, `RCA_SHARED_SECRET` (at least 32 characters; also `RCA_SHARED_SECRET` in the Next.js `.env`), `BUS_*` (dev broker login of the internal bus) | `rca-api`, `ingest-mqtt`, `collector-opcua`, `replay` |
+| `services/rca-service/.env` | non-secret settings, `RCA_SHARED_SECRET` (at least 32 characters; also `RCA_SHARED_SECRET` in the Next.js `.env`), `BUS_*` (dev broker login of the internal bus), `RETENTION_DAYS` | `rca-api`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
 
 The source credentials (plant broker, OPC UA account) are kept out of `services/rca-service/.env` on purpose: `rca-api` is the
 container the browser talks to, and it never needs them.
 
 The same value must appear in these places: `BLYZK_OWNER_PASSWORD` in `db.env` and `migrate.env`; `TWIN_APP_PASSWORD` in
 `db.env` and `twin-app.env`; the dev broker password in `mosquitto.env` and in `MQTT_PASSWORD` (`ingest.env`, dev profile), `REPLAY_BROKER_PASSWORD`
-(`replay.env`) and `BUS_PASSWORD` (`.env`); `RETENTION_DAYS` in `migrate.env` and `.env`.
+(`replay.env`) and `BUS_PASSWORD` (`.env`).
 
 Generate a value with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Use URL-safe characters for the
 database passwords (the init script rejects anything else), because they end up inside database URLs. The placeholder
@@ -55,7 +55,7 @@ scripts\dev-replay.ps1            # Windows: starts the stack and the CSV replay
 
 or on Linux/macOS from `services/rca-service`: `make replay`. Both run the same steps:
 
-1. `docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt`
+1. `docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect`
 2. `docker compose --profile replay up -d --build replay`
 
 Check it:
@@ -78,6 +78,7 @@ The Next.js app runs on the host (`npm run dev`) and reads `RCA_API_URL`, `RCA_W
 | `migrate` | | One-shot `alembic upgrade heads` as `blyzk_owner`. Two independent branches: `twin` (`0001`, plant tables in schema `twin`, needs TimescaleDB) and `app` (`0002`, app tables in `public`, plain Postgres). The only login that can change the schema. |
 | `rca-api` | | FastAPI on `127.0.0.1:8080`. |
 | `ingest-mqtt` | | Subscribes to the source broker (read-only), writes time series, publishes events on the internal bus. |
+| `rca-detect` | | The only writer of stops, incidents and anomalies (schema `twin`). Takes the advisory lock, catches up on the stored events after a start, then follows the internal bus and publishes incidents, anomalies and a heartbeat on it. Runs the retention job every hour. No ports; only one instance can run (see "Detection"). |
 | `replay` | `replay` | Plays the CSV export into the dev broker. |
 | `opcua-sim`, `collector-opcua` | `opcua` | IndustriAgents mock plant on `127.0.0.1:4840` and the read-only collector pointed at it. |
 
@@ -112,12 +113,38 @@ Every event is tagged with its source, and `/v1/meta` reports `source_mode`.
 - Stop it with `docker compose --profile replay stop replay`. To replay from the start, empty only the plant tables, then run the script again:
 
   ```powershell
-  docker compose exec db psql -U postgres -d blyzk -c "TRUNCATE twin.tag_points, twin.alarm_events, twin.mode_events, twin.tag_names"
+  docker compose exec db psql -U postgres -d blyzk -c "TRUNCATE twin.tag_points, twin.alarm_events, twin.mode_events, twin.tag_names, twin.stops, twin.incidents, twin.anomalies"
   ```
 
-  or `make reset-twin` on Linux/macOS, then **restart rca-api** (`docker compose restart rca-api`): it keeps stacker states and the replay clock in memory, so without a restart the tiles show the old states until new events arrive. Users, dashboards and agents stay. **Never `docker compose down -v` for this: it deletes the app data too.**
+  or `make reset-twin` on Linux/macOS (it also restarts both services), then **restart rca-detect and rca-api** (`docker compose restart rca-detect rca-api`): they keep stacker states, the replay clock and open incidents in memory, so without a restart the tiles show the old states until new events arrive and old incidents come back. Dismissals are deleted with the incidents. Users, dashboards and agents stay. **Never `docker compose down -v` for this: it deletes the app data too.**
 
 Run the steps by hand with uv (stack must be up): `uv run python -m rca.connectors.replay prepare --csv <csv> --out data/replay/stacking.parquet`, then `... play --file data/replay/stacking.parquet --speed 10`. The host reaches the broker on `127.0.0.1:1883`, so set `REPLAY_BROKER_HOST=127.0.0.1` for that.
+
+## Detection (rca-detect)
+
+`rca-detect` is the only process that writes `twin.stops`, `twin.incidents` and `twin.anomalies`; rca-api only reads them
+(and writes one thing: a dismissal). It holds a Postgres advisory lock (key `0x52434144`) for as long as it runs, so a second
+instance, or a recompute, cannot write at the same time. If it loses the lock connection it exits and Docker restarts it.
+
+- **Start-up:** it replays the stored events since the newest stored stop (or an hour before the last event of a stacker without
+  stops), so a stop that happened while it was down is recorded, then follows the bus. Events that arrived during the catch-up
+  are fed afterwards; duplicates are dropped.
+- **Heartbeat** on the bus every 30 s (not stored). A `detect_stats` line is logged every 60 s.
+- **Retention** runs every hour: raw data, stops, incidents and anomalies older than `RETENTION_DAYS` (30) **of source time**
+  are dropped. In replay mode that is the newest replayed event, and nothing is deleted before the first event was seen.
+- **Recompute** rebuilds one stacker's stops, incidents and anomalies for a time range from the stored events, for example after
+  a change of `config/stacker.yaml`. Stop rca-detect first, so the lock is free:
+
+  ```powershell
+  docker compose stop rca-detect
+  docker compose run --rm rca-detect python -m rca.workers.detect recompute --stacker 7 --from 2026-11-19T00:00:00Z --to 2026-11-19T06:00:00Z
+  docker compose start rca-detect
+  ```
+
+  Use `run`, not `exec`: the container entrypoint builds the database URL, and `exec` skips it. It prints the number of stops, short stops, incidents and anomalies it wrote and how many dismissed incidents it kept
+  (same first stop, so same id) or dropped (their events are gone). While rca-detect runs it prints
+  `stop rca-detect first (docker compose stop rca-detect)` and exits with code 2. Nothing is published on the bus, so
+  restart rca-api afterwards if the UI should show the new rows at once.
 
 ## Environment variables
 
@@ -135,7 +162,7 @@ the file named in the table under "What runs": `MQTT_*` in `infra/env/ingest.env
 | `TWIN_SOURCE_MODE` | `live` in code, `replay` in `.env.example` | `live` or `replay`. |
 | `TWIN_OVERVIEW_SCOPE` | `stacking:*` | Stackers shown on the overview. |
 | `TWIN_RCA_SCOPE` | `stacking:7` | Stacker with full process values and detail page. |
-| `RETENTION_DAYS` | `30` | Days of time series kept. Applied when the migration runs. |
+| `RETENTION_DAYS` | `30` | Days of raw data, stops, incidents and anomalies kept. `rca-detect` applies it every hour on the source clock (replay: the newest replayed event, and nothing is deleted before the first event has been seen). Lives in `.env`; `migrate.env` reads it only to re-create the old retention policies on a downgrade. |
 | `FRESHNESS_S` | `300` | Seconds after which a signal counts as stale. |
 | `MQTT_HOST` | unset | Source broker host. Unset means no broker. |
 | `MQTT_PORT` | `1883` | Source broker port. |
@@ -232,7 +259,7 @@ The token lives 60 seconds. Roles: `admin`, `engineer`, `operator`, `member`. Fr
 ## Database migrations
 
 Alembic is the only migration tool (`alembic/versions/`). From the repository root: `npm run db:migrate`
-(`docker compose run --rm migrate`). Or on the host, with the owner login in your shell:
+(`docker compose run --rm migrate`). The migrations are baked into the image, so after you add or change one rebuild it first: `docker compose run --rm --build migrate`. Or on the host, with the owner login in your shell:
 `$env:MIGRATION_DATABASE_URL = "postgresql+asyncpg://blyzk_owner:<password>@127.0.0.1:5432/blyzk"; uv run alembic upgrade heads`.
 
 There are two independent branches, so `upgrade head` (singular) refuses to run. Use `heads` for both, `app@head` for the app
@@ -248,7 +275,7 @@ From `services/rca-service` (GNU make; on Windows run the commands shown):
 
 | Target | Command |
 | --- | --- |
-| `make up` / `make down` | `docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt` / `docker compose --profile replay --profile opcua down` |
+| `make up` / `make down` | `docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect` / `docker compose --profile replay --profile opcua down` |
 | `make test` | `uv run pytest tests/unit -q` |
 | `make test-int` | `uv run pytest -m integration -q` |
 | `make replay-prepare` | `uv run python -m rca.connectors.replay prepare ...` |
@@ -271,6 +298,7 @@ Integration tests need Docker services and these variables (skipped when unset):
 - **`rca-api` exits with `RCA_SHARED_SECRET ... at least 32 characters`**: the placeholder is still there. Generate a real secret.
 - **`password authentication failed for user "twin_app"` (or `blyzk_owner`)**: the volume was created with an older password, or the password differs between `db.env` and `twin-app.env` / `migrate.env`. See the note under "What runs".
 - **`/v1/assets` shows everything `unconfirmed`**: the replay has not reached those stackers yet, or no PackML message arrived within 300 s of source time. Wait, or raise `REPLAY_SPEED`. Check `docker compose logs ingest-mqtt` for the `ingest_stats` lines (`received`, `skipped`, `written`).
+- **Incidents stay empty or stop growing**: check `docker logs --tail 50 ai-agentic-dashboard-rca-detect-1`. `detect_started` is logged first, then `detect_caught_up`, then `detect_stats` every 60 s (`received`, `fed`, `duplicates`, `skipped`, `written`, `write_dropped`). A `detect_task_died` line means the worker exited and Docker restarts it.
 - **`docker compose logs` seems to hang** on Windows PowerShell: use `docker logs --tail 50 <container>` instead.
 - **Replay: `refusing to replay`**: `TWIN_SOURCE_MODE` is not `replay`, or `REPLAY_BROKER_HOST` is not a local broker (or equals `MQTT_LIVE_HOST`).
 - **Replay: `prepare` fails or takes very long**: it reads the whole 5 GB CSV. It needs about 4 GB of free memory and disk space for temporary files next to the Parquet file.

@@ -3,7 +3,19 @@ from datetime import UTC, datetime
 import aiomqtt
 import pytest
 
-from rca.core.models import AlarmEvent, ModeEvent, TagBatch, TagPoint
+from rca.core.models import (
+    AlarmEvent,
+    Anomaly,
+    AnomalyEvent,
+    HeartbeatEvent,
+    Incident,
+    IncidentEvent,
+    ModeEvent,
+    TagBatch,
+    TagPoint,
+    anomaly_id,
+    incident_id,
+)
 from rca.core.settings import Settings
 from rca.ingest import bus
 from rca.ingest.bus import BusPublisher, bus_subscribe, bus_topic
@@ -62,6 +74,49 @@ def test_bus_topic_for_each_kind():
         source="mqtt",
     )
     assert bus_topic(mode) == "twin/v1/de.sz/cp/stacking/7/mode"
+
+
+def test_bus_topic_for_derived_kinds():
+    incident = Incident(
+        id=incident_id(7, TS),
+        stacker=7,
+        title="Stop on stacker 07",
+        started_at=TS,
+        ended_at=None,
+        downtime_s=0.0,
+        stop_count=1,
+        manual=False,
+        status="open",
+        source="live",
+    )
+    anomaly = Anomaly(
+        id=anomaly_id(7, "tension", "zscore", TS),
+        stacker=7,
+        asset_path="de.sz/cp/stacking/7/E",
+        tag="tension",
+        detector="zscore",
+        started_at=TS,
+        peak=1.0,
+        score=5.0,
+        direction="high",
+        source="live",
+    )
+    assert (
+        bus_topic(IncidentEvent(asset_path="de.sz/cp/stacking/7", item=incident))
+        == "twin/v1/de.sz/cp/stacking/7/incident"
+    )
+    assert bus_topic(AnomalyEvent(item=anomaly)) == "twin/v1/de.sz/cp/stacking/7/E/anomaly"
+    assert bus_topic(HeartbeatEvent(sent_at=TS)) == "twin/v1/detect/heartbeat"
+
+
+async def test_subscribe_yields_derived_messages(monkeypatch):
+    heartbeat = HeartbeatEvent(sent_at=TS)
+    _FakeClient.connects = 0
+    _FakeClient.script = [[heartbeat.model_dump_json().encode()]]
+    monkeypatch.setattr(bus.aiomqtt, "Client", _FakeClient)
+    events = bus_subscribe(settings())
+    assert await anext(events) == heartbeat
+    await events.aclose()
 
 
 def test_publisher_refuses_the_source_broker_in_live_mode():

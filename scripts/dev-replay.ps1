@@ -51,7 +51,7 @@ if ($unfinished) {
     exit 1
 }
 
-docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt
+docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $env:REPLAY_SPEED = "$Speed"

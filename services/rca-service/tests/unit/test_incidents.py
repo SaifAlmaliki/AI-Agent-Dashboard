@@ -352,6 +352,36 @@ def test_seed_twice_replaces_the_group(rig: Rig, builder: IncidentBuilder):
     assert builder._by_incident == {} and builder._by_stop == {}
 
 
+def test_a_seeded_stop_that_comes_out_unchanged_is_not_emitted(rig: Rig, builder: IncidentBuilder):
+    stop = make_stop(0, 40)
+    builder.seed(stored_incident(0, 40), [stop])
+
+    result = rig.ended(stop)
+
+    assert result.stops == [] and result.incidents == []
+
+
+def test_a_rewrite_seed_emits_stop_and_incident_once_even_when_unchanged(
+    rig: Rig, builder: IncidentBuilder
+):
+    stop = make_stop(0, 40)
+    builder.seed(stored_incident(0, 40), [stop], rewrite=True)
+
+    first = rig.ended(stop)
+    again = rig.ended(stop)
+
+    assert [s.id for s in first.stops] == [stop.id]
+    assert [i.id for i in first.incidents] == [incident_id(7, stop.started_at)]
+    assert again.stops == [] and again.incidents == []
+
+
+def test_a_rewrite_seed_that_is_never_replayed_emits_nothing(rig: Rig, builder: IncidentBuilder):
+    builder.seed(stored_incident(0, 40), [make_stop(0, 40)], rewrite=True)
+
+    assert rig.tick(60).incidents == []
+    assert builder._rewrite == {incident_id(7, at(0)), stop_id(7, at(0))}
+
+
 def test_seed_without_stops_is_skipped_with_a_warning(builder: IncidentBuilder):
     with capture_logs() as logs:
         builder.seed(stored_incident(0, 40), [])

@@ -8,24 +8,29 @@ import structlog
 from pydantic import TypeAdapter, ValidationError
 
 from rca.core.local_only import require_local_broker
-from rca.core.models import BusEvent, TagBatch
+from rca.core.models import AnomalyEvent, BusMessage, HeartbeatEvent, TagBatch
 from rca.core.settings import Settings
 
 TOPIC_ROOT = "twin/v1"
 SUBSCRIPTION = f"{TOPIC_ROOT}/#"
+HEARTBEAT_TOPIC = f"{TOPIC_ROOT}/detect/heartbeat"
 BACKOFF_START_S = 1
 BACKOFF_MAX_S = 30
 
 log = structlog.get_logger()
-_event_adapter: TypeAdapter[BusEvent] = TypeAdapter(BusEvent)
+_event_adapter: TypeAdapter[BusMessage] = TypeAdapter(BusMessage)
 
 
-def bus_topic(event: BusEvent) -> str:
+def bus_topic(event: BusMessage) -> str:
     if isinstance(event, TagBatch):
         if not event.items:
             raise ValueError("an empty TagBatch has no topic")
         stacker_path = "/".join(event.items[0].asset_path.split("/")[:4])
         return f"{TOPIC_ROOT}/{stacker_path}/tags"
+    if isinstance(event, HeartbeatEvent):
+        return HEARTBEAT_TOPIC
+    if isinstance(event, AnomalyEvent):
+        return f"{TOPIC_ROOT}/{event.item.asset_path}/{event.kind}"
     return f"{TOPIC_ROOT}/{event.asset_path}/{event.kind}"
 
 
@@ -60,7 +65,7 @@ class BusPublisher:
         if client is not None:
             await client.__aexit__(*exc_info)
 
-    async def send(self, events: Sequence[BusEvent]) -> None:
+    async def send(self, events: Sequence[BusMessage]) -> None:
         if self._client is None:
             raise RuntimeError("BusPublisher must be used as an async context manager")
         for event in events:
@@ -74,8 +79,8 @@ async def bus_subscribe(
     *,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     on_status: Callable[[bool], None] | None = None,
-) -> AsyncIterator[BusEvent]:
-    """Yield bus events forever; `on_status(True/False)` reports subscribed / not connected."""
+) -> AsyncIterator[BusMessage]:
+    """Yield bus messages forever; `on_status(True/False)` reports subscribed / not connected."""
 
     def report(connected: bool) -> None:
         if on_status is not None:

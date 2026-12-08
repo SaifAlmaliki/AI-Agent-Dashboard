@@ -13,15 +13,17 @@ up:
 	@for f in $(ENV_FILES); do test -f $$f || { cp $$f.example $$f; echo "Created $$f from $$f.example"; }; done; \
 	todo=$$(grep -l '^[^#]*REPLACE_ME' $(ENV_FILES) || true); \
 	if [ -n "$$todo" ]; then echo "Replace every REPLACE_ME in: $$todo (see the comments in each file), then run make up again."; exit 1; fi
-	$(COMPOSE) up -d --build db mosquitto migrate rca-api ingest-mqtt
+	$(COMPOSE) up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect
 
 down:
 	$(COMPOSE) --profile replay --profile opcua down
 
 # Empties only the plant tables (schema twin), so a replay can start from the beginning. The app tables
 # (users, dashboards, agents, ...) stay. Never use `down -v` for this: it deletes the whole database volume.
+# rca-detect and rca-api keep state in memory, so they restart afterwards.
 reset-twin:
-	$(COMPOSE) exec -T db psql -U postgres -d blyzk -c "TRUNCATE twin.tag_points, twin.alarm_events, twin.mode_events, twin.tag_names"
+	$(COMPOSE) exec -T db psql -U postgres -d blyzk -c "TRUNCATE twin.tag_points, twin.alarm_events, twin.mode_events, twin.tag_names, twin.stops, twin.incidents, twin.anomalies"
+	$(COMPOSE) restart rca-detect rca-api
 
 test:
 	uv run pytest tests/unit -q

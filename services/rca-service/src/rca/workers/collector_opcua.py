@@ -1,19 +1,15 @@
-import asyncio
-import signal
-import sys
-import warnings
 from pathlib import Path
 
 import structlog
 
 from rca.connectors.opcua import NodeMap, OpcuaPointParser, OpcuaSource
 from rca.core.db import create_engine
-from rca.core.logging import configure_logging
-from rca.core.settings import Settings, get_settings
+from rca.core.settings import Settings
 from rca.core.template import load_template
 from rca.ingest.bus import BusPublisher
 from rca.ingest.timescale import TimescaleStore
 from rca.workers.ingest_mqtt import IngestWorker
+from rca.workers.runtime import run_main, run_until_signalled
 
 log = structlog.get_logger()
 
@@ -35,11 +31,6 @@ async def run(settings: Settings) -> int:
         TimescaleStore(engine, template),
         lambda: BusPublisher(settings),
     )
-    task = asyncio.create_task(worker.run())
-    if sys.platform != "win32":
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, task.cancel)
     log.info(
         "opcua_collector_started",
         endpoint=settings.OPCUA_ENDPOINT,
@@ -47,26 +38,14 @@ async def run(settings: Settings) -> int:
         security_policy=settings.OPCUA_SECURITY_POLICY,
     )
     try:
-        await task
-    except asyncio.CancelledError:
-        pass
+        await run_until_signalled(worker.run())
     finally:
         await engine.dispose()
     return 0
 
 
 def main() -> None:
-    if sys.platform == "win32":
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-    settings = get_settings()
-    configure_logging(settings.LOG_LEVEL)
-    try:
-        code = asyncio.run(run(settings))
-    except KeyboardInterrupt:
-        code = 0
-    sys.exit(code)
+    run_main(run)
 
 
 if __name__ == "__main__":

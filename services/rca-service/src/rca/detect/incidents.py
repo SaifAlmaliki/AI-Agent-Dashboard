@@ -68,6 +68,7 @@ class IncidentBuilder:
         self._pending: dict[int, Stop] = {}
         self._dismissal: dict[UUID, dict[str, Any]] = {}
         self._orphaned: dict[UUID, datetime] = {}
+        self._rewrite: set[UUID] = set()
         self._seen: datetime | None = None
 
     def on_stop(self, change: StopChange, now: datetime) -> BuilderResult:
@@ -125,10 +126,12 @@ class IncidentBuilder:
         if group is not None:
             group.incident = group.incident.model_copy(update=self._dismissal[incident_id])
 
-    def seed(self, incident: Incident, stops: list[Stop]) -> None:
+    def seed(self, incident: Incident, stops: list[Stop], *, rewrite: bool = False) -> None:
         """Load a stored incident with its stored stops, replacing any group with the same id.
         A dismissed incident seeded this way keeps absorbing exactly its own stops when they are
-        replayed, and nothing that started later. An incident whose stops were purged is skipped."""
+        replayed, and nothing that started later. An incident whose stops were purged is skipped.
+        With `rewrite` (the stored rows were deleted) the first replay of each stop, and of the
+        incident, is returned even when it equals the stored copy."""
         if incident.status == "dismissed":
             self.seed_dismissed([incident])
         if not stops:
@@ -142,6 +145,8 @@ class IncidentBuilder:
             for s in sorted(stops, key=lambda s: s.started_at)
         }
         self._register(_Group(incident=incident, stops=linked))
+        if rewrite:
+            self._rewrite.update((incident.id, *linked))
 
     def seed_dismissed(self, incidents: list[Incident]) -> None:
         """Mark incidents dismissed whose stops are not known (they are then emitted dismissed
@@ -203,10 +208,12 @@ class IncidentBuilder:
         self, group: _Group, stop: Stop, now: datetime, result: BuilderResult
     ) -> None:
         linked = stop.model_copy(update={"incident_id": group.incident.id})
-        if linked != group.stops[stop.id]:
+        if linked != group.stops[stop.id] or stop.id in self._rewrite:
             group.stops[stop.id] = linked
             result.stops.append(linked)
-        self._apply(group, now, result)
+            self._rewrite.discard(stop.id)
+        self._apply(group, now, result, force=group.incident.id in self._rewrite)
+        self._rewrite.discard(group.incident.id)
 
     def _add_stop(self, group: _Group, stop: Stop, result: BuilderResult) -> None:
         linked = stop.model_copy(update={"incident_id": group.incident.id})
@@ -268,8 +275,10 @@ class IncidentBuilder:
     def _unregister(self, group: _Group) -> None:
         self._groups[group.stacker] = [g for g in self._groups[group.stacker] if g is not group]
         del self._by_incident[group.incident.id]
+        self._rewrite.discard(group.incident.id)
         for stop_id in group.stops:
             del self._by_stop[stop_id]
+            self._rewrite.discard(stop_id)
 
     def _forget(self, group: _Group) -> None:
         self._unregister(group)

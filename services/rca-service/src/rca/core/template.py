@@ -169,6 +169,9 @@ class StackerTemplate(BaseModel):
     alarm_ignore: list[AlarmIgnoreRule] = Field(default_factory=list)
     anomaly: AnomalyConfig = Field(default_factory=_default_anomaly)
 
+    def stacker_path(self, number: int) -> str:
+        return f"{self.site}/cp/stacking/{number}"
+
     def ignore_reason(self, alert_number: int, text: str) -> str | None:
         for rule in self.alarm_ignore:
             if rule.matches(alert_number, text):

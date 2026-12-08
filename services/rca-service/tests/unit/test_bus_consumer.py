@@ -5,6 +5,7 @@ import pytest
 from tests.fixtures.events import T0, alarm, point, tags
 
 from rca.core.clock import SourceClock
+from rca.core.models import HeartbeatEvent
 from rca.detect.state import StateTracker
 from rca.ingest.hub import AlarmMessage, StateMessage, StreamFilter, StreamHub, TagsMessage
 from rca.ingest.store import StateInputs
@@ -45,6 +46,21 @@ async def test_events_reach_the_tracker_and_the_hub(bus, parts):
         await consumer.stop()
     assert kinds == [TagsMessage, AlarmMessage, StateMessage]
     assert tracker.snapshot()[6].active_alarms == 1
+    assert clock.now() == T0 + timedelta(seconds=1)
+
+
+async def test_derived_messages_are_skipped_until_the_api_serves_them(bus, parts):
+    clock, tracker, _, queue = parts
+    consumer = consumer_for(bus, parts)
+    consumer.start()
+    try:
+        await bus.push(HeartbeatEvent(sent_at=T0))
+        await bus.push(alarm(10, T0 + timedelta(seconds=1)))
+        message = await asyncio.wait_for(queue.get(), 2)
+    finally:
+        await consumer.stop()
+    assert isinstance(message, AlarmMessage)
+    assert consumer.event_errors == 0
     assert clock.now() == T0 + timedelta(seconds=1)
 
 

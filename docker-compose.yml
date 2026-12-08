@@ -3,7 +3,7 @@
 # services/rca-service/.env, then replace every REPLACE_ME (scripts/dev-replay.ps1 and `make up` do the copy).
 # The Next.js app runs on the host (npm run dev) in Phase 1.
 #
-#   docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt
+#   docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect
 #   docker compose --profile replay up -d --build replay      # feed the CSV export at REPLAY_SPEED
 #   docker compose --profile opcua up -d --build opcua-sim collector-opcua
 #
@@ -12,7 +12,7 @@
 #   db          infra/env/db.env          superuser and role passwords
 #   mosquitto   infra/env/mosquitto.env   broker login
 #   migrate     infra/env/migrate.env     blyzk_owner password
-#   rca-api, ingest-mqtt, collector-opcua, replay
+#   rca-api, rca-detect, ingest-mqtt, collector-opcua, replay
 #               infra/env/twin-app.env    twin_app password
 #               services/rca-service/.env settings, RCA_SHARED_SECRET, BUS_* (no database password, no source credentials)
 #   ingest-mqtt     infra/env/ingest.env      source broker login and TLS (MQTT_*)
@@ -117,6 +117,18 @@ services:
       - services/rca-service/.env
       - infra/env/twin-app.env
       - infra/env/ingest.env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mosquitto:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # The only writer of stops, incidents and anomalies; one instance at a time (Postgres advisory lock). No source
+  # credentials and no ports. To recompute a range, stop it first: docker compose stop rca-detect (see the README).
+  rca-detect:
+    <<: *rca-service
+    command: ["python", "-m", "rca.workers.detect"]
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -12,7 +12,7 @@ from rca.api.routers import alarms, assets, health, meta, series, stream, tags
 from rca.core.clock import SourceClock
 from rca.core.db import create_engine
 from rca.core.logging import configure_logging
-from rca.core.models import BusEvent, StackerState
+from rca.core.models import BusMessage, StackerState
 from rca.core.settings import Settings, get_settings
 from rca.core.template import Scope, StackerTemplate, load_template
 from rca.detect.state import StateTracker
@@ -45,7 +45,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     store: TimeSeriesStore | None = None,
-    bus_source: AsyncIterator[BusEvent] | None = None,
+    bus_source: AsyncIterator[BusMessage] | None = None,
     template: StackerTemplate | None = None,
 ) -> FastAPI:
     """Build the API. Tests inject an `InMemoryStore` and a fake async iterator as `bus_source`;
@@ -64,11 +64,11 @@ def create_app(
     hub = StreamHub()
     if bus_source is None:
 
-        def source(on_status: StatusCallback) -> AsyncIterator[BusEvent]:
+        def source(on_status: StatusCallback) -> AsyncIterator[BusMessage]:
             return bus_subscribe(settings, on_status=on_status)
     else:
 
-        def source(_on_status: StatusCallback) -> AsyncIterator[BusEvent]:
+        def source(_on_status: StatusCallback) -> AsyncIterator[BusMessage]:
             return bus_source
 
     async def warm() -> list[StackerState]:

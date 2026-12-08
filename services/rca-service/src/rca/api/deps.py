@@ -34,7 +34,7 @@ class Runtime:
         return [n for n in range(1, self.template.stacker_count + 1) if scope.matches(n)]
 
     def stacker_path(self, number: int) -> str:
-        return f"{self.template.site}/cp/stacking/{number}"
+        return self.template.stacker_path(number)
 
     def window_end(self) -> datetime:
         """One microsecond past source-clock 'now', so an event stamped exactly 'now'

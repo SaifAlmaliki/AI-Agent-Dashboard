@@ -1,15 +1,22 @@
 import random
 
 import pytest
-from tests.fixtures.stacker_events import alarm, at, batch, mode, point
+from tests.fixtures.stacker_events import (
+    STATE,
+    TENSION,
+    alarm,
+    at,
+    batch,
+    mode,
+    packml,
+    point,
+    scripted_fault,
+)
 
 from rca.core.clock import SourceClock
 from rca.core.models import Anomaly, BusEvent, Incident, Stop, incident_id, stop_id
 from rca.core.template import AnomalyConfig, AnomalyRule, Scope, StackerTemplate
 from rca.detect.pipeline import DerivedChanges, DetectPipeline
-
-STATE = "machine_packml_state"
-TENSION = "e_stacking_separator_tension"
 
 
 def make(
@@ -19,10 +26,6 @@ def make(
     **window,
 ) -> DetectPipeline:
     return DetectPipeline(template, clock, 300, Scope.parse(scope), **window)
-
-
-def packml(state: int, seconds: float, stacker: int = 7):
-    return batch(point(STATE, state, at(seconds), stacker))
 
 
 def run(pipeline: DetectPipeline, *events: BusEvent) -> DerivedChanges:
@@ -37,19 +40,6 @@ def zscore_template(template: StackerTemplate) -> StackerTemplate:
     rule = AnomalyRule(tag_pattern=".*", ewma=None)
     config = AnomalyConfig(exclude_patterns=template.anomaly.exclude_patterns, rules=[rule])
     return template.model_copy(update={"anomaly": config})
-
-
-def scripted_fault() -> list[BusEvent]:
-    """Running, 70 calm tension samples, a x3 drift for 3 samples, back to normal, an alarm, a
-    stop at 0 that restarts at 45."""
-    rng = random.Random(1)
-    calm = [rng.gauss(10.0, 0.1) for _ in range(80)]
-    events: list[BusEvent] = [packml(6, -100)]
-    for i, value in enumerate(calm):
-        drifted = value * 3 if 70 <= i < 73 else value
-        events.append(batch(point(TENSION, drifted, at(-99 + i))))
-    events += [alarm(51176, at(-5)), packml(2, 0), packml(6, 45)]
-    return events
 
 
 def open_anomaly(pipeline: DetectPipeline, *, counter_fallback: bool = False) -> Anomaly:
@@ -570,3 +560,17 @@ def test_derived_changes_merge_keeps_the_latest_copy_in_first_position(template,
     assert [s.ended_at for s in merged.stops] == [at(45)]
     assert DerivedChanges().empty
     assert not merged.empty
+
+
+def test_the_emit_window_can_be_replaced_and_reopened(template, clock):
+    closed = make(template, clock, emit_from={7: at(1000)})
+    assert closed.stackers == [7] and closed.clock is clock
+    assert run(closed, *scripted_fault()).incidents == ()  # the fault is before the window
+
+    reopened = make(template, SourceClock("replay"), emit_from={7: at(1000)})
+    reopened.set_emit_window()
+    assert len(run(reopened, *scripted_fault()).incidents) == 1
+
+    narrowed = make(template, SourceClock("replay"))
+    narrowed.set_emit_window({7: at(-1000)}, emit_until=at(10))
+    assert [i.started_at for i in run(narrowed, *scripted_fault()).incidents] == [at(0)]

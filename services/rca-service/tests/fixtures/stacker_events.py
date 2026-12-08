@@ -1,10 +1,13 @@
 """Builders for the state tracker and stop detector tests: PackML/counter points, alarms, modes."""
 
+import random
 from datetime import UTC, datetime, timedelta
 
-from rca.core.models import AlarmEvent, ModeEvent, TagBatch, TagPoint
+from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
 
 T0 = datetime(2026, 5, 4, 8, 0, 0, tzinfo=UTC)
+STATE = "machine_packml_state"
+TENSION = "e_stacking_separator_tension"
 
 
 def asset(stacker: int = 7) -> str:
@@ -64,3 +67,20 @@ def mode(name: str, ts: datetime, state: str = "activated", stacker: int = 7) ->
         timestamp=ts,
         source="replay",
     )
+
+
+def packml(state: int, seconds: float, stacker: int = 7) -> TagBatch:
+    return batch(point(STATE, state, at(seconds), stacker))
+
+
+def scripted_fault() -> list[BusEvent]:
+    """Running, 70 calm tension samples, a x3 drift for 3 samples, back to normal, an alarm, a
+    stop at 0 that restarts at 45."""
+    rng = random.Random(1)
+    calm = [rng.gauss(10.0, 0.1) for _ in range(80)]
+    events: list[BusEvent] = [packml(6, -100)]
+    for i, value in enumerate(calm):
+        drifted = value * 3 if 70 <= i < 73 else value
+        events.append(batch(point(TENSION, drifted, at(-99 + i))))
+    events += [alarm(51176, at(-5)), packml(2, 0), packml(6, 45)]
+    return events

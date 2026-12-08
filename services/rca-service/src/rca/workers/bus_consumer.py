@@ -4,7 +4,7 @@ from typing import Any
 
 import structlog
 
-from rca.core.models import BusEvent, StackerState
+from rca.core.models import BusMessage, StackerState, is_raw_event
 from rca.detect.state import StateTracker
 from rca.ingest.hub import StateMessage, StreamHub, to_stream_message
 
@@ -16,7 +16,7 @@ WARM_RETRY_MAX_S = 30.0
 log = structlog.get_logger()
 
 StatusCallback = Callable[[bool], None]
-BusSourceFactory = Callable[[StatusCallback], AsyncIterator[BusEvent]]
+BusSourceFactory = Callable[[StatusCallback], AsyncIterator[BusMessage]]
 WarmCallback = Callable[[], Awaitable[list[StackerState]]]
 
 
@@ -147,7 +147,9 @@ class BusConsumer:
             if aclose is not None:
                 await aclose()
 
-    def _handle(self, event: BusEvent) -> None:
+    def _handle(self, event: BusMessage) -> None:
+        if not is_raw_event(event):
+            return  # derived incidents, anomalies and the heartbeat are handled from Task 8 on
         changed = self._tracker.apply(event)
         self._hub.broadcast(to_stream_message(event))
         for state in changed:
