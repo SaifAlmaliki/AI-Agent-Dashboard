@@ -1,6 +1,14 @@
 from datetime import UTC, datetime
 
-from rca.core.models import AlarmEvent, TagBatch, TagPoint
+from rca.core.models import (
+    AlarmEvent,
+    Anomaly,
+    Incident,
+    TagBatch,
+    TagPoint,
+    anomaly_id,
+    incident_id,
+)
 
 # Replay-style data: 18 days before the "wall clock" of any realistic test run.
 T0 = datetime(2026, 11, 19, 12, 0, 0, tzinfo=UTC)
@@ -46,4 +54,35 @@ def alarm(
         timestamp=ts,
         event_id=f"evt-{stacker}-{number}-{ts.timestamp():.0f}-{state}",
         source="replay",
+    )
+
+
+def incident(**over) -> Incident:
+    fields = {
+        "id": incident_id(7, T0),
+        "stacker": 7,
+        "title": "Stop on stacker 7",
+        "started_at": T0,
+        "ended_at": None,
+        "downtime_s": 0.0,
+        "stop_count": 1,
+        "manual": False,
+        "status": "open",
+        "source": "replay",
+    }
+    return Incident(**{**fields, **over})
+
+
+def anomaly() -> Anomaly:
+    return Anomaly(
+        id=anomaly_id(7, "c_stacking_separator_tension", "zscore", T0),
+        stacker=7,
+        asset_path="de.sz/cp/stacking/7/C",
+        tag="c_stacking_separator_tension",
+        detector="zscore",
+        started_at=T0,
+        peak=18.5,
+        score=5.2,
+        direction="high",
+        source="live",
     )

@@ -157,6 +157,7 @@ class AnomalyEvent(_Frozen):
 class HeartbeatEvent(_Frozen):
     kind: Literal["heartbeat"] = "heartbeat"
     sent_at: AwareDatetime
+    live: bool = True  # False while rca-detect is still catching up: it is not detecting yet
 
 
 BusEvent = Annotated[TagBatch | AlarmEvent | ModeEvent, Field(discriminator="kind")]

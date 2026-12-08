@@ -435,7 +435,7 @@ class DetectWorker:
 
     async def _heartbeat_loop(self) -> None:
         while True:
-            await self._sink.send([HeartbeatEvent(sent_at=datetime.now(UTC))])
+            await self._sink.send([HeartbeatEvent(sent_at=datetime.now(UTC), live=self._live)])
             await asyncio.sleep(self._heartbeat_s)
 
     async def _retention_loop(self) -> None:

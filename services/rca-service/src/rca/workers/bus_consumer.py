@@ -1,10 +1,18 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
 
-from rca.core.models import BusMessage, StackerState, is_raw_event
+from rca.core.models import (
+    AnomalyEvent,
+    BusMessage,
+    HeartbeatEvent,
+    IncidentEvent,
+    StackerState,
+    is_raw_event,
+)
 from rca.detect.state import StateTracker
 from rca.ingest.hub import StateMessage, StreamHub, to_stream_message
 
@@ -29,6 +37,9 @@ class BusConsumer:
     reports its own connection state (`reports_status`) drives it, any other source counts
     as connected while it is being iterated.
 
+    Incident and anomaly events from rca-detect are forwarded to the hub; any of its messages
+    except a heartbeat with `live=False` sets `detect_last_seen` (wall clock, from `wall`).
+
     One bad event is logged and counted (`event_errors`), never a reason to drop the
     subscription. `warm` re-seeds the tracker from the store: `request_warm()` runs it in the
     background, retrying with backoff until it succeeds (the database may still be starting),
@@ -47,6 +58,7 @@ class BusConsumer:
         tick_s: float = TICK_S,
         restart_delay_s: float = RESTART_DELAY_S,
         warm_retry_s: float | None = None,
+        wall: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._source = source
         self._tracker = tracker
@@ -56,7 +68,9 @@ class BusConsumer:
         self._tick_s = tick_s
         self._restart_delay_s = restart_delay_s
         self._warm_retry_s = WARM_RETRY_S if warm_retry_s is None else warm_retry_s
+        self._wall = wall
         self._connected = False
+        self._detect_last_seen: datetime | None = None
         self._tasks: list[asyncio.Task[None]] = []
         self._warm_task: asyncio.Task[None] | None = None
         self._warm_pending = False
@@ -65,6 +79,11 @@ class BusConsumer:
     @property
     def connected(self) -> bool:
         return self._connected
+
+    @property
+    def detect_last_seen(self) -> datetime | None:
+        """Wall-clock time of the last sign of life from rca-detect, `None` until the first."""
+        return self._detect_last_seen
 
     def set_connected(self, connected: bool) -> None:
         was_connected, self._connected = self._connected, connected
@@ -149,11 +168,20 @@ class BusConsumer:
 
     def _handle(self, event: BusMessage) -> None:
         if not is_raw_event(event):
-            return  # derived incidents, anomalies and the heartbeat are handled from Task 8 on
+            self._handle_derived(event)
+            return
         changed = self._tracker.apply(event)
         self._hub.broadcast(to_stream_message(event))
         for state in changed:
             self._hub.broadcast(StateMessage(item=state))
+
+    def _handle_derived(self, event: IncidentEvent | AnomalyEvent | HeartbeatEvent) -> None:
+        """What rca-detect sends: a sign of life (not from a heartbeat that says it is still
+        catching up) and, for incidents and anomalies, a message for the clients."""
+        if not (isinstance(event, HeartbeatEvent) and not event.live):
+            self._detect_last_seen = self._wall()
+        if not isinstance(event, HeartbeatEvent):
+            self._hub.broadcast(to_stream_message(event))
 
     async def _tick(self) -> None:
         while True:

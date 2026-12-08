@@ -6,7 +6,9 @@ import pytest
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from tests.conftest import make_token
-from tests.fixtures.events import T0, alarm, point, tags
+from tests.fixtures.events import T0, alarm, anomaly, incident, point, tags
+
+from rca.core.models import AnomalyEvent, HeartbeatEvent, IncidentEvent
 
 E7 = "de.sz/cp/stacking/7/E"
 
@@ -73,6 +75,27 @@ def test_stream_without_assets_skips_tag_messages(ws_client, bus, replay_setting
     with ws_client.websocket_connect(url(replay_settings)) as ws:
         receive(ws)
         push(ws_client, bus, tags(point(7, "E", "x", 1.0, T0)))
+        push(ws_client, bus, alarm(10, T0))
+        assert receive(ws)["type"] == "alarm"
+
+
+def test_stream_forwards_incident_and_anomaly_without_assets_filter(
+    ws_client, bus, replay_settings
+):
+    with ws_client.websocket_connect(url(replay_settings)) as ws:
+        receive(ws)
+        push(ws_client, bus, IncidentEvent(asset_path="de.sz/cp/stacking/7", item=incident()))
+        push(ws_client, bus, AnomalyEvent(item=anomaly()))
+        first, second = receive(ws), receive(ws)
+        assert first["type"] == "incident" and first["item"]["stacker"] == 7
+        assert first["item"]["status"] == "open"
+        assert second["type"] == "anomaly" and second["item"]["detector"] == "zscore"
+
+
+def test_stream_does_not_forward_heartbeats(ws_client, bus, replay_settings):
+    with ws_client.websocket_connect(url(replay_settings)) as ws:
+        receive(ws)
+        push(ws_client, bus, HeartbeatEvent(sent_at=T0))
         push(ws_client, bus, alarm(10, T0))
         assert receive(ws)["type"] == "alarm"
 

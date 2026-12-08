@@ -9,6 +9,8 @@ STREAM_MODELS = {
     "AlarmMessage",
     "ModeMessage",
     "StateMessage",
+    "IncidentMessage",
+    "AnomalyMessage",
     "LaggedMessage",
 }
 

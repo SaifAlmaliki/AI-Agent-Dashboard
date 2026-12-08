@@ -22,6 +22,7 @@ class Meta(_Out):
     freshness_s: int
     version: str
     now: AwareDatetime
+    detect_last_seen: AwareDatetime | None  # wall clock; null until rca-detect has been heard
 
 
 class StackerSummary(_Out):

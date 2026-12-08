@@ -2,15 +2,14 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
+from tests.fixtures.events import anomaly, incident
 
 from rca.core.models import (
     AlarmEvent,
-    Anomaly,
     AnomalyEvent,
     BusEvent,
     BusMessage,
     HeartbeatEvent,
-    Incident,
     IncidentEvent,
     ModeEvent,
     StackerState,
@@ -113,37 +112,6 @@ def test_stacker_state_allows_unconfirmed_without_data():
     assert s.status == "unconfirmed"
 
 
-def incident(**over) -> Incident:
-    fields = {
-        "id": incident_id(7, TS),
-        "stacker": 7,
-        "title": "Stop on stacker 7",
-        "started_at": TS,
-        "ended_at": None,
-        "downtime_s": 0.0,
-        "stop_count": 1,
-        "manual": False,
-        "status": "open",
-        "source": "replay",
-    }
-    return Incident(**{**fields, **over})
-
-
-def anomaly() -> Anomaly:
-    return Anomaly(
-        id=anomaly_id(7, "c_stacking_separator_tension", "zscore", TS),
-        stacker=7,
-        asset_path="de.sz/cp/stacking/7/C",
-        tag="c_stacking_separator_tension",
-        detector="zscore",
-        started_at=TS,
-        peak=18.5,
-        score=5.2,
-        direction="high",
-        source="live",
-    )
-
-
 def test_incident_id_is_stable_across_timezones():
     a = incident_id(7, datetime(2026, 11, 19, 12, 0, tzinfo=UTC))
     b = incident_id(7, datetime(2026, 11, 19, 13, 0, tzinfo=timezone(timedelta(hours=1))))
@@ -177,6 +145,15 @@ def test_bus_message_roundtrip_derived(event):
     restored = TypeAdapter(BusMessage).validate_json(event.model_dump_json())
     assert restored == event
     assert type(restored) is type(event)
+
+
+def test_heartbeat_is_live_unless_it_says_otherwise():
+    old_payload = '{"kind":"heartbeat","sent_at":"2026-11-19T12:00:00Z"}'
+    assert TypeAdapter(BusMessage).validate_json(old_payload).live is True
+    restored = TypeAdapter(BusMessage).validate_json(
+        HeartbeatEvent(sent_at=TS, live=False).model_dump_json()
+    )
+    assert restored.live is False
 
 
 def test_derived_kinds_are_not_raw_bus_events():

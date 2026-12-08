@@ -6,7 +6,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rca.core.models import (
     AlarmEvent,
+    Anomaly,
+    AnomalyEvent,
     BusEvent,
+    DerivedEvent,
+    Incident,
+    IncidentEvent,
     ModeEvent,
     StackerState,
     TagBatch,
@@ -47,22 +52,43 @@ class StateMessage(_Message):
     item: StackerState
 
 
+class IncidentMessage(_Message):
+    type: Literal["incident"] = "incident"
+    item: Incident
+
+
+class AnomalyMessage(_Message):
+    type: Literal["anomaly"] = "anomaly"
+    item: Anomaly
+
+
 class LaggedMessage(_Message):
     type: Literal["lagged"] = "lagged"
     dropped: int
 
 
 StreamMessage = Annotated[
-    HelloMessage | TagsMessage | AlarmMessage | ModeMessage | StateMessage | LaggedMessage,
+    HelloMessage
+    | TagsMessage
+    | AlarmMessage
+    | ModeMessage
+    | StateMessage
+    | IncidentMessage
+    | AnomalyMessage
+    | LaggedMessage,
     Field(discriminator="type"),
 ]
 
 
-def to_stream_message(event: BusEvent) -> StreamMessage:
+def to_stream_message(event: BusEvent | DerivedEvent) -> StreamMessage:
     if isinstance(event, TagBatch):
         return TagsMessage(items=event.items)
     if isinstance(event, AlarmEvent):
         return AlarmMessage(item=event)
+    if isinstance(event, IncidentEvent):
+        return IncidentMessage(item=event.item)
+    if isinstance(event, AnomalyEvent):
+        return AnomalyMessage(item=event.item)
     return ModeMessage(item=event)
 
 
@@ -143,8 +169,10 @@ class StreamHub:
 
 __all__ = [
     "AlarmMessage",
+    "AnomalyMessage",
     "ClientQueue",
     "HelloMessage",
+    "IncidentMessage",
     "LaggedMessage",
     "ModeMessage",
     "StateMessage",

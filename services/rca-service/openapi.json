@@ -99,6 +99,111 @@
         "title": "AlarmMessage",
         "type": "object"
       },
+      "Anomaly": {
+        "properties": {
+          "asset_path": {
+            "title": "Asset Path",
+            "type": "string"
+          },
+          "detector": {
+            "enum": [
+              "zscore",
+              "ewma",
+              "threshold"
+            ],
+            "title": "Detector",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "high",
+              "low"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ended At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "peak": {
+            "title": "Peak",
+            "type": "number"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "replay"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stacker": {
+            "title": "Stacker",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "stacker",
+          "asset_path",
+          "tag",
+          "detector",
+          "started_at",
+          "peak",
+          "score",
+          "direction",
+          "source"
+        ],
+        "title": "Anomaly",
+        "type": "object"
+      },
+      "AnomalyMessage": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Anomaly"
+          },
+          "type": {
+            "const": "anomaly",
+            "default": "anomaly",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "item"
+        ],
+        "title": "AnomalyMessage",
+        "type": "object"
+      },
       "AssetOverview": {
         "properties": {
           "area_code": {
@@ -170,6 +275,177 @@
         "title": "HelloMessage",
         "type": "object"
       },
+      "Incident": {
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Created At"
+          },
+          "dismiss_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dismiss Reason"
+          },
+          "dismissed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dismissed At"
+          },
+          "dismissed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dismissed By"
+          },
+          "dismissed_by_sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dismissed By Sub"
+          },
+          "downtime_s": {
+            "title": "Downtime S",
+            "type": "number"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "manual": {
+            "title": "Manual",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "replay"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stacker": {
+            "title": "Stacker",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "resolved",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stop_count": {
+            "title": "Stop Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "stacker",
+          "title",
+          "started_at",
+          "ended_at",
+          "downtime_s",
+          "stop_count",
+          "manual",
+          "status",
+          "source"
+        ],
+        "title": "Incident",
+        "type": "object"
+      },
+      "IncidentMessage": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Incident"
+          },
+          "type": {
+            "const": "incident",
+            "default": "incident",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "item"
+        ],
+        "title": "IncidentMessage",
+        "type": "object"
+      },
       "LaggedMessage": {
         "properties": {
           "dropped": {
@@ -192,6 +468,18 @@
       },
       "Meta": {
         "properties": {
+          "detect_last_seen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detect Last Seen"
+          },
           "freshness_s": {
             "title": "Freshness S",
             "type": "integer"
@@ -234,7 +522,8 @@
           "rca_stackers",
           "freshness_s",
           "version",
-          "now"
+          "now",
+          "detect_last_seen"
         ],
         "title": "Meta",
         "type": "object"
@@ -588,7 +877,9 @@
         "discriminator": {
           "mapping": {
             "alarm": "#/components/schemas/AlarmMessage",
+            "anomaly": "#/components/schemas/AnomalyMessage",
             "hello": "#/components/schemas/HelloMessage",
+            "incident": "#/components/schemas/IncidentMessage",
             "lagged": "#/components/schemas/LaggedMessage",
             "mode": "#/components/schemas/ModeMessage",
             "state": "#/components/schemas/StateMessage",
@@ -611,6 +902,12 @@
           },
           {
             "$ref": "#/components/schemas/StateMessage"
+          },
+          {
+            "$ref": "#/components/schemas/IncidentMessage"
+          },
+          {
+            "$ref": "#/components/schemas/AnomalyMessage"
           },
           {
             "$ref": "#/components/schemas/LaggedMessage"

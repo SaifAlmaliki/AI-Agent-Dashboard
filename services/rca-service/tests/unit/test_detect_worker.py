@@ -359,6 +359,19 @@ async def test_heartbeat_published(make_worker, publisher):
         await eventually(lambda: len(publisher.of(HeartbeatEvent)) >= 2)
 
 
+async def test_heartbeat_carries_the_live_state(make_worker, publisher, template):
+    store = GatedStore(template)
+    await store.write(scripted_fault())
+    worker = make_worker(store=store, heartbeat_s=0.01)
+    async with running(worker):
+        await eventually(lambda: worker._catch_up_began)
+        await eventually(lambda: len(publisher.of(HeartbeatEvent)) >= 2)
+        assert {h.live for h in publisher.of(HeartbeatEvent)} == {False}
+        store.gate.set()
+        await eventually(lambda: worker.stats["live"])
+        await eventually(lambda: publisher.of(HeartbeatEvent)[-1].live)
+
+
 async def test_stats_are_logged_periodically(make_worker):
     worker = make_worker(stats_interval_s=0.02)
     with capture_logs() as logs:

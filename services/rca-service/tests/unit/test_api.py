@@ -1,10 +1,11 @@
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from tests.conftest import ROOT, make_token
 from tests.fixtures.events import T0, alarm, point, tags
 
+from rca.core.models import HeartbeatEvent
 from rca.ingest.memory import InMemoryStore
 
 PROTECTED = [
@@ -110,6 +111,23 @@ async def test_meta_reports_source_mode(running_client, replay_settings, store):
 async def test_meta_live_mode_uses_the_wall_clock(client, auth):
     body = (await client.get("/v1/meta", headers=auth)).json()
     assert body["source_mode"] == "live" and not body["now"].startswith("2026-11-19")
+
+
+async def test_meta_reports_detect_last_seen(running_client, bus, replay_settings):
+    async with running_client(replay_settings) as (c, app):
+        headers = _auth(replay_settings)
+        assert (await c.get("/v1/meta", headers=headers)).json()["detect_last_seen"] is None
+
+        await bus.push(HeartbeatEvent(sent_at=T0, live=False))
+        await bus.push(alarm(1, T0))  # barrier: the heartbeat was handled before it
+        await eventually(lambda: app.state.runtime.clock.observed)
+        assert (await c.get("/v1/meta", headers=headers)).json()["detect_last_seen"] is None
+
+        before = datetime.now(UTC)
+        await bus.push(HeartbeatEvent(sent_at=T0))
+        await eventually(lambda: app.state.runtime.consumer.detect_last_seen is not None)
+        seen = (await c.get("/v1/meta", headers=headers)).json()["detect_last_seen"]
+    assert before <= datetime.fromisoformat(seen) <= datetime.now(UTC)
 
 
 def _auth(settings) -> dict[str, str]:

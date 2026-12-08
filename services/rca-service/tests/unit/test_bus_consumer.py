@@ -1,13 +1,21 @@
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.fixtures.events import T0, alarm, point, tags
+from tests.fixtures.events import T0, alarm, anomaly, incident, point, tags
 
 from rca.core.clock import SourceClock
-from rca.core.models import HeartbeatEvent
+from rca.core.models import AnomalyEvent, HeartbeatEvent, IncidentEvent
 from rca.detect.state import StateTracker
-from rca.ingest.hub import AlarmMessage, StateMessage, StreamFilter, StreamHub, TagsMessage
+from rca.ingest.hub import (
+    AlarmMessage,
+    AnomalyMessage,
+    IncidentMessage,
+    StateMessage,
+    StreamFilter,
+    StreamHub,
+    TagsMessage,
+)
 from rca.ingest.store import StateInputs
 from rca.workers.bus_consumer import BusConsumer
 
@@ -62,6 +70,75 @@ async def test_derived_messages_are_skipped_until_the_api_serves_them(bus, parts
     assert isinstance(message, AlarmMessage)
     assert consumer.event_errors == 0
     assert clock.now() == T0 + timedelta(seconds=1)
+
+
+WALL = datetime(2026, 12, 8, 9, 30, tzinfo=UTC)
+
+
+async def test_incident_event_is_broadcast_and_marks_detect_seen(bus, parts):
+    _, tracker, _, queue = parts
+    consumer = consumer_for(bus, parts, wall=lambda: WALL)
+    assert consumer.detect_last_seen is None
+    consumer.start()
+    try:
+        await bus.push(IncidentEvent(asset_path="de.sz/cp/stacking/7", item=incident()))
+        message = await asyncio.wait_for(queue.get(), 2)
+    finally:
+        await consumer.stop()
+    assert isinstance(message, IncidentMessage) and message.item.stacker == 7
+    assert message.model_dump(mode="json")["type"] == "incident"
+    assert consumer.detect_last_seen == WALL
+    assert tracker.snapshot()[6].last_seen is None
+
+
+async def test_anomaly_event_is_broadcast_and_marks_detect_seen(bus, parts):
+    _, _, _, queue = parts
+    consumer = consumer_for(bus, parts, wall=lambda: WALL)
+    consumer.start()
+    try:
+        await bus.push(AnomalyEvent(item=anomaly()))
+        message = await asyncio.wait_for(queue.get(), 2)
+    finally:
+        await consumer.stop()
+    assert isinstance(message, AnomalyMessage) and message.item.stacker == 7
+    assert consumer.detect_last_seen == WALL
+
+
+async def test_heartbeat_only_marks_detect_seen(bus, parts):
+    clock, tracker, hub, queue = parts
+    consumer = consumer_for(bus, parts, wall=lambda: WALL)
+    before = tracker.snapshot()
+    consumer.start()
+    try:
+        await bus.push(HeartbeatEvent(sent_at=T0))
+        await eventually(lambda: consumer.detect_last_seen == WALL)
+    finally:
+        await consumer.stop()
+    assert queue.qsize() == 0 and tracker.snapshot() == before
+    assert clock.observed is False and consumer.event_errors == 0
+
+
+async def test_a_heartbeat_that_is_not_live_neither_sets_nor_advances_detect_seen(bus, parts):
+    clock, _, _, _ = parts
+    now = [WALL]
+    consumer = consumer_for(bus, parts, wall=lambda: now[0])
+    consumer.start()
+    try:
+        await bus.push(HeartbeatEvent(sent_at=T0, live=False))
+        await bus.push(alarm(10, T0))  # barrier: the heartbeat was handled before it
+        await eventually(lambda: clock.observed)
+        assert consumer.detect_last_seen is None
+
+        await bus.push(HeartbeatEvent(sent_at=T0, live=True))
+        await eventually(lambda: consumer.detect_last_seen == WALL)
+
+        now[0] = WALL + timedelta(seconds=30)
+        await bus.push(HeartbeatEvent(sent_at=T0, live=False))
+        await bus.push(alarm(11, T0 + timedelta(seconds=1)))
+        await eventually(lambda: clock.now() == T0 + timedelta(seconds=1))
+        assert consumer.detect_last_seen == WALL
+    finally:
+        await consumer.stop()
 
 
 async def test_tick_broadcasts_staleness_changes(bus, parts):

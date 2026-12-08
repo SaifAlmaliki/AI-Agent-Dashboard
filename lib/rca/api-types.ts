@@ -231,6 +231,58 @@ export interface components {
              */
             type: "alarm";
         };
+        /** Anomaly */
+        Anomaly: {
+            /** Asset Path */
+            asset_path: string;
+            /**
+             * Detector
+             * @enum {string}
+             */
+            detector: "zscore" | "ewma" | "threshold";
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "high" | "low";
+            /**
+             * Ended At
+             * @default null
+             */
+            ended_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Peak */
+            peak: number;
+            /** Score */
+            score: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "live" | "replay";
+            /** Stacker */
+            stacker: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Tag */
+            tag: string;
+        };
+        /** AnomalyMessage */
+        AnomalyMessage: {
+            item: components["schemas"]["Anomaly"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "anomaly";
+        };
         /** AssetOverview */
         AssetOverview: {
             /** Area Code */
@@ -260,6 +312,80 @@ export interface components {
              */
             type: "hello";
         };
+        /** Incident */
+        Incident: {
+            /**
+             * Created At
+             * @default null
+             */
+            created_at: string | null;
+            /**
+             * Dismiss Reason
+             * @default null
+             */
+            dismiss_reason: string | null;
+            /**
+             * Dismissed At
+             * @default null
+             */
+            dismissed_at: string | null;
+            /**
+             * Dismissed By
+             * @default null
+             */
+            dismissed_by: string | null;
+            /**
+             * Dismissed By Sub
+             * @default null
+             */
+            dismissed_by_sub: string | null;
+            /** Downtime S */
+            downtime_s: number;
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Manual */
+            manual: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "live" | "replay";
+            /** Stacker */
+            stacker: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved" | "dismissed";
+            /** Stop Count */
+            stop_count: number;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * @default null
+             */
+            updated_at: string | null;
+        };
+        /** IncidentMessage */
+        IncidentMessage: {
+            item: components["schemas"]["Incident"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "incident";
+        };
         /** LaggedMessage */
         LaggedMessage: {
             /** Dropped */
@@ -272,6 +398,8 @@ export interface components {
         };
         /** Meta */
         Meta: {
+            /** Detect Last Seen */
+            detect_last_seen: string | null;
             /** Freshness S */
             freshness_s: number;
             /**
@@ -416,7 +544,7 @@ export interface components {
             /** Tags */
             tags: components["schemas"]["TagInfo"][];
         };
-        StreamMessage: components["schemas"]["HelloMessage"] | components["schemas"]["TagsMessage"] | components["schemas"]["AlarmMessage"] | components["schemas"]["ModeMessage"] | components["schemas"]["StateMessage"] | components["schemas"]["LaggedMessage"];
+        StreamMessage: components["schemas"]["HelloMessage"] | components["schemas"]["TagsMessage"] | components["schemas"]["AlarmMessage"] | components["schemas"]["ModeMessage"] | components["schemas"]["StateMessage"] | components["schemas"]["IncidentMessage"] | components["schemas"]["AnomalyMessage"] | components["schemas"]["LaggedMessage"];
         /** TagInfo */
         TagInfo: {
             /** Asset Path */

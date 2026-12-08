@@ -13,12 +13,13 @@ log = structlog.get_logger()
 
 @router.websocket("/stream")
 async def stream(websocket: WebSocket, token: str = "", assets: str = "") -> None:
-    """Live feed: a `hello` with every stacker state, then tag, alarm, mode and state messages.
+    """Live feed: a `hello` with every stacker state, then tag, alarm, mode, state, incident and
+    anomaly messages.
 
     Auth is the `token` query parameter (the Next.js app mints one per connection); a bad token
     or a disallowed `Origin` is closed with 1008 before the handshake completes. `assets` is a
-    comma-separated list of asset path prefixes whose tag values are forwarded; without it only
-    alarm, mode and state messages arrive. The messages are the `StreamMessage` schemas.
+    comma-separated list of asset path prefixes whose tag values are forwarded; without it no
+    tag messages are sent. The messages are the `StreamMessage` schemas.
     """
     runtime: Runtime = websocket.app.state.runtime
     reason = _reject_reason(websocket, runtime, token)
