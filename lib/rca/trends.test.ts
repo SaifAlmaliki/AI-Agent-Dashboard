@@ -9,6 +9,7 @@ import {
   anomalyParams,
   anomalyQuery,
   applyLive,
+  bandsSummary,
   defaultSelection,
   groupByAsset,
   inRcaScope,
@@ -24,6 +25,7 @@ import {
   stackerOf,
   stackerPath,
   trendsQuery,
+  upsertAnomaly,
   windowBounds,
   type Points,
 } from "./trends.ts";
@@ -316,7 +318,7 @@ test("anomalyParams: a fixed window sends start and end, live sends hours that c
   assert.deepEqual(anomalyParams({ stacker: 7, range: "1h" }), { stacker: 7, hours: 1, limit: ANOMALY_LIMIT });
   assert.deepEqual(anomalyParams({ stacker: 7, range: "6h" }), { stacker: 7, hours: 6, limit: ANOMALY_LIMIT });
   assert.deepEqual(anomalyParams({ stacker: null, range: "6h" }), { hours: 6, limit: ANOMALY_LIMIT });
-  assert.equal(ANOMALY_LIMIT, 500);
+  assert.equal(ANOMALY_LIMIT, 1000);
 });
 
 test("anomalyQuery is the same parameters as a query string, times unchanged", () => {
@@ -324,7 +326,7 @@ test("anomalyQuery is the same parameters as a query string, times unchanged", (
   assert.equal(params.get("stacker"), "7");
   assert.equal(params.get("start"), API_START);
   assert.equal(params.get("end"), API_END);
-  assert.equal(params.get("limit"), "500");
+  assert.equal(params.get("limit"), "1000");
   assert.equal(params.has("hours"), false);
   assert.equal(new URLSearchParams(anomalyQuery(anomalyParams({ stacker: 7, range: "6h" }))).get("hours"), "6");
 });
@@ -335,6 +337,36 @@ test("stackerOf reads the stacker number from its path or anything under it", ()
   assert.equal(stackerOf("/de.sz/cp/stacking/12/"), 12);
   assert.equal(stackerOf("de.sz/cp/stacking/7/../8"), null);
   assert.equal(stackerOf("other"), null);
+});
+
+test("upsertAnomaly replaces a known id (an open anomaly that has ended) and adds a new one, without touching its input", () => {
+  const open = anomaly({ ended_at: null });
+  const other = anomaly({ id: "76682d73-3eeb-5d0c-bc10-dad33e7216e5", tag: "other" });
+  const list = [open, other];
+
+  const ended = anomaly({ ended_at: "2026-11-19T12:02:00.000000Z" });
+  const replaced = upsertAnomaly(list, ended);
+  assert.deepEqual(replaced, [ended, other]);
+  assert.equal(list[0].ended_at, null, "input is untouched");
+
+  const fresh = anomaly({ id: "1dc06c92-95c0-5d16-b78d-621571714faa", tag: "new" });
+  assert.deepEqual(upsertAnomaly(list, fresh), [open, other, fresh]);
+  assert.equal(list.length, 2);
+  assert.deepEqual(upsertAnomaly([], fresh), [fresh]);
+});
+
+test("bandsSummary lists each band with its series and UTC times, and counts what it leaves out", () => {
+  const key = `${C}|c_stacking_separator_tension`;
+  const band = (from: string, to: string) => ({ start: T(from), end: T(to), key });
+  assert.equal(bandsSummary([]), "");
+  assert.equal(
+    bandsSummary([band("2026-11-19T12:03:12Z", "2026-11-19T12:03:23Z")]),
+    "Anomaly on C · c_stacking_separator_tension 12:03:12–12:03:23 UTC.",
+  );
+  const many = Array.from({ length: 12 }, (_, i) => band(`2026-11-19T12:${String(i).padStart(2, "0")}:00Z`, `2026-11-19T12:${String(i).padStart(2, "0")}:30Z`));
+  const text = bandsSummary(many, 10);
+  assert.equal(text.match(/Anomaly on/g)?.length, 10);
+  assert.ok(text.endsWith("2 more not listed."), text);
 });
 
 test("liveWindowEnd is the later of the last fetch's end and the newest point, never the wall clock", () => {

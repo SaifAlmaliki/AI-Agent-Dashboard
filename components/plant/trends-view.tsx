@@ -16,6 +16,7 @@ import type { Anomaly } from "@/lib/rca/incidents"
 import { formatUtcTime } from "@/lib/rca/status"
 import { streamHealth } from "@/lib/rca/stream"
 import {
+  ANOMALY_LIMIT,
   RANGE_MS,
   TRENDS_PATH,
   anomalyBandsFor,
@@ -28,8 +29,10 @@ import {
   normalizeSeries,
   selectionKey,
   seriesLabel,
+  bandsSummary,
   stackerOf,
   trendsQuery,
+  upsertAnomaly,
   windowBounds,
   type Points,
   type TimeWindow,
@@ -85,16 +88,28 @@ function pick(store: Store, keys: string[]): Store {
   return Object.fromEntries(Object.entries(store).filter(([key]) => wanted.has(key)))
 }
 
-/** Holds the WebSocket and hands tag messages up. It is its own component so the stream's 150 ms state updates re-render only this line of text. */
-function LiveFeed({ asset, onTags }: { asset: string; onTags: (items: TagPoint[]) => void }) {
+/** Holds the WebSocket and hands tag, anomaly and hello messages up. It is its own component so the stream's 150 ms state updates re-render only this line of text. */
+function LiveFeed({
+  asset,
+  onTags,
+  onAnomaly,
+  onHello,
+}: {
+  asset: string
+  onTags: (items: TagPoint[]) => void
+  onAnomaly: (item: Anomaly) => void
+  onHello: () => void
+}) {
   const stream = useRcaStream({ assets: [asset] })
   const { subscribe } = stream
   React.useEffect(
     () =>
       subscribe((msg) => {
         if (msg.type === "tags") onTags(msg.items)
+        else if (msg.type === "anomaly") onAnomaly(msg.item)
+        else if (msg.type === "hello") onHello()
       }),
-    [subscribe, onTags],
+    [subscribe, onTags, onAnomaly, onHello],
   )
   return <StreamStatus health={streamHealth(stream)} />
 }
@@ -105,9 +120,12 @@ function LiveFeed({ asset, onTags }: { asset: string; onTags: (items: TagPoint[]
  * values refresh every 2 s, so the page doesn't re-render for every point.
  *
  * With `fixedWindow` (an incident's window) the series stay on that window: no stream, no live points, no range buttons,
- * a "Back to live" link instead. Anomaly bands come from the server render and, live, are re-read through the BFF when the
- * range changes (the answer covers every tag of the stacker, so selecting tags only filters it). `initialAnomalies` is null
- * when that read failed: the chart is drawn without bands and a note says so.
+ * a "Back to live" link instead. Anomaly bands come from the server render. Live, they are re-read through the BFF when the
+ * range changes, on "Try again" and on every stream `hello` after the first (the gap rule of the incident lists), and the
+ * stream's `anomaly` frames of this stacker are upserted by id, so new anomalies appear and an open one ends when it ends
+ * (frames that arrive during a re-read are applied on top of its answer). The answer covers every tag of the stacker, so
+ * selecting tags only filters it. `initialAnomalies` is null when a read failed: the chart is drawn without bands and a note
+ * says so; frames are not collected into a list then (it would look complete), the next hello or range change re-reads.
  */
 export function TrendsView({
   asset,
@@ -142,6 +160,8 @@ export function TrendsView({
   const windowMs = fixedWindow ? Date.parse(fixedWindow.end) - Date.parse(fixedWindow.start) : RANGE_MS[range]
 
   const bandsRange = React.useRef<TrendRange | null>(initialAnomalies === null ? null : initialRange)
+  const bandsRead = React.useRef<{ controller: AbortController; frames: Anomaly[] } | null>(null)
+  const helloSeen = React.useRef(false)
   const loaded = React.useRef({ range: initialRange, keys: new Set(initialKeys) })
   const selectedRef = React.useRef(new Set(initialKeys))
   const rangeRef = React.useRef(initialRange)
@@ -222,22 +242,55 @@ export function TrendsView({
     return () => controller.abort()
   }, [keys, range, attempt, fixedWindow, windowMs])
 
+  /** Reads the anomalies for `forRange` through the BFF. A newer read aborts the older one; a failure leaves the chart without bands. */
+  const readBands = React.useCallback(
+    (forRange: TrendRange) => {
+      bandsRead.current?.controller.abort()
+      const mine = { controller: new AbortController(), frames: [] as Anomaly[] }
+      bandsRead.current = mine
+      getJson<Anomaly[]>(`/api/rca/anomalies?${anomalyQuery(anomalyParams({ stacker, range: forRange }))}`, mine.controller.signal)
+        .then((list) => {
+          if (mine.controller.signal.aborted) return
+          bandsRange.current = forRange
+          setAnomalies(mine.frames.reduce(upsertAnomaly, list))
+        })
+        .catch(() => {
+          if (mine.controller.signal.aborted) return
+          bandsRange.current = null
+          setAnomalies(null)
+        })
+        .finally(() => {
+          if (bandsRead.current === mine) bandsRead.current = null
+        })
+    },
+    [stacker],
+  )
+
   React.useEffect(() => {
     if (fixedWindow || bandsRange.current === range) return
-    const controller = new AbortController()
-    getJson<Anomaly[]>(`/api/rca/anomalies?${anomalyQuery(anomalyParams({ stacker, range }))}`, controller.signal)
-      .then((list) => {
-        if (controller.signal.aborted) return
-        bandsRange.current = range
-        setAnomalies(list)
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return
-        bandsRange.current = null
-        setAnomalies(null)
-      })
-    return () => controller.abort()
-  }, [fixedWindow, range, stacker])
+    readBands(range)
+    return () => bandsRead.current?.controller.abort()
+  }, [fixedWindow, range, attempt, readBands])
+
+  const onAnomaly = React.useCallback(
+    (item: Anomaly) => {
+      if (item.stacker !== stacker) return
+      bandsRead.current?.frames.push(item)
+      setAnomalies((list) => (list === null ? null : upsertAnomaly(list, item)))
+    },
+    [stacker],
+  )
+
+  const onHello = React.useCallback(() => {
+    const first = !helloSeen.current
+    helloSeen.current = true
+    if (!first || (bandsRange.current === null && bandsRead.current === null)) readBands(rangeRef.current)
+  }, [readBands])
+
+  const retry = () => {
+    bandsRange.current = null
+    setAttempt((count) => count + 1)
+  }
 
   const syncUrl = React.useCallback(
     (nextKeys: string[], nextRange: TrendRange) => {
@@ -276,11 +329,11 @@ export function TrendsView({
   const copy = plantCopy.trends
   const windowStart = fixedWindow ? formatUtcTime(fixedWindow.start, { seconds: true }) : ""
   const windowEnd = fixedWindow ? formatUtcTime(fixedWindow.end, { seconds: true }) : ""
-  const summary = (fixedWindow ? copy.chartSummaryFixed : copy.chartSummary)
+  const summary = `${(fixedWindow ? copy.chartSummaryFixed : copy.chartSummary)
     .replace("{count}", String(keys.length))
     .replace("{range}", copy.ranges.find((item) => item.value === range)?.label ?? range)
     .replace("{start}", windowStart)
-    .replace("{end}", windowEnd)
+    .replace("{end}", windowEnd)} ${bandsSummary(bands)}`.trim()
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -321,7 +374,7 @@ export function TrendsView({
           {status === "error" ? (
             <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
               <span>{plantCopy.trends.loadError}</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => setAttempt((count) => count + 1)}>
+              <Button type="button" size="sm" variant="outline" onClick={retry}>
                 {plantCopy.trends.retry}
               </Button>
             </div>
@@ -337,7 +390,10 @@ export function TrendsView({
             {status === "loading" ? copy.loading : ""}
           </p>
           {anomalies === null ? <p className="text-xs text-muted-foreground">{copy.anomaliesError}</p> : null}
-          {fixedWindow ? null : <LiveFeed asset={asset} onTags={onTags} />}
+          {anomalies !== null && anomalies.length >= ANOMALY_LIMIT ? (
+            <p className="text-xs text-muted-foreground">{copy.anomaliesTruncated}</p>
+          ) : null}
+          {fixedWindow ? null : <LiveFeed asset={asset} onTags={onTags} onAnomaly={onAnomaly} onHello={onHello} />}
         </CardContent>
       </Card>
       <TagPicker tags={tagInfos} selected={keys} onChange={changeKeys} />

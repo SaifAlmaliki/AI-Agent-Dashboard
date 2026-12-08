@@ -24,6 +24,7 @@ const BORDER_CLASS = ["border-chart-1", "border-chart-2", "border-chart-3", "bor
 const DASH = "6 3"
 
 const dataKey = (index: number) => `s${index}`
+const seriesColor = (index: number) => `var(--chart-${(index % SWATCH_CLASS.length) + 1})`
 const isoOf = (time: number) => new Date(time).toISOString()
 const formatTime = (time: number) => formatUtcTime(Number.isFinite(time) ? isoOf(time) : null)
 
@@ -63,7 +64,7 @@ export function TrendChart({
   const config = React.useMemo<ChartConfig>(
     () =>
       Object.fromEntries(
-        series.map((item, index) => [dataKey(index), { label: item.label, color: `var(--chart-${(index % 5) + 1})` }]),
+        series.map((item, index) => [dataKey(index), { label: item.label, color: seriesColor(index) }]),
       ),
     [series],
   )
@@ -125,16 +126,27 @@ export function TrendChart({
               />
             }
           />
-          {anomalyBands.map((band, index) => (
-            <ReferenceArea
-              key={`${band.key}-${band.start}-${index}`}
-              x1={band.start}
-              x2={band.end}
-              fill="var(--destructive)"
-              fillOpacity={0.12}
-              ifOverflow="hidden"
-            />
-          ))}
+          {anomalyBands.map((band, index) => {
+            const at = series.findIndex((item) => item.key === band.key)
+            const color = at < 0 ? "var(--destructive)" : seriesColor(at)
+            return (
+              <ReferenceArea
+                key={`${band.key}-${band.start}-${index}`}
+                x1={band.start}
+                x2={band.end}
+                fill={color}
+                fillOpacity={0.15}
+                stroke={color}
+                strokeOpacity={0.8}
+                ifOverflow="hidden"
+                label={
+                  at < 0
+                    ? undefined
+                    : { value: series[at].label, position: "insideTopLeft", fill: color, fontSize: 10, offset: 4 + (at % 5) * 12 }
+                }
+              />
+            )
+          })}
           {series.map((item, index) => (
             <Line
               key={item.key}
@@ -179,7 +191,7 @@ export function TrendChart({
           ))}
           {anomalyBands.length > 0 ? (
             <li className="flex items-center gap-1.5">
-              <span aria-hidden="true" className="h-3 w-5 shrink-0 rounded-sm bg-destructive/20" />
+              <span aria-hidden="true" className="h-3 w-5 shrink-0 rounded-sm border border-muted-foreground bg-muted-foreground/20" />
               <span>{plantCopy.trends.anomalyLegend}</span>
             </li>
           ) : null}

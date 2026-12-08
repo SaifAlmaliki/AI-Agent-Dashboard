@@ -1,5 +1,6 @@
 import { plantCopy } from "./copy.ts";
 import type { Anomaly } from "./incidents.ts";
+import { utcClock } from "./status.ts";
 
 /** `[epoch_ms, value]`, the shape rca-api's `/v1/series` uses once its nulls are dropped. */
 export type Points = [number, number][];
@@ -256,7 +257,31 @@ export function anomalyBandsFor(anomalies: Anomaly[], keys: string[], startMs: n
   return bands;
 }
 
-export const ANOMALY_LIMIT = 500;
+/** Adds `item`, or replaces the entry with the same id (an open anomaly that has since ended). Never changes its input. */
+export function upsertAnomaly(list: Anomaly[], item: Anomaly): Anomaly[] {
+  const at = list.findIndex((existing) => existing.id === item.id);
+  if (at < 0) return [...list, item];
+  const next = list.slice();
+  next[at] = item;
+  return next;
+}
+
+/** The bands as text for screen readers, one entry per band (at most `max`, the rest counted). Empty when there are none. */
+export function bandsSummary(bands: AnomalyBand[], max = 10): string {
+  if (bands.length === 0) return "";
+  const copy = plantCopy.trends;
+  const parts = bands.slice(0, max).map((band) =>
+    copy.anomalySummary
+      .replace("{series}", seriesLabel(band.key))
+      .replace("{start}", utcClock(band.start, true))
+      .replace("{end}", utcClock(band.end, true)),
+  );
+  if (bands.length > max) parts.push(copy.anomalySummaryMore.replace("{count}", String(bands.length - max)));
+  return `${parts.join(". ")}.`;
+}
+
+/** The API's largest page; a full one means older anomalies in the window may be missing. */
+export const ANOMALY_LIMIT = 1000;
 
 /** The `/v1/anomalies` parameters for the chart: the fixed window, or whole hours that cover the range (clamping trims the rest). */
 export function anomalyParams({ stacker, range, fixed }: { stacker: number | null; range: TrendRange; fixed?: TimeWindow | null }) {

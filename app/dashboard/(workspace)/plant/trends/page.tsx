@@ -102,7 +102,7 @@ export default async function TrendsPage({ searchParams }: Props) {
           initialRange={range}
           initialSeries={initialSeries}
           fixedWindow={fixedWindow}
-          initialAnomalies={anomalies?.ok ? anomalies.data : null}
+          initialAnomalies={anomalies === null ? [] : anomalies.ok ? anomalies.data : null}
           initialWindowEnd={bounds ? Date.parse(bounds.end) : 0}
         />
       )}
