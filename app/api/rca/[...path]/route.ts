@@ -1,4 +1,4 @@
-import { checkDismissBody, DISMISS_BODY_MAX_BYTES, parseDismissPath, parseProxyPath } from "@/lib/rca/proxy-path";
+import { parseProxyPath, prepareDismiss } from "@/lib/rca/proxy-path";
 import { mintRcaToken } from "@/lib/rca/token";
 import { getSession } from "@/lib/session";
 
@@ -53,19 +53,10 @@ export async function POST(request: Request, { params }: Params) {
   const session = await getSession();
   if (!session) return fail("Please sign in again.", 401);
 
-  const path = parseDismissPath((await params).path ?? []);
-  if (!path) return fail("Not found.", 404);
+  const dismissal = await prepareDismiss(request, (await params).path ?? []);
+  if (!dismissal.ok) return fail(dismissal.error, dismissal.status);
 
-  const declared = Number(request.headers.get("content-length"));
-  if (declared > DISMISS_BODY_MAX_BYTES) return fail("The request is too large.", 413);
-
-  const checked = checkDismissBody(request.headers.get("content-type"), await request.text());
-  if (!checked.ok) {
-    const error = { 400: "Send a JSON object.", 413: "The request is too large.", 415: "Send JSON." }[checked.status];
-    return fail(error, checked.status);
-  }
-
-  return forward(session.user, path, { method: "POST", body: JSON.stringify(checked.json) });
+  return forward(session.user, dismissal.path, { method: "POST", body: JSON.stringify(dismissal.json) });
 }
 
 function methodNotAllowed() {

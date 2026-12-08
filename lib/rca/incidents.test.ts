@@ -98,6 +98,38 @@ test("the load-error notice stays only until a re-read has worked", () => {
   assert.equal(showIncidentsLoadError(false, true), false);
 });
 
+test("formatDuration edges: boundaries, long stops and values that are not durations", () => {
+  assert.equal(formatDuration(60), "1 min");
+  assert.equal(formatDuration(3599), "59 min");
+  assert.equal(formatDuration(3659.9), "1 h 00 min");
+  assert.equal(formatDuration(86399), "23 h 59 min");
+  assert.equal(formatDuration(100_000), "27 h 46 min");
+  assert.equal(formatDuration(Number.NaN), "0 s");
+  assert.equal(formatDuration(Number.POSITIVE_INFINITY), "0 s");
+  assert.equal(formatDuration(Number.NEGATIVE_INFINITY), "0 s");
+});
+
+test("isUuid edges: empty, wrong length, no hyphens, braces, non-hex, trailing newline", () => {
+  assert.equal(isUuid(""), false);
+  assert.equal(isUuid("0b7c1c1e2f4a5d6b8c9d0e1f2a3b4c5d"), false);
+  assert.equal(isUuid("{0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5d}"), false);
+  assert.equal(isUuid("0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5"), false);
+  assert.equal(isUuid("0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5dd"), false);
+  assert.equal(isUuid("0g7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5d"), false);
+  assert.equal(isUuid("0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5d\n"), false);
+});
+
+test("sourceNowMs falls back to the wall clock when nothing it was given can be read", () => {
+  const before = Date.now();
+  const none = sourceNowMs("garbage", []);
+  const unreadable = sourceNowMs("", [{ last_seen: "also garbage" }, { last_seen: null }], 5000);
+  const after = Date.now();
+  assert.ok(none >= before && none <= after, `fell back to Date.now(): ${none}`);
+  assert.ok(unreadable >= before && unreadable <= after, `fell back to Date.now(): ${unreadable}`);
+  const stacker = Date.parse("2026-11-19T10:00:30Z");
+  assert.equal(sourceNowMs("garbage", [{ last_seen: "2026-11-19T10:00:30Z" }]), stacker);
+});
+
 test("sourceNowMs is the newer of the server time and the freshest stacker", () => {
   const server = "2026-11-19T10:00:00Z";
   const serverMs = Date.parse(server);

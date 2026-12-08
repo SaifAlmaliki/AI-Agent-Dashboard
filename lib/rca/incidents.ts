@@ -28,9 +28,9 @@ export function isUuid(value: string): boolean {
   return UUID.test(value);
 }
 
-/** "45 s", "4 min", "1 h 05 min". Fractions and negative values round down to zero. */
+/** "45 s", "4 min", "1 h 05 min". Fractions round down; negative and non-finite values (an unreadable start time) read "0 s". */
 export function formatDuration(seconds: number): string {
-  const total = Math.max(0, Math.floor(seconds));
+  const total = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
   if (total < 60) return `${total} s`;
   const minutes = Math.floor(total / 60);
   if (minutes < 60) return `${minutes} min`;
@@ -58,18 +58,19 @@ export function upsertIncident(list: Incident[], item: Incident, limit?: number)
 
 /**
  * The twin's "now" in epoch ms: the newer of the server's source time and the freshest stacker, so a replay that is
- * weeks behind the wall clock still measures durations against its own time. Unparseable values are ignored.
+ * weeks behind the wall clock still measures durations against its own time. Unparseable values are ignored; when none
+ * can be read at all the wall clock is the best guess left (never 1970, which would turn every duration into years).
  * `elapsedMs` is the wall time since the server time was read; it only moves the server time forward.
  */
 export function sourceNowMs(serverNowIso: string, states: Iterable<{ last_seen: string | null }>, elapsedMs = 0): number {
-  let now = Date.parse(serverNowIso);
-  now = Number.isNaN(now) ? 0 : now + elapsedMs;
+  const server = Date.parse(serverNowIso);
+  let now = Number.isNaN(server) ? null : server + elapsedMs;
   for (const state of states) {
     if (state.last_seen === null) continue;
     const seen = Date.parse(state.last_seen);
-    if (!Number.isNaN(seen) && seen > now) now = seen;
+    if (!Number.isNaN(seen) && (now === null || seen > now)) now = seen;
   }
-  return now;
+  return now ?? Date.now();
 }
 
 /**
