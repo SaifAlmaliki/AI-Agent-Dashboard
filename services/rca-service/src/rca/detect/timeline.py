@@ -32,14 +32,24 @@ def timeline_window(incident: Incident, now: datetime) -> tuple[datetime, dateti
     return incident.started_at - LEAD, (incident.ended_at or now) + TAIL
 
 
-def _packml_items(points: list[TagPoint], end: datetime) -> list[TimelineItem]:
-    """One item per change of the PackML state; it lasts until the next change or `end`."""
+def _packml_state(point: TagPoint) -> int | None:
+    return None if isinstance(point.value, bool | str) else int(point.value)
+
+
+def _packml_items(
+    points: list[TagPoint], before: TagPoint | None, start: datetime, end: datetime
+) -> list[TimelineItem]:
+    """One item per change of the PackML state; it lasts until the next change or `end`.
+    `before` is the newest point older than the window: its state is the one the window
+    opens with, unless a point already sits at the window start."""
+    ordered = sorted(points, key=lambda p: p.timestamp)
     changes: list[tuple[datetime, int]] = []
-    for point in sorted(points, key=lambda p: p.timestamp):
-        if isinstance(point.value, bool | str):
-            continue
-        state = int(point.value)
-        if not changes or changes[-1][1] != state:
+    carried = None if before is None else _packml_state(before)
+    if carried is not None and (not ordered or ordered[0].timestamp > start):
+        changes.append((start, carried))
+    for point in ordered:
+        state = _packml_state(point)
+        if state is not None and (not changes or changes[-1][1] != state):
             changes.append((point.timestamp, state))
     if not changes:
         return []
@@ -88,12 +98,14 @@ def build_timeline(
     *,
     show_ignored: bool,
     show_info: bool,
+    packml_before: TagPoint | None = None,
 ) -> tuple[datetime, datetime, list[TimelineItem]]:
     """The window `[first stop - 10 min, (end or now) + 2 min]` and its items, oldest first.
     Alarms the template ignores are left out unless `show_ignored`, `info` alarms unless
-    `show_info`."""
+    `show_info`. `packml_before` is the newest PackML point before the window, so the lane does
+    not start empty when the state last changed earlier."""
     start, end = timeline_window(incident, now)
-    items = _packml_items(packml_points, end)
+    items = _packml_items(packml_points, packml_before, start, end)
     items += [
         TimelineItem(
             kind="stop",

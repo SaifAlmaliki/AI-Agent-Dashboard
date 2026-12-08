@@ -824,6 +824,7 @@ export interface operations {
     list_alarms_v1_alarms_get: {
         parameters: {
             query?: {
+                /** @description Only this stacker */
                 stacker?: number | null;
                 /** @description Window ending at the source clock now */
                 hours?: number;

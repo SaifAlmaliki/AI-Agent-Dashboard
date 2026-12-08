@@ -1,10 +1,10 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 from tests.unit.test_store_contract import *  # noqa: F403  (reuse the contract tests)
-from tests.unit.test_store_contract import E7, point, tags
+from tests.unit.test_store_contract import BASE, E7, alarm, collect, point, tags
 
 from rca.core.db import create_engine
 from rca.ingest.timescale import TimescaleStore
@@ -90,3 +90,27 @@ async def test_blyzk_app_cannot_call_drop_raw_chunks(database):
                 await conn.execute(text("SELECT twin.drop_raw_chunks(now() - interval '30 days')"))
     finally:
         await app.dispose()
+
+
+async def test_iter_events_over_a_sparse_range_makes_few_queries(store, engine):
+    first, last = BASE, BASE + timedelta(days=30)
+    await store.write(
+        [tags(point(E7, "x", 1, first)), alarm(5, last), tags(point(E7, "x", 2, last))]
+    )
+    statements: list[str] = []
+
+    def count(_conn, _cursor, statement, *_rest):
+        statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", count)
+    try:
+        events = await collect(
+            TimescaleStore(engine).iter_events(
+                [7], BASE - timedelta(days=1), BASE + timedelta(days=200)
+            )
+        )
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", count)
+
+    assert [e.kind for e in events] == ["tags", "tags", "alarm"]
+    assert len(statements) <= 20, f"{len(statements)} queries for 3 events"

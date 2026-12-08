@@ -1484,6 +1484,7 @@
         "operationId": "list_alarms_v1_alarms_get",
         "parameters": [
           {
+            "description": "Only this stacker",
             "in": "query",
             "name": "stacker",
             "required": false,
@@ -1497,6 +1498,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Only this stacker",
               "title": "Stacker"
             }
           },

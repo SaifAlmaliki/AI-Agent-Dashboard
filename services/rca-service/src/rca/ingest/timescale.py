@@ -496,9 +496,50 @@ class TimescaleStore:
                 modes = await self._modes(conn, stackers, cursor, upper)
                 points = await self._points(conn, cursor, upper, stackers=stackers)
                 alarms = await self._alarms_of(conn, stackers, cursor, upper)
+                if not (modes or points or alarms):
+                    # nothing in this chunk: jump to the next event instead of walking the gap
+                    following = await self._next_event_time(conn, stackers, upper, end)
+                    if following is None:
+                        return
+                    cursor = following
+                    continue
             for event in ordered_events(modes, points, alarms):
                 yield event
             cursor = upper
+
+    @staticmethod
+    async def _next_event_time(
+        conn: AsyncConnection, stackers: list[int], start: datetime, end: datetime
+    ) -> datetime | None:
+        row = await conn.execute(
+            text(
+                f"""
+                SELECT min(t) FROM (
+                    (SELECT time AS t FROM {MODE_EVENTS}
+                     WHERE stacker = ANY(CAST(:stackers AS int[]))
+                       AND time >= :start AND time < :end
+                     ORDER BY time LIMIT 1)
+                    UNION ALL
+                    (SELECT time FROM {ALARM_EVENTS}
+                     WHERE stacker = ANY(CAST(:stackers AS int[]))
+                       AND time >= :start AND time < :end
+                     ORDER BY time LIMIT 1)
+                    UNION ALL
+                    (SELECT time FROM {TAG_POINTS}
+                     WHERE split_part(asset_path, '/', 4) = ANY(CAST(:stacker_names AS text[]))
+                       AND time >= :start AND time < :end
+                     ORDER BY time LIMIT 1)
+                ) AS next_events
+                """
+            ),
+            {
+                "stackers": stackers,
+                "stacker_names": [str(s) for s in stackers],
+                "start": start,
+                "end": end,
+            },
+        )
+        return row.scalar()
 
     async def points(
         self,
@@ -512,6 +553,21 @@ class TimescaleStore:
             return await self._points(
                 conn, start, end, prefix=asset_prefix.rstrip("/"), tags=tags, limit=limit
             )
+
+    async def latest_point_before(
+        self, asset_prefix: str, tag: str, before: datetime
+    ) -> TagPoint | None:
+        async with self._engine.connect() as conn:
+            found = await self._points(
+                conn,
+                EPOCH,
+                before,
+                prefix=asset_prefix.rstrip("/"),
+                tags=[tag],
+                limit=1,
+                newest_first=True,
+            )
+        return found[0] if found else None
 
     async def modes(self, stacker: int, start: datetime, end: datetime) -> list[ModeEvent]:
         async with self._engine.connect() as conn:
@@ -565,6 +621,7 @@ class TimescaleStore:
         prefix: str | None = None,
         tags: list[str] | None = None,
         limit: int | None = None,
+        newest_first: bool = False,
     ) -> list[TagPoint]:
         where = ["time >= :start AND time < :end"]
         params: dict[str, Any] = {"start": start, "end": end}
@@ -577,13 +634,14 @@ class TimescaleStore:
         if tags is not None:
             where.append("tag = ANY(CAST(:tags AS text[]))")
             params["tags"] = tags
+        direction = "DESC" if newest_first else "ASC"
         rows = await conn.execute(
             text(
                 f"""
                 SELECT {_POINT_COLUMNS}
                 FROM {TAG_POINTS}
                 WHERE {" AND ".join(where)}
-                ORDER BY time, asset_path COLLATE "C", tag COLLATE "C"
+                ORDER BY time {direction}, asset_path COLLATE "C", tag COLLATE "C"
                 LIMIT CAST(:limit AS int)
                 """
             ),

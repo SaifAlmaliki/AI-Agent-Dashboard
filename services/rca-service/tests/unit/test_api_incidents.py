@@ -199,6 +199,24 @@ async def test_incident_detail_collects_the_stops_anomalies_and_timeline(api, au
     ]
 
 
+async def test_incident_detail_starts_the_packml_lane_with_the_state_from_before_the_window(
+    api, auth, seeded, store
+):
+    c, _ = api
+    await store.write([tags(point(7, "M", STATE, 6, T0 - timedelta(hours=5)))])
+
+    body = (await c.get(f"/v1/incidents/{INCIDENT.id}", headers=auth)).json()
+
+    first = body["timeline"][0]
+    assert (first["kind"], first["code"], first["at"]) == ("packml", 6, body["window_start"])
+    assert first["until"] == "2026-11-19T12:00:00Z"  # the stop; the later 6s are no change
+    assert [(i["kind"], i["code"]) for i in body["timeline"] if i["kind"] == "packml"] == [
+        ("packml", 6),
+        ("packml", 2),
+        ("packml", 6),
+    ]
+
+
 async def test_incident_detail_shows_ignored_and_info_alarms_on_request(api, auth, seeded):
     c, _ = api
 

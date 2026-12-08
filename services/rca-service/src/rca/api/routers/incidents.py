@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
@@ -44,13 +45,17 @@ async def get_incident(
     now = runtime.clock.now()
     start, end = timeline_window(incident, now)
     stacker = incident.stacker
-    stops = await runtime.derived.stops_for_incident(id)
-    anomalies = await runtime.derived.anomalies(stacker, start, end, DETAIL_ANOMALY_LIMIT)
-    packml = await runtime.store.points(
-        runtime.stacker_path(stacker), [runtime.template.packml.state_tag], start, end
+    path = runtime.stacker_path(stacker)
+    state_tag = runtime.template.packml.state_tag
+    # independent reads, each on its own connection
+    stops, anomalies, packml, packml_before, modes, alarms = await asyncio.gather(
+        runtime.derived.stops_for_incident(id),
+        runtime.derived.anomalies(stacker, start, end, DETAIL_ANOMALY_LIMIT),
+        runtime.store.points(path, [state_tag], start, end),
+        runtime.store.latest_point_before(path, state_tag, start),
+        runtime.store.modes(stacker, start, end),
+        runtime.store.alarms(stacker, start, end, None, DETAIL_ALARM_LIMIT),
     )
-    modes = await runtime.store.modes(stacker, start, end)
-    alarms = await runtime.store.alarms(stacker, start, end, None, DETAIL_ALARM_LIMIT)
     window_start, window_end, timeline = build_timeline(
         incident,
         stops,
@@ -62,6 +67,7 @@ async def get_incident(
         now,
         show_ignored=show_ignored,
         show_info=show_info,
+        packml_before=packml_before,
     )
     return IncidentDetail(
         incident=incident,

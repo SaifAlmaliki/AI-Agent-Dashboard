@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from rca.api.deps import RuntimeDep
 from rca.api.schemas import StackerAlarmCount
+from rca.api.windows import StackerFilter
 from rca.core.models import AlarmEvent
 from rca.ingest.store import TopAlarm
 
@@ -15,7 +16,7 @@ Hours = Annotated[int, Query(ge=1, le=168, description="Window ending at the sou
 @router.get("/alarms")
 async def list_alarms(
     runtime: RuntimeDep,
-    stacker: Annotated[int | None, Query(ge=1)] = None,
+    stacker: StackerFilter = None,
     hours: Hours = 24,
     type: Literal["alarm", "warning", "info"] | None = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,

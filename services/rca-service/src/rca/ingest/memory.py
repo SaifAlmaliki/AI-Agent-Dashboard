@@ -5,6 +5,7 @@ from datetime import datetime
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
 from rca.core.template import StackerTemplate
 from rca.ingest.store import (
+    EPOCH,
     Series,
     StateInputs,
     StateTags,
@@ -230,6 +231,19 @@ class InMemoryStore:
             if p.tag in wanted and under_prefix(p.asset_path, asset_prefix)
         ]
         return found[:limit]
+
+    async def latest_point_before(
+        self, asset_prefix: str, tag: str, before: datetime
+    ) -> TagPoint | None:
+        found = [
+            p
+            for p in self._points_between(EPOCH, before)
+            if p.tag == tag and under_prefix(p.asset_path, asset_prefix)
+        ]
+        if not found:
+            return None
+        newest = max(p.timestamp for p in found)
+        return next(p for p in found if p.timestamp == newest)
 
     async def modes(self, stacker: int, start: datetime, end: datetime) -> list[ModeEvent]:
         return [m for m in self._modes_between(start, end) if m.stacker == stacker]

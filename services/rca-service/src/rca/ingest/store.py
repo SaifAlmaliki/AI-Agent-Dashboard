@@ -107,6 +107,12 @@ class TimeSeriesStore(Protocol):
         limit: int = 10_000,
     ) -> list[TagPoint]: ...
 
+    async def latest_point_before(
+        self, asset_prefix: str, tag: str, before: datetime
+    ) -> TagPoint | None:
+        """The newest point of `tag` under `asset_prefix` strictly before `before`, however old."""
+        ...
+
     async def modes(self, stacker: int, start: datetime, end: datetime) -> list[ModeEvent]: ...
 
     async def drop_raw_before(self, cutoff: datetime) -> None:

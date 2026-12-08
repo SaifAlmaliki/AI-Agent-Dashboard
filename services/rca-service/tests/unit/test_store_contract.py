@@ -449,6 +449,57 @@ async def test_points_and_modes_window(store):
     assert await store.modes(9, BASE, end) == []
 
 
+async def test_iter_events_skips_long_empty_spans_and_keeps_order_and_filters(store):
+    first, last = BASE, BASE + timedelta(days=30)
+    await store.write(
+        [
+            tags(point(E7, "x", 1, first), point(M8, "x", 9, BASE + timedelta(days=10))),
+            alarm(5, last, event_id="late"),
+            mode("manual", last),
+            tags(point(E7, "x", 2, last + timedelta(minutes=25))),
+            alarm(6, BASE + timedelta(days=90), event_id="at-the-end"),
+        ]
+    )
+    end = BASE + timedelta(days=90)
+
+    events = await collect(store.iter_events([7], BASE - timedelta(days=1), end))
+
+    assert [e.kind for e in events] == ["tags", "mode", "alarm", "tags"]
+    assert [e.items[0].value if isinstance(e, TagBatch) else e.timestamp for e in events] == [
+        1,
+        last,
+        last,
+        2,
+    ]
+    assert await collect(store.iter_events([7], last + timedelta(hours=1), end)) == []
+
+
+async def test_latest_point_before_is_the_newest_strictly_earlier_point(store):
+    await store.write(
+        [
+            tags(
+                point(M7, "s", 6, BASE - timedelta(hours=3)),
+                point(M7, "s", 2, BASE - timedelta(hours=1), unit="x"),
+                point(M7, "s", 9, BASE),
+                point(M7, "other", 5, BASE - timedelta(minutes=30)),
+                point(M8, "s", 4, BASE - timedelta(minutes=10)),
+            )
+        ]
+    )
+
+    latest = await store.latest_point_before("de.sz/cp/stacking/7", "s", BASE)
+
+    assert latest is not None
+    assert (latest.asset_path, latest.tag, latest.value) == (M7, "s", 2)
+    assert latest.timestamp == BASE - timedelta(hours=1)
+    assert latest.unit is None and latest.gateway_ts == latest.timestamp
+    older = await store.latest_point_before(M7, "s", BASE - timedelta(hours=1))
+    assert older is not None and older.value == 6
+    assert await store.latest_point_before(M7, "s", BASE - timedelta(hours=3)) is None
+    assert await store.latest_point_before(M7, "missing", BASE) is None
+    assert await store.latest_point_before("de.sz/cp/stacking/9", "s", BASE) is None
+
+
 async def test_drop_raw_before(store):
     old = BASE - timedelta(days=31)
     await store.write(

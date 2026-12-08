@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from structlog.testing import capture_logs
@@ -195,6 +195,32 @@ async def test_catch_up_records_stop_that_happened_while_down(
     assert incident.id and incident.ended_at == at(45)
     assert [s.started_at for s in await derived.stops_for_incident(incident.id)] == [at(0)]
     assert publisher.of(IncidentEvent)[-1].item == incident
+
+
+class RangeRecordingStore(InMemoryStore):
+    def __init__(self) -> None:
+        super().__init__()
+        self.ranges: list[tuple[datetime, datetime]] = []
+
+    async def iter_events(self, stackers, start, end):
+        self.ranges.append((start, end))
+        async for event in super().iter_events(stackers, start, end):
+            yield event
+
+
+async def test_catch_up_on_old_replay_data_reads_the_store_once_up_to_now(
+    make_worker, derived, template
+):
+    store = RangeRecordingStore()  # the fault is months before the wall clock
+    await store.write(scripted_fault())
+
+    worker = make_worker(store=store)
+    async with running(worker):
+        await eventually(lambda: worker.stats["live"], timeout=1.0)
+
+    assert worker.stats["caught_up"] == len(scripted_fault())
+    [(start, end)] = store.ranges
+    assert start < at(0) < at(45) < end and end > datetime.now(UTC) - timedelta(minutes=1)
 
 
 async def test_live_events_that_catch_up_already_replayed_are_not_counted_twice(

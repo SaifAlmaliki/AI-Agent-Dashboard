@@ -136,3 +136,61 @@ def test_a_mode_on_the_stacker_path_itself_belongs_to_the_machine_station(templa
     )
 
     assert [i.station for i in items] == ["M"]
+
+
+def _packml(*changes: tuple[int, float]):
+    return [
+        point(7, "M", STATE, value, START + timedelta(seconds=seconds))
+        for value, seconds in changes
+    ]
+
+
+def _packml_timeline(template, points, before=None):
+    return build_timeline(
+        incident(ended_at=END),
+        [],
+        [],
+        points,
+        [],
+        [],
+        template,
+        NOW,
+        show_ignored=False,
+        show_info=False,
+        packml_before=before,
+    )
+
+
+def test_the_state_from_before_the_window_opens_the_packml_lane(template):
+    before = _packml((6, -3600))[0]
+
+    start, end, items = _packml_timeline(template, _packml((6, -30), (2, 0), (6, 45)), before)
+
+    states = [i for i in items if i.kind == "packml"]
+    assert [(i.at, i.code) for i in states] == [
+        (start, 6),
+        (START, 2),
+        (START + timedelta(seconds=45), 6),
+    ]
+    assert states[0].until == START and states[-1].until == end
+
+
+def test_the_state_from_before_the_window_lasts_the_whole_window_without_changes(template):
+    start, end, items = _packml_timeline(template, [], _packml((6, -3600))[0])
+
+    [state] = items
+    assert (state.at, state.until, state.code) == (start, end, 6)
+
+
+def test_a_change_exactly_at_the_window_start_replaces_the_earlier_state(template):
+    before = _packml((6, -3600))[0]
+
+    start, _, items = _packml_timeline(template, _packml((2, -600)), before)
+
+    assert [(i.at, i.code) for i in items] == [(start, 2)]
+
+
+def test_no_state_before_the_window_means_the_lane_starts_at_the_first_point(template):
+    _, _, items = _packml_timeline(template, _packml((6, -30)), None)
+
+    assert [(i.at, i.code) for i in items] == [(START - timedelta(seconds=30), 6)]
