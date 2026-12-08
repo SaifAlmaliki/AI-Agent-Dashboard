@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from rca.core.clock import LATE_ALARM_WINDOW
 from rca.core.template import (
     DEFAULT_ANOMALY_EXCLUDES,
     AlarmIgnoreRule,
@@ -203,6 +204,20 @@ def test_defaults(tpl):
     assert rule.zscore.z == 4.0
     assert rule.ewma == EwmaParams()
     assert rule.threshold is None
+
+
+def test_the_merge_window_must_end_before_the_late_alarm_window():
+    """A group is forgotten once the stop detector has released its stops, at the end of the late
+    alarm window; a merge window that long or longer would let a new stop join a forgotten one."""
+    limit = int(LATE_ALARM_WINDOW.total_seconds())
+    packml = {"running": [6], "stopped": [], "suspended": [], "suspended_modes": []}
+
+    assert StackerTemplate.model_validate(
+        {"packml": packml, "incident_merge_s": limit - 1}
+    ).incident_merge_s == (limit - 1)
+    for merge_s in (limit, limit + 1):
+        with pytest.raises(ValidationError, match="incident_merge_s"):
+            StackerTemplate.model_validate({"packml": packml, "incident_merge_s": merge_s})
 
 
 def test_detector_params_have_a_std_floor(tpl):

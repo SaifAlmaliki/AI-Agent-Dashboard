@@ -5,6 +5,8 @@ from typing import Literal, Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from rca.core.clock import LATE_ALARM_WINDOW
+
 DEFAULT_STATION = "M"
 
 
@@ -196,6 +198,19 @@ class StackerTemplate(BaseModel):
     incident_merge_s: int = 120
     alarm_ignore: list[AlarmIgnoreRule] = Field(default_factory=list)
     anomaly: AnomalyConfig = Field(default_factory=_default_anomaly)
+
+    @field_validator("incident_merge_s")
+    @classmethod
+    def _merge_ends_before_the_late_alarm_window(cls, value: int) -> int:
+        """An incident is forgotten when the stop detector has released all of its stops, at the
+        end of the late alarm window; a merge window that long would let a stop join a group that
+        is already gone."""
+        if value >= LATE_ALARM_WINDOW.total_seconds():
+            raise ValueError(
+                f"incident_merge_s must be below the late alarm window "
+                f"({LATE_ALARM_WINDOW.total_seconds():.0f} s)"
+            )
+        return value
 
     def stacker_path(self, number: int) -> str:
         return f"{self.site}/cp/stacking/{number}"

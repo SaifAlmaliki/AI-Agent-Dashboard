@@ -14,11 +14,10 @@ from tests.fixtures.builders import (
 )
 from tests.fixtures.derived_rows import unstamped
 
-from rca.core.clock import SourceClock
+from rca.core.clock import LATE_ALARM_WINDOW, SourceClock
 from rca.core.models import Anomaly, BusEvent, Incident, Stop, incident_id, stop_id
 from rca.core.template import AnomalyConfig, AnomalyRule, Scope, StackerTemplate
 from rca.detect.pipeline import STACKER_JITTER, DerivedChanges, DetectPipeline
-from rca.detect.stops import LATE_ALARM_WINDOW
 from rca.ingest.derived_memory import InMemoryDerivedStore
 from rca.workers.detect_replay import store_changes
 
@@ -760,6 +759,28 @@ def test_the_builder_forgets_an_incident_when_the_detector_releases_its_last_sto
     pipeline.feed(batch(point(TENSION, 1.0, at(41 + LATE_ALARM_WINDOW.total_seconds()))))
 
     assert pipeline._builder._by_incident == {} and pipeline._builder._by_stop == {}
+
+
+def test_a_group_released_in_the_same_feed_is_resolved_before_it_is_forgotten(template, clock):
+    """The stop ended, the ticks stopped (the bus was down), the stacker stayed silent for more than
+    the late-alarm window: the next point releases the stop and the same feed must resolve the
+    incident, as the 5-s ticks of a recompute did."""
+    pipeline = make(template, clock)
+    (open_incident,) = run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40)).incidents
+    assert open_incident.status == "open"
+
+    later = pipeline.feed(batch(point(TENSION, 1.0, at(1700))))
+
+    (resolved,) = later.incidents
+    assert (resolved.status, resolved.ended_at) == ("resolved", at(40))
+    assert pipeline._builder._by_incident == {}
+
+    recompute_clock = SourceClock("replay")
+    again = make(template, recompute_clock)
+    reference = run(again, packml(6, -10), packml(2, 0), packml(6, 40))
+    reference = reference.merge(advance(again, recompute_clock, 1699))
+    reference = reference.merge(again.feed(batch(point(TENSION, 1.0, at(1700)))))
+    assert reference.incidents == (resolved,)
 
 
 def test_a_late_alarm_stamped_before_the_start_becomes_the_first_alarm(template, clock):

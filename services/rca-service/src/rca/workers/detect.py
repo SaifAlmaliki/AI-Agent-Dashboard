@@ -16,7 +16,7 @@ from typing import Any
 
 import structlog
 
-from rca.core.clock import MAX_SKEW, SourceClock
+from rca.core.clock import LATE_ALARM_REACH, MAX_SKEW, SourceClock
 from rca.core.db import create_engine
 from rca.core.lock import LOCK_BUSY_MESSAGE, Lock, WriterLock, WriterLockBusy
 from rca.core.models import (
@@ -30,7 +30,6 @@ from rca.core.models import (
 from rca.core.settings import Settings
 from rca.core.template import Scope, StackerTemplate, load_template
 from rca.detect.pipeline import DerivedChanges, DetectPipeline
-from rca.detect.stops import LATE_ALARM_REACH
 from rca.ingest.bus import BusPublisher, bus_subscribe
 from rca.ingest.derived import DerivedStore
 from rca.ingest.derived_timescale import TimescaleDerivedStore

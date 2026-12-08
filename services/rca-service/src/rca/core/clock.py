@@ -5,6 +5,13 @@ MAX_SKEW_MS = 300_000
 MAX_SKEW = timedelta(milliseconds=MAX_SKEW_MS)
 ALARM_LATE_MAX_S = 1200
 ALARM_LATE_MAX = timedelta(seconds=ALARM_LATE_MAX_S)
+# An alarm is stamped at most ALARM_LATE_MAX before its gateway time; the stacker's newest data
+# time, which a stop's window is measured on, may be MAX_SKEW ahead of the gateway time. An alarm
+# can reach a stop's window up to ALARM_LOOKBACK before the stop's start. A stop stays open to late
+# alarms for LATE_ALARM_WINDOW of its stacker's data time after it ended.
+ALARM_LOOKBACK = timedelta(seconds=120)
+LATE_ALARM_REACH = ALARM_LATE_MAX + MAX_SKEW
+LATE_ALARM_WINDOW = LATE_ALARM_REACH + ALARM_LOOKBACK
 
 
 def trusted_time(ts: datetime, gateway_ts: datetime) -> datetime:

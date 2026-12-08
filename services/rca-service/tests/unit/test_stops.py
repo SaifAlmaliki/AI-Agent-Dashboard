@@ -3,11 +3,11 @@ import dataclasses
 import pytest
 from tests.fixtures.builders import alarm, at, batch, point
 
-from rca.core.clock import SourceClock
+from rca.core.clock import LATE_ALARM_WINDOW, SourceClock
 from rca.core.models import AlarmEvent, DerivedSource, Stop, stop_id
 from rca.core.template import StackerTemplate
 from rca.detect.state import StateTracker
-from rca.detect.stops import LATE_ALARM_WINDOW, StopChange, StopDetector
+from rca.detect.stops import StopChange, StopDetector
 from rca.ingest.store import stacker_of
 
 SOURCE: DerivedSource = "replay"

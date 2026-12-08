@@ -10,13 +10,12 @@ from uuid import UUID
 
 import structlog
 
-from rca.core.clock import MAX_SKEW, SourceClock
+from rca.core.clock import ALARM_LOOKBACK, LATE_ALARM_WINDOW, MAX_SKEW, SourceClock
 from rca.core.lock import LOCK_BUSY_MESSAGE, Lock, WriterLockBusy
 from rca.core.models import Anomaly, BusEvent, Incident, Stop, TagBatch
 from rca.core.settings import Settings
 from rca.core.template import Scope, StackerTemplate
 from rca.detect.pipeline import DerivedChanges, DetectPipeline
-from rca.detect.stops import ALARM_LOOKBACK, LATE_ALARM_WINDOW
 from rca.ingest.derived import DerivedStore
 from rca.ingest.store import MICROSECOND, TimeSeriesStore
 

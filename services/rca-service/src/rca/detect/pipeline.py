@@ -223,7 +223,7 @@ class DetectPipeline:
             source = self._sources.get(stacker, self._clock.mode)
             changes = changes.merge(self._on_stops(self._stops.update(view, now, source), now))
             changes = changes.merge(self._left_running(view, view.last_seen or shared))
-        return self._emit(changes.merge(self._ticked()))
+        return self._emit(changes.merge(self._ticked_and_released()))
 
     def scoped_time(self, event: BusEvent) -> datetime | None:
         """The newest data time of what `feed` would process of `event`: tag points as the skew rule
@@ -350,7 +350,7 @@ class DetectPipeline:
         if point is not None:
             anomalies = self._engine(stacker).observe(point, view.status == "running", source)
             changes = changes.merge(DerivedChanges(anomalies=tuple(anomalies)))
-        return self._emit(changes.merge(self._ticked()))
+        return self._emit(changes.merge(self._ticked_and_released()))
 
     def _on_stops(self, stop_changes: list[StopChange], now: datetime) -> DerivedChanges:
         changes = DerivedChanges()
@@ -365,8 +365,6 @@ class DetectPipeline:
             changes = changes.merge(
                 DerivedChanges((stop, *result.stops), tuple(result.incidents), tuple(anomalies))
             )
-        for released in self._stops.take_released():  # after the revisions they came with
-            self._builder.release(released.id)
         return changes
 
     def _left_running(self, view: StackerView, at: datetime) -> DerivedChanges:
@@ -383,6 +381,15 @@ class DetectPipeline:
         self._ticked_for = self._stacker_times()
         result = self._builder.tick(self._clock.now(), self._stacker_now)
         return DerivedChanges(tuple(result.stops), tuple(result.incidents))
+
+    def _ticked_and_released(self) -> DerivedChanges:
+        """The builder's tick, then the stops the detector released in this call: a group is
+        forgotten only after the tick had its say, so one that ended and was never ticked (the
+        bus was down) is resolved first, as the 5-s ticks of a recompute would have."""
+        ticked = self._ticked()
+        for released in self._stops.take_released():
+            self._builder.release(released.id)
+        return ticked
 
     def _engine(self, stacker: int) -> AnomalyEngine:
         engine = self._engines.get(stacker)
