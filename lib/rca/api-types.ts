@@ -612,7 +612,7 @@ export interface components {
         /** Ready */
         Ready: {
             /** Bus */
-            bus: boolean;
+            bus: boolean | null;
             /** Db */
             db: boolean;
         };

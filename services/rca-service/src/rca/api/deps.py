@@ -9,22 +9,32 @@ from starlette.requests import HTTPConnection
 
 from rca.core.auth import AuthError, Principal, verify_token
 from rca.core.clock import SourceClock
+from rca.core.db import ping_engine
 from rca.core.settings import Settings
 from rca.core.template import Scope, StackerTemplate
 from rca.detect.state import StateTracker
 from rca.ingest.derived import DerivedStore
 from rca.ingest.hub import StreamHub
 from rca.ingest.store import MICROSECOND, TimeSeriesStore
-from rca.ingest.timescale import ping_engine
 from rca.workers.bus_consumer import BusConsumer
 
 _bearer = HTTPBearer(auto_error=False, description="HS256 JWT signed by the Next.js app")
 
 
+@dataclass(frozen=True)
+class Plant:
+    """What the plant routers use; `Runtime.plant` is the only way to get one."""
+
+    store: TimeSeriesStore
+    derived: DerivedStore
+    tracker: StateTracker
+    consumer: BusConsumer
+
+
 @dataclass
 class Runtime:
-    """`engine` is None only when the stores were injected without one (unit tests); the plant
-    members are None when `TWIN_ENABLED` is false."""
+    """`engine` is None only when the stores were injected without one (unit tests). The plant
+    members are None when `TWIN_ENABLED` is false: plant code reads them through `plant`."""
 
     settings: Settings
     template: StackerTemplate
@@ -41,7 +51,14 @@ class Runtime:
     async def db_ready(self) -> bool:
         if self.engine is not None:
             return await ping_engine(self.engine)
-        return await self.store.ping()
+        return await self.plant.store.ping()
+
+    @property
+    def plant(self) -> Plant:
+        members = (self.store, self.derived, self.tracker, self.consumer)
+        if any(member is None for member in members):
+            raise RuntimeError("the knowledge twin is disabled (TWIN_ENABLED=false)")
+        return Plant(*members)
 
     def stackers_in(self, scope: Scope) -> list[int]:
         return [n for n in range(1, self.template.stacker_count + 1) if scope.matches(n)]

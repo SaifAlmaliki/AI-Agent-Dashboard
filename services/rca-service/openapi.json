@@ -761,8 +761,15 @@
       "Ready": {
         "properties": {
           "bus": {
-            "title": "Bus",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bus"
           },
           "db": {
             "title": "Db",

@@ -38,4 +38,4 @@ async def get_series(
     if end <= start:
         raise HTTPException(422, detail="end must be after start")
     step = max(step_s, math.ceil((end - start).total_seconds() / MAX_BUCKETS))
-    return await runtime.store.series(clean_asset(asset), names, start, end, step)
+    return await runtime.plant.store.series(clean_asset(asset), names, start, end, step)

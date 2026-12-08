@@ -1,4 +1,3 @@
-import asyncio
 from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -7,6 +6,7 @@ from typing import Any
 from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from rca.core.db import ping_engine
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
 from rca.core.template import IgnoreSpec, StackerTemplate
 from rca.ingest.store import (
@@ -21,7 +21,6 @@ from rca.ingest.store import (
     split_value,
 )
 
-PING_TIMEOUT_S = 2
 EVENT_CHUNK = timedelta(minutes=10)
 
 # The plant tables live in their own schema, next to the app tables in public.
@@ -141,16 +140,6 @@ def _not_ignored(exclude: IgnoreSpec | None) -> tuple[str, dict[str, Any]]:
 
 def _seconds(ts: datetime) -> Decimal:
     return Decimal(epoch_us(ts)).scaleb(-6)
-
-
-async def ping_engine(engine: AsyncEngine) -> bool:
-    try:
-        async with asyncio.timeout(PING_TIMEOUT_S):
-            async with engine.connect() as conn:
-                await conn.execute(sql_text("SELECT 1"))
-    except Exception:
-        return False
-    return True
 
 
 class TimescaleStore:

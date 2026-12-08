@@ -13,7 +13,7 @@ class _Out(BaseModel):
 
 class Ready(_Out):
     db: bool
-    bus: bool
+    bus: bool | None  # null when the twin is disabled (no bus)
 
 
 class Meta(_Out):

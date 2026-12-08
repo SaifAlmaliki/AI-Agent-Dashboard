@@ -24,4 +24,4 @@ async def list_anomalies(
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
 ) -> list[Anomaly]:
     window_start, window_end = resolve_window(runtime, hours, start, end)
-    return await runtime.derived.anomalies(stacker, window_start, window_end, limit)
+    return await runtime.plant.derived.anomalies(stacker, window_start, window_end, limit)

@@ -1,6 +1,7 @@
 import asyncio
 
-from rca.ingest import timescale
+from rca.core import db
+from rca.ingest import derived_timescale, timescale
 from rca.ingest.timescale import TimescaleStore
 
 
@@ -51,5 +52,10 @@ async def test_ping_is_false_on_error():
 
 
 async def test_ping_is_false_after_the_timeout(monkeypatch):
-    monkeypatch.setattr(timescale, "PING_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(db, "PING_TIMEOUT_S", 0.05)
     assert await TimescaleStore(_Engine(hang)).ping() is False
+
+
+def test_the_stores_share_the_one_ping():
+    assert timescale.ping_engine is db.ping_engine
+    assert derived_timescale.ping_engine is db.ping_engine

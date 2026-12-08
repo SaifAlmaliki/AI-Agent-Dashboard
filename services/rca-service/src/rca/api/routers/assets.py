@@ -9,7 +9,7 @@ router = APIRouter()
 
 @router.get("/assets")
 async def list_assets(runtime: RuntimeDep) -> AssetOverview:
-    states = {state.stacker: state for state in runtime.tracker.snapshot()}
+    states = {state.stacker: state for state in runtime.plant.tracker.snapshot()}
     return AssetOverview(
         area_code=runtime.template.area_code,
         area_name=runtime.template.area_name,
@@ -30,7 +30,7 @@ async def get_stacker(stacker: int, runtime: RuntimeDep) -> StackerDetail:
     if stacker not in runtime.stackers_in(runtime.rca_scope):
         raise HTTPException(404, detail="stacker is not in the RCA scope")
     path = runtime.stacker_path(stacker)
-    tags = await runtime.store.list_tags(path)
+    tags = await runtime.plant.store.list_tags(path)
     stations = []
     for rule in runtime.template.stations:
         station_path = f"{path}/{rule.code}"
@@ -39,5 +39,5 @@ async def get_stacker(stacker: int, runtime: RuntimeDep) -> StackerDetail:
             stations.append(
                 StationSummary(code=rule.code, name=rule.name, path=station_path, tags=station_tags)
             )
-    state = next(s for s in runtime.tracker.snapshot() if s.stacker == stacker)
+    state = next(s for s in runtime.plant.tracker.snapshot() if s.stacker == stacker)
     return StackerDetail(number=stacker, path=path, state=state, stations=stations)

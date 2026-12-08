@@ -45,13 +45,13 @@ async def _warm(runtime: Runtime) -> list[StackerState]:
     returns the states that changed."""
     inputs = {}
     for number in range(1, runtime.template.stacker_count + 1):
-        inputs[number] = await runtime.store.latest_state_inputs(number)
+        inputs[number] = await runtime.plant.store.latest_state_inputs(number)
     for state in inputs.values():
         if state.last_seen is not None:
             runtime.clock.observe(state.last_seen)
     changed: list[StackerState] = []
     for number, state in inputs.items():
-        changed.extend(runtime.tracker.warm(number, state))
+        changed.extend(runtime.plant.tracker.warm(number, state))
     return changed
 
 

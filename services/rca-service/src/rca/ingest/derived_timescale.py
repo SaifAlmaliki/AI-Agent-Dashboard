@@ -6,9 +6,10 @@ from pydantic import BaseModel
 from sqlalchemy import TextClause, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from rca.core.db import ping_engine
 from rca.core.models import Anomaly, Incident, IncidentStatus, Stop
 from rca.ingest.derived import DISMISSAL, AlreadyDismissed, DeleteCounts, IncidentNotFound
-from rca.ingest.timescale import ANOMALIES, INCIDENTS, STOPS, ping_engine
+from rca.ingest.timescale import ANOMALIES, INCIDENTS, STOPS
 
 M = TypeVar("M", bound=BaseModel)
 

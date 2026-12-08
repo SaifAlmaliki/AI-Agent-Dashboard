@@ -20,4 +20,4 @@ async def list_tags(
     runtime: RuntimeDep,
     asset: Annotated[str, Query(min_length=1, description="Asset path prefix")],
 ) -> list[TagInfo]:
-    return await runtime.store.list_tags(clean_asset(asset))
+    return await runtime.plant.store.list_tags(clean_asset(asset))

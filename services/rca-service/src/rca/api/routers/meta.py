@@ -16,5 +16,5 @@ async def meta(runtime: RuntimeDep) -> Meta:
         freshness_s=runtime.settings.FRESHNESS_S,
         version=__version__,
         now=runtime.clock.now(),
-        detect_last_seen=runtime.consumer.detect_last_seen,
+        detect_last_seen=runtime.plant.consumer.detect_last_seen,
     )

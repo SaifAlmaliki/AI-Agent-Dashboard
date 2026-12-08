@@ -85,6 +85,55 @@ async def test_the_schema_check_reports_differences(owner):
     kinds = sorted(diff[0] if isinstance(diff, tuple) else diff[0][0] for diff in found)
     assert kinds == ["add_column", "modify_default", "modify_type"]
 
+
+def predicate_shape(sql: str) -> tuple[str, frozenset[str], str]:
+    """(column tested with IN, its values, column tested for NOT NULL) of a partial-index
+    predicate, whether written as `status in ('a', 'b')` or as Postgres prints it:
+    `(status = ANY (ARRAY['a'::text, 'b'::text]))`."""
+    bare = re.sub(r"\b\w+\.(?=\w|\")", "", sql).replace('"', "")
+    in_column = re.search(r"(\w+)\s+(?:=\s+ANY|in)\b", bare, re.IGNORECASE)
+    not_null = re.search(r"(\w+)\s+is\s+not\s+null", bare, re.IGNORECASE)
+    assert in_column and not_null, f"unexpected predicate: {sql}"
+    return in_column.group(1), frozenset(re.findall(r"'([^']*)'", bare)), not_null.group(1)
+
+
+def test_predicate_shape_reads_both_spellings_and_sees_a_changed_value():
+    written = "status in ('queued', 'running') and widget_id is not null"
+    printed = (
+        "((status = ANY (ARRAY['running'::text, 'queued'::text])) AND (widget_id IS NOT NULL))"
+    )
+    qualified = (
+        """agent_tasks."status" in ('queued', 'running') and agent_tasks."widget_id" is not null"""
+    )
+    assert predicate_shape(written) == predicate_shape(printed) == predicate_shape(qualified)
+    assert predicate_shape(written) != predicate_shape(written.replace("'running'", "'failed'"))
+    assert predicate_shape(written) != predicate_shape(written.replace("widget_id", "schedule_id"))
+
+
+async def test_partial_index_predicates_match_the_migrated_schema(owner):
+    """Alembic's index comparison ignores `postgresql_where`, so compare the predicates here."""
+    declared = {
+        index.name: predicate_shape(str(index.dialect_options["postgresql"]["where"]))
+        for table in metadata.tables.values()
+        for index in table.indexes
+        if index.dialect_options["postgresql"]["where"] is not None
+    }
+    async with owner.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT c.relname, pg_get_expr(i.indpred, i.indrelid) FROM pg_index i "
+                "JOIN pg_class c ON c.oid = i.indexrelid "
+                "WHERE i.indpred IS NOT NULL AND c.relnamespace = 'public'::regnamespace"
+            )
+        )
+        migrated = {name: predicate_shape(predicate) for name, predicate in rows}
+    assert set(declared) == {
+        "agent_tasks_one_active_widget_update",
+        "agent_tasks_one_active_schedule_run",
+    }
+    assert migrated == declared
+
+
 # every (table, column) 0005 puts a CHECK on
 CHECKED_COLUMNS = [
     ("widgets", "status"),

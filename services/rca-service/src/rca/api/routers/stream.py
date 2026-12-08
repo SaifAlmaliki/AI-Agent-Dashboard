@@ -34,7 +34,7 @@ async def stream(websocket: WebSocket, token: str = "", assets: str = "") -> Non
     )
     try:
         hello = HelloMessage(
-            source_mode=runtime.settings.TWIN_SOURCE_MODE, states=runtime.tracker.snapshot()
+            source_mode=runtime.settings.TWIN_SOURCE_MODE, states=runtime.plant.tracker.snapshot()
         )
         await websocket.send_text(hello.model_dump_json())
         await _forward(websocket, queue)

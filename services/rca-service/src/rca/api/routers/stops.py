@@ -22,4 +22,4 @@ async def list_stops(
     """Newest first; the stops that started in the window (an incident or anomaly that began
     earlier but still runs into the window is listed by `/incidents` and `/anomalies`)."""
     start, end = resolve_window(runtime, hours)
-    return await runtime.derived.stops(stacker, start, end, include_short, limit)
+    return await runtime.plant.derived.stops(stacker, start, end, include_short, limit)

@@ -41,12 +41,12 @@ async def list_alarms(
     start, end = window_before(runtime, hours, before)
     template = runtime.template
     exclude = None if include_ignored else template.ignore_spec
-    page = await runtime.store.alarms(
+    page = await runtime.plant.store.alarms(
         stacker, start, end, type, limit, station=station, text=q, exclude=exclude
     )
     if len(page) == limit:
         last = page[-1].timestamp
-        tied = await runtime.store.alarms(
+        tied = await runtime.plant.store.alarms(
             stacker,
             last,
             last + MICROSECOND,
@@ -75,7 +75,7 @@ async def alarms_per_stacker(
     """Activations in the window, one entry per overview stacker (0 when it had none).
     Alarms on the ignore list are not counted."""
     start, end = runtime.window(hours)
-    counts = await runtime.store.alarm_counts_per_stacker(
+    counts = await runtime.plant.store.alarm_counts_per_stacker(
         start, end, exclude=runtime.template.ignore_spec
     )
     return [
@@ -101,6 +101,6 @@ async def top_alarms(
             raise HTTPException(422, detail="no stacker is in the RCA scope")
         stacker = rca_stackers[0]
     start, end = runtime.window(hours)
-    return await runtime.store.top_alarms(
+    return await runtime.plant.store.top_alarms(
         stacker, start, end, limit, buckets, exclude=runtime.template.ignore_spec
     )

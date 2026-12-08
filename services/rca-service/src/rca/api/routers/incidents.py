@@ -29,7 +29,7 @@ async def list_incidents(
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[Incident]:
     start, end = resolve_window(runtime, hours)
-    return await runtime.derived.incidents(stacker, status, start, end, limit)
+    return await runtime.plant.derived.incidents(stacker, status, start, end, limit)
 
 
 @router.get("/incidents/{id}", responses=NOT_FOUND)
@@ -39,7 +39,8 @@ async def get_incident(
     show_ignored: Annotated[bool, Query(description="Include alarms the template ignores")] = False,
     show_info: Annotated[bool, Query(description="Include info alarms")] = False,
 ) -> IncidentDetail:
-    incident = await runtime.derived.get_incident(id)
+    plant = runtime.plant
+    incident = await plant.derived.get_incident(id)
     if incident is None:
         raise HTTPException(404, detail="incident not found")
     now = runtime.clock.now()
@@ -61,13 +62,13 @@ async def get_incident(
         modes,
         alarms,
     ) = await asyncio.gather(
-        runtime.derived.stops_for_incident(id),
-        runtime.derived.anomalies(stacker, start, end, DETAIL_ANOMALY_LIMIT + 1, oldest_first=True),
-        runtime.store.points(path, [packml.state_tag, packml.mode_tag], start, end, limit=None),
-        runtime.store.latest_point_before(path, packml.state_tag, start, retention),
-        runtime.store.latest_point_before(path, packml.mode_tag, start, retention),
-        runtime.store.modes(stacker, start, end),
-        runtime.store.alarms(stacker, start, end, None, DETAIL_ALARM_LIMIT + 1, oldest_first=True),
+        plant.derived.stops_for_incident(id),
+        plant.derived.anomalies(stacker, start, end, DETAIL_ANOMALY_LIMIT + 1, oldest_first=True),
+        plant.store.points(path, [packml.state_tag, packml.mode_tag], start, end, limit=None),
+        plant.store.latest_point_before(path, packml.state_tag, start, retention),
+        plant.store.latest_point_before(path, packml.mode_tag, start, retention),
+        plant.store.modes(stacker, start, end),
+        plant.store.alarms(stacker, start, end, None, DETAIL_ALARM_LIMIT + 1, oldest_first=True),
     )
     truncated = len(anomalies) > DETAIL_ANOMALY_LIMIT or len(alarms) > DETAIL_ALARM_LIMIT
     anomalies, alarms = anomalies[:DETAIL_ANOMALY_LIMIT], alarms[:DETAIL_ALARM_LIMIT]
@@ -105,7 +106,7 @@ async def dismiss_incident(
 ) -> Incident:
     """The API's only write. rca-detect keeps a dismissal when it updates the incident."""
     try:
-        incident = await runtime.derived.dismiss(
+        incident = await runtime.plant.derived.dismiss(
             id, principal.name, principal.sub, body.reason, datetime.now(UTC)
         )
     except IncidentNotFound:

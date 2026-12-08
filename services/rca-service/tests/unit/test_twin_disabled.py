@@ -1,14 +1,18 @@
 import httpx
+import pytest
 from tests.conftest import FakeEngine
 
 from rca.api.app import create_app
 from rca.core.settings import Settings
 
 
-async def test_twin_disabled_skips_plant_routes_and_bus(test_settings: Settings):
-    settings = test_settings.model_copy(update={"TWIN_ENABLED": False})
-    engine = FakeEngine()
-    app = create_app(settings, engine=engine)
+@pytest.fixture
+def disabled(test_settings: Settings) -> Settings:
+    return test_settings.model_copy(update={"TWIN_ENABLED": False})
+
+
+async def test_twin_disabled_skips_plant_routes_and_bus(disabled: Settings):
+    app = create_app(disabled, engine=FakeEngine())
     assert set(app.openapi()["paths"]) == {"/v1/health", "/v1/ready"}
 
     async with app.router.lifespan_context(app):
@@ -20,12 +24,49 @@ async def test_twin_disabled_skips_plant_routes_and_bus(test_settings: Settings)
             assert (await client.get("/v1/health")).status_code == 200
             ready = await client.get("/v1/ready")
             assert (await client.get("/v1/assets")).status_code == 404
-    assert ready.status_code == 200 and ready.json() == {"db": True, "bus": True}
+    assert ready.status_code == 200 and ready.json() == {"db": True, "bus": None}
 
 
-async def test_twin_disabled_still_owns_an_engine_it_creates(test_settings: Settings):
-    settings = test_settings.model_copy(update={"TWIN_ENABLED": False})
-    app = create_app(settings)
-    assert app.state.runtime.engine is not None
+async def test_twin_disabled_ready_is_503_only_when_the_database_is_down(disabled: Settings):
+    engine = FakeEngine(ConnectionRefusedError("db down"))
+    app = create_app(disabled, engine=engine)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        down = await client.get("/v1/ready")
+    assert down.status_code == 503 and down.json() == {"db": False, "bus": None}
+
+
+async def test_twin_disabled_disposes_the_engine_it_created(disabled: Settings, monkeypatch):
+    app = create_app(disabled)
+    engine = app.state.runtime.engine
+    disposed = []
+
+    async def dispose(*_args, **_kwargs):
+        disposed.append(True)
+
+    monkeypatch.setattr(type(engine), "dispose", dispose)
+    async with app.router.lifespan_context(app):
+        assert disposed == []
+    assert disposed == [True]
+
+
+async def test_an_injected_engine_is_left_to_its_owner(disabled: Settings):
+    engine = FakeEngine()
+    engine.dispose = pytest.fail  # the app must not call it
+    app = create_app(disabled, engine=engine)
     async with app.router.lifespan_context(app):
         pass
+
+
+def test_plant_objects_are_refused_when_the_twin_is_disabled(disabled: Settings):
+    app = create_app(disabled, engine=FakeEngine())
+    with pytest.raises(RuntimeError, match="TWIN_ENABLED"):
+        _ = app.state.runtime.plant
+
+
+def test_plant_objects_are_available_when_the_twin_is_enabled(build_app, store, derived):
+    app = build_app()
+    plant = app.state.runtime.plant
+    assert plant.store is store and plant.derived is derived
+    assert plant.tracker is app.state.runtime.tracker
+    assert plant.consumer is app.state.runtime.consumer
