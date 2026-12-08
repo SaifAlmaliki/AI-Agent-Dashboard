@@ -325,7 +325,7 @@ Integration tests need Docker services and these variables (skipped when unset):
 | `RCA_TEST_BUS_HOST`, `RCA_TEST_BUS_PORT` | A Mosquitto broker **without** auth: `docker run -d --name twin-mqtt-test -p 127.0.0.1:1884:1883 eclipse-mosquitto:2 mosquitto -c /mosquitto-no-auth.conf` |
 | `RCA_TEST_OPCUA_ENDPOINT` | The simulator, for example `opc.tcp://127.0.0.1:4840/freeopcua/server/` |
 
-With all three set, `uv run pytest -q` runs 831 tests and skips 1 (the simulator test); without them it skips 4. `uv run pytest -m integration -q` runs 79 and skips 1 without the simulator. The test builders are in `tests/fixtures/builders.py`. Store, API and detection tests use **one fixed epoch** (`T0`, 2026-11-19 12:00 UTC), the date of the replay, not the wall clock. The retention job compares data with its source clock, so a test that starts a retention run with a wall-clock "now" on that data deletes it: pass the clock explicitly (the existing retention tests do).
+With all three set, `uv run pytest -q` runs 832 tests and skips 1 (the simulator test); without them it skips 4. `uv run pytest -m integration -q` runs 79 and skips 1 without the simulator. The test builders are in `tests/fixtures/builders.py`. Store, API and detection tests use **one fixed epoch** (`T0`, 2026-11-19 12:00 UTC), the date of the replay, not the wall clock. The retention job compares data with its source clock, so a test that starts a retention run with a wall-clock "now" on that data deletes it: pass the clock explicitly (the existing retention tests do).
 
 ### Running the Python processes natively on Windows
 
