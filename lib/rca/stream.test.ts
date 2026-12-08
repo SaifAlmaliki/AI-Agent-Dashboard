@@ -14,6 +14,7 @@ import {
 
 type StackerState = components["schemas"]["StackerState"];
 type TagPoint = components["schemas"]["TagPoint"];
+type StreamMessage = components["schemas"]["StreamMessage"];
 
 function state(stacker: number, status: StackerState["status"], alarms = 0): StackerState {
   return {
@@ -133,6 +134,27 @@ test("parseStreamMessage accepts known types and ignores everything else", () =>
   assert.equal(parseStreamMessage('{"type":"hello","states":"nope"}'), null);
   assert.equal(parseStreamMessage('{"type":"state"}'), null);
   assert.equal(parseStreamMessage('{"type":"tags","items":{}}'), null);
+});
+
+test("incident and anomaly frames parse; missing id is rejected", () => {
+  const id = "0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5d";
+  assert.deepEqual(parseStreamMessage(JSON.stringify({ type: "incident", item: { id, status: "open" } })), {
+    type: "incident",
+    item: { id, status: "open" },
+  });
+  assert.deepEqual(parseStreamMessage(JSON.stringify({ type: "anomaly", item: { id } })), { type: "anomaly", item: { id } });
+  assert.equal(parseStreamMessage('{"type":"incident"}'), null);
+  assert.equal(parseStreamMessage('{"type":"incident","item":{}}'), null);
+  assert.equal(parseStreamMessage('{"type":"incident","item":{"id":7}}'), null);
+  assert.equal(parseStreamMessage('{"type":"anomaly","item":[]}'), null);
+  assert.equal(parseStreamMessage('{"type":"anomaly","item":{"tag":"x"}}'), null);
+});
+
+test("incident and anomaly messages leave the stream data as it is", () => {
+  const start = initialStreamData();
+  const item = { id: "0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5d" };
+  assert.equal(applyStreamMessage(start, { type: "incident", item } as unknown as StreamMessage), start);
+  assert.equal(applyStreamMessage(start, { type: "anomaly", item } as unknown as StreamMessage), start);
 });
 
 test("streamUrl adds the token and leaves out empty assets", () => {

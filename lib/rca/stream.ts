@@ -54,7 +54,7 @@ export function streamUrl(baseUrl: string, token: string, assets: string[]): str
   return `${baseUrl}${separator}token=${encodeURIComponent(token)}${assetsPart}`;
 }
 
-const KNOWN_TYPES = new Set(["hello", "tags", "alarm", "mode", "state", "lagged"]);
+const KNOWN_TYPES = new Set(["hello", "tags", "alarm", "mode", "state", "incident", "anomaly", "lagged"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -81,6 +81,10 @@ export function parseStreamMessage(raw: string): StreamMessage | null {
     case "mode":
       if (!isRecord(value.item)) return null;
       if (value.type === "state" && typeof value.item.stacker !== "number") return null;
+      break;
+    case "incident":
+    case "anomaly":
+      if (!isRecord(value.item) || typeof value.item.id !== "string") return null;
       break;
     case "lagged":
       if (typeof value.dropped !== "number") return null;
