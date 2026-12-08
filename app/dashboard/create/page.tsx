@@ -6,12 +6,16 @@ import { Logo } from "@/components/brand/logo";
 import { CreateDashboardWizard } from "@/components/dashboard/create-dashboard-wizard";
 import { Button } from "@/components/ui/button";
 import { getUserDashboard } from "@/lib/dashboards";
+import { ServiceUnavailable } from "@/components/service-unavailable";
+import { tryApi } from "@/lib/api/client";
 import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Create dashboard" };
 
 export default async function CreateDashboardPage() {
-  const user = await requireUser();
+  const session = await tryApi(requireUser);
+  if (!session.ok) return <ServiceUnavailable message={session.message} className="min-h-svh content-center" />;
+  const user = session.value;
   // First-time users are onboarding; everyone else is adding another dashboard.
   const hasDashboard = Boolean(await getUserDashboard(user.id));
 

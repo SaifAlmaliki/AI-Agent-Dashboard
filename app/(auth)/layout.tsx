@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { AuthShowcase } from "@/components/auth/auth-showcase";
 import { Logo } from "@/components/brand/logo";
-import { ApiError } from "@/lib/api/client";
+import { nullOnApiError } from "@/lib/api/client";
 import { getSessionAllowingPasswordChange } from "@/lib/session";
 import { isAppConfigured } from "@/lib/setup/status";
 
@@ -13,10 +13,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
   if (!isAppConfigured()) redirect("/");
   // Already signed in - straight to the dashboard. With rca-api down the session can't be checked: show
   // the form, so that signing in says why it can't proceed.
-  const session = await getSessionAllowingPasswordChange().catch((error) => {
-    if (error instanceof ApiError) return null;
-    throw error;
-  });
+  const session = await nullOnApiError(getSessionAllowingPasswordChange);
   if (session) redirect(session.user.mustChangePassword ? "/change-password" : "/dashboard");
 
   return (

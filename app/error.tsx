@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { GENERIC_DETAIL, UNREACHABLE_DETAIL, UNREACHABLE_MESSAGE } from "@/lib/api/messages";
+import { GENERIC_DETAIL, RETRY_LABEL, UNREACHABLE_DETAIL, UNREACHABLE_MESSAGE } from "@/lib/api/messages";
 
 /**
  * What any page shows when it throws. An `ApiError` for an unreachable rca-api names the service; in a
@@ -14,7 +14,7 @@ export default function RouteError({ error, retry }: { error: unknown; retry: ()
       <div role="alert" className="grid max-w-sm gap-4 text-center">
         <p className="text-sm text-muted-foreground">{unreachable ? UNREACHABLE_MESSAGE : GENERIC_DETAIL}</p>
         <Button onClick={() => retry()} className="mx-auto">
-          Try again
+          {RETRY_LABEL}
         </Button>
       </div>
     </main>

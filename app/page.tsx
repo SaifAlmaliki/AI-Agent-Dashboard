@@ -37,6 +37,7 @@ import {
   type FeatureIcon,
 } from "@/lib/landing/copy";
 import { SetupScreen } from "@/components/setup/setup-screen";
+import { nullOnApiError } from "@/lib/api/client";
 import { getSession } from "@/lib/session";
 import { isAppConfigured } from "@/lib/setup/status";
 import { cn } from "@/lib/utils";
@@ -60,7 +61,8 @@ const marqueeSources = Array.from({ length: 4 }, () => sourceStrip.sources).flat
 export default async function Home() {
   if (!isAppConfigured()) return <SetupScreen />;
 
-  const session = await getSession();
+  // With rca-api down the landing page still renders, as for a signed-out visitor
+  const session = await nullOnApiError(getSession);
   const primaryHref = session ? "/dashboard" : "/sign-in";
   const primaryLabel = session ? "Open your board" : "Sign in";
   const faqs = landingFaqs(APPS.length);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { api, ApiError, apiErrorResponse, expectOk, orFailure, userMessage } from "./client.ts";
+import { api, ApiError, expectOk, nullOnApiError, orFailure, tryApi, userMessage } from "./client.ts";
 
 const BASE = "http://rca.test";
 let calls: { url: string; init: RequestInit }[] = [];
@@ -106,19 +106,6 @@ test("userMessage says retry for an unreachable service and otherwise passes rca
   );
 });
 
-test("apiErrorResponse answers an ApiError with its status and a readable error, anything else with null", async () => {
-  const unreachable = new ApiError({ ok: false, status: 503, code: "unreachable", detail: "The service isn't reachable." });
-  const response = apiErrorResponse(unreachable);
-  assert.equal(response?.status, 503);
-  assert.equal(response?.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await response?.json(), { error: "The service isn't reachable. Try again." });
-
-  const server = apiErrorResponse(new ApiError({ ok: false, status: 500, code: "internal", detail: "Something went wrong." }));
-  assert.equal(server?.status, 500);
-  assert.equal(apiErrorResponse(new Error("boom")), null);
-  assert.equal(apiErrorResponse("boom"), null);
-});
-
 test("orFailure returns the value, a Response for an ApiError, and rethrows anything else", async () => {
   assert.equal(await orFailure(async () => 5), 5);
   assert.equal(await orFailure(async () => null), null);
@@ -131,6 +118,47 @@ test("orFailure returns the value, a Response for an ApiError, and rethrows anyt
 
   await assert.rejects(
     orFailure(async () => {
+      throw new Error("boom");
+    }),
+    /boom/,
+  );
+});
+
+const unreachableError = () =>
+  new ApiError({ ok: false, status: 503, code: "unreachable", detail: "The service isn't reachable." });
+
+test("tryApi gives the value, or a readable message and status for an ApiError, and rethrows anything else", async () => {
+  assert.deepEqual(await tryApi(async () => 5), { ok: true, value: 5 });
+  assert.deepEqual(
+    await tryApi(async () => {
+      throw unreachableError();
+    }),
+    { ok: false, message: "The service isn't reachable. Try again.", status: 503 },
+  );
+  assert.deepEqual(
+    await tryApi(async () => {
+      throw new ApiError({ ok: false, status: 500, code: "internal", detail: "Something went wrong." });
+    }),
+    { ok: false, message: "Something went wrong.", status: 500 },
+  );
+  await assert.rejects(
+    tryApi(async () => {
+      throw new Error("boom");
+    }),
+    /boom/,
+  );
+});
+
+test("nullOnApiError reads an unreachable service as nothing, and rethrows anything else", async () => {
+  assert.deepEqual(await nullOnApiError(async () => ({ user: 1 })), { user: 1 });
+  assert.equal(
+    await nullOnApiError(async () => {
+      throw unreachableError();
+    }),
+    null,
+  );
+  await assert.rejects(
+    nullOnApiError(async () => {
       throw new Error("boom");
     }),
     /boom/,

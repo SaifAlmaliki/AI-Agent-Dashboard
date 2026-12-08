@@ -65,23 +65,30 @@ export function userMessage(failure: Pick<ApiFailure, "status" | "detail">): str
   return failure.status === 503 ? UNREACHABLE_MESSAGE : failure.detail;
 }
 
-/** For route handlers: the JSON answer for an `ApiError` (its status, a readable `error`), or null for any other error. */
-export function apiErrorResponse(error: unknown): Response | null {
-  if (!(error instanceof ApiError)) return null;
-  return Response.json({ error: userMessage(error) }, { status: error.status, headers: { "Cache-Control": "no-store" } });
-}
+export type TryApi<T> = { ok: true; value: T } | { ok: false; message: string; status: number };
 
-/** Runs `load`; an `ApiError` becomes the ready-made `Response` from `apiErrorResponse`, other errors are rethrown. */
-export async function orFailure<T>(load: () => Promise<T>): Promise<T | Response> {
+/** Runs `load`. An `ApiError` becomes `{ ok: false, message, status }` (`message` = `userMessage`); other errors are rethrown. */
+export async function tryApi<T>(load: () => Promise<T>): Promise<TryApi<T>> {
   try {
-    return await load();
+    return { ok: true, value: await load() };
   } catch (error) {
-    const response = apiErrorResponse(error);
-    if (response) return response;
+    if (error instanceof ApiError) return { ok: false, message: userMessage(error), status: error.status };
     throw error;
   }
 }
 
+/** For route handlers: the value, or the ready JSON `Response` (the ApiError's status, a readable `error`). */
+export async function orFailure<T>(load: () => Promise<T>): Promise<T | Response> {
+  const result = await tryApi(load);
+  if (result.ok) return result.value;
+  return Response.json({ error: result.message }, { status: result.status, headers: { "Cache-Control": "no-store" } });
+}
+
+/** For pages that must render without rca-api (sign-in, landing): null when it can't answer. */
+export async function nullOnApiError<T>(load: () => Promise<T | null>): Promise<T | null> {
+  const result = await tryApi(load);
+  return result.ok ? result.value : null;
+}
 function buildUrl(base: string, path: string, params: object | undefined, query: object | undefined) {
   const values = (params ?? {}) as Record<string, unknown>;
   const filled = path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(String(values[name])));

@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { AuthShowcase } from "@/components/auth/auth-showcase";
 import { ChangePasswordForm } from "@/components/auth/change-password-form";
 import { Logo } from "@/components/brand/logo";
+import { ServiceUnavailable } from "@/components/service-unavailable";
+import { tryApi } from "@/lib/api/client";
 import { getSessionAllowingPasswordChange } from "@/lib/session";
 import { isAppConfigured } from "@/lib/setup/status";
 
@@ -14,7 +16,9 @@ export const dynamic = "force-dynamic";
 
 export default async function ChangePasswordPage() {
   if (!isAppConfigured()) redirect("/");
-  const session = await getSessionAllowingPasswordChange();
+  const result = await tryApi(getSessionAllowingPasswordChange);
+  if (!result.ok) return <ServiceUnavailable message={result.message} className="min-h-svh content-center" />;
+  const session = result.value;
   if (!session) redirect("/sign-in");
   const forced = session.user.mustChangePassword;
 
