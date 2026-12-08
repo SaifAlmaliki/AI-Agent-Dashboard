@@ -17,15 +17,22 @@ def _columns(model: type[BaseModel]) -> str:
     return ", ".join(model.model_fields)
 
 
-def _upsert(table: str, model: type[BaseModel], key: tuple[str, ...]) -> TextClause:
+def _upsert(
+    table: str, model: type[BaseModel], key: tuple[str, ...], keep_if_null: tuple[str, ...] = ()
+) -> TextClause:
+    """`keep_if_null` columns keep the stored value when the new row has none."""
     names = list(model.model_fields)
     updated = [n for n in names if n != "id" and n not in key]
+    assignments = [
+        f"{n} = COALESCE(EXCLUDED.{n}, current.{n})" if n in keep_if_null else f"{n} = EXCLUDED.{n}"
+        for n in updated
+    ]
     return text(
         f"""
-        INSERT INTO {table} ({", ".join(names)})
+        INSERT INTO {table} AS current ({", ".join(names)})
         VALUES ({", ".join(f":{n}" for n in names)})
         ON CONFLICT ({", ".join(key)}) DO UPDATE SET
-            {", ".join(f"{n} = EXCLUDED.{n}" for n in updated)}
+            {", ".join(assignments)}
         """
     )
 
@@ -38,7 +45,9 @@ _STOP_COLUMNS = _columns(Stop)
 _INCIDENT_COLUMNS = _columns(Incident)
 _ANOMALY_COLUMNS = _columns(Anomaly)
 
-_UPSERT_STOP = _upsert(STOPS, Stop, ("stacker", "started_at"))
+# A revision of a stop that reaches the store without its incident (a late alarm for a stop whose
+# incident the builder has forgotten) must not unlink it.
+_UPSERT_STOP = _upsert(STOPS, Stop, ("stacker", "started_at"), keep_if_null=("incident_id",))
 _UPSERT_ANOMALY = _upsert(ANOMALIES, Anomaly, ("stacker", "tag", "detector", "started_at"))
 
 # created_at and updated_at are never taken from the model: the row's own clock stamps them. A

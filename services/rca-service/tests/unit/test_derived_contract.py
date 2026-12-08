@@ -92,6 +92,24 @@ async def test_upsert_stop_is_idempotent(derived):
     assert found[0].ended_at == T0 + minutes(2) and found[0].duration_s == 120.0
 
 
+async def test_a_stop_upsert_without_an_incident_keeps_the_stored_link(derived):
+    incident = incident_id(7, T0)
+    await derived.upsert_stop(stop(incident_id=incident))
+    await derived.upsert_stop(stop(ended_at=T0 + minutes(2), duration_s=120.0, first_alarm="x"))
+    (found,) = await derived.stops(7, *EVERYTHING, True, 10)
+    assert found.incident_id == incident
+    assert found.ended_at == T0 + minutes(2) and found.first_alarm == "x"
+
+
+async def test_a_stop_upsert_with_an_incident_replaces_the_stored_link(derived):
+    await derived.upsert_stop(stop())
+    await derived.upsert_stop(stop(incident_id=incident_id(7, T0)))
+    other = incident_id(7, T0 - minutes(1))
+    await derived.upsert_stop(stop(incident_id=other))
+    (found,) = await derived.stops(7, *EVERYTHING, True, 10)
+    assert found.incident_id == other
+
+
 async def test_stops_window_short_filter_and_order(derived):
     await derived.upsert_stop(stop(T0))
     await derived.upsert_stop(stop(T0 + minutes(5), short=True))

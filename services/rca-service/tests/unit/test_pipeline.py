@@ -17,6 +17,8 @@ from rca.core.clock import SourceClock
 from rca.core.models import Anomaly, BusEvent, Incident, Stop, incident_id, stop_id
 from rca.core.template import AnomalyConfig, AnomalyRule, Scope, StackerTemplate
 from rca.detect.pipeline import STACKER_JITTER, DerivedChanges, DetectPipeline
+from rca.ingest.derived_memory import InMemoryDerivedStore
+from rca.workers.detect_replay import store_changes
 
 
 def make(
@@ -720,6 +722,38 @@ def test_a_late_alarm_revises_the_stop_and_the_resolved_incident_15_min_after_th
     (incident,) = out.incidents
     assert (incident.status, incident.title) == ("resolved", "alarm 51176")
     assert stop.incident_id == incident.id
+
+
+async def test_a_late_alarm_for_a_stop_whose_incident_was_forgotten_keeps_the_stop_linked(
+    template, clock
+):
+    """The builder forgets an incident 1740 s after it ended on the stacker's own clock, which a
+    quiet stacker's runs ahead of its data time, while the stop detector still holds the stop for
+    1620 s of data time: the revision comes out of the detector alone and must not unlink it."""
+    live = InMemoryDerivedStore()
+    pipeline = make(template, clock)
+    for changes in (
+        run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40)),
+        advance_by_other_stacker(pipeline, 2000),
+        pipeline.feed(alarm(51176, at(-3))),
+    ):
+        await store_changes(live, changes)
+
+    replayed_clock = SourceClock("replay")
+    replayed = InMemoryDerivedStore()
+    again = make(template, replayed_clock)
+    for changes in (
+        run(again, packml(6, -10), alarm(51176, at(-3)), packml(2, 0), packml(6, 40)),
+        advance_by_other_stacker(again, 2000),
+    ):
+        await store_changes(replayed, changes)
+
+    (stop,) = await live.stops(7, at(-1_000), at(1_000), True, 10)
+    assert stop.incident_id == incident_id(7, at(0))
+    assert (stop.alarm_count, stop.first_alarm) == (1, "alarm 51176")
+    assert await live.stops(7, at(-1_000), at(1_000), True, 10) == await replayed.stops(
+        7, at(-1_000), at(1_000), True, 10
+    )
 
 
 def test_a_late_alarm_stamped_before_the_start_becomes_the_first_alarm(template, clock):

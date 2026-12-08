@@ -28,7 +28,11 @@ class InMemoryDerivedStore:
         return True
 
     async def upsert_stop(self, stop: Stop) -> None:
-        self._stops[(stop.stacker, stop.started_at)] = stop
+        key = (stop.stacker, stop.started_at)
+        current = self._stops.get(key)
+        if stop.incident_id is None and current is not None:
+            stop = stop.model_copy(update={"incident_id": current.incident_id})
+        self._stops[key] = stop
 
     async def upsert_anomaly(self, a: Anomaly) -> None:
         self._anomalies[(a.stacker, a.tag, a.detector, a.started_at)] = a
