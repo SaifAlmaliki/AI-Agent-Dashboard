@@ -8,19 +8,23 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { getUserAgents } from "@/lib/agents";
 import { tryApi } from "@/lib/api/client";
 import { getActiveDashboard, getUserDashboards } from "@/lib/dashboards";
-import { requireUser } from "@/lib/session";
+import { requireApiAuth, requireUser } from "@/lib/session";
 
 /** App shell for signed-in pages: collapsible sidebar + top header. */
 export default async function WorkspaceLayout({ children }: { children: React.ReactNode }) {
-  const session = await tryApi(requireUser);
-  if (!session.ok) return <ServiceUnavailable message={session.message} className="min-h-svh content-center" />;
-  const authUser = session.value;
-  const [dashboards, active, agents, cookieStore] = await Promise.all([
-    getUserDashboards(authUser.id),
-    getActiveDashboard(authUser.id),
-    getUserAgents(authUser.id),
-    cookies(),
-  ]);
+  const loaded = await tryApi(async () => {
+    const authUser = await requireUser();
+    const auth = await requireApiAuth();
+    const [dashboards, active, agents, cookieStore] = await Promise.all([
+      getUserDashboards(auth),
+      getActiveDashboard(auth),
+      getUserAgents(authUser.id),
+      cookies(),
+    ]);
+    return { authUser, dashboards, active, agents, cookieStore };
+  });
+  if (!loaded.ok) return <ServiceUnavailable message={loaded.message} className="min-h-svh content-center" />;
+  const { authUser, dashboards, active, agents, cookieStore } = loaded.value;
   // New users must create a dashboard first.
   if (!active) redirect("/dashboard/create");
 

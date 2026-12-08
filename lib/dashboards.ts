@@ -1,27 +1,20 @@
-import { asc, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { cache } from "react";
-import { dashboards, db } from "@/db";
+import { expectOk, type ApiAuth } from "@/lib/api/client";
+import { listDashboards } from "@/lib/api/dashboards";
 
 /** Cookie holding the id of the dashboard the user last selected in the sidebar picker. */
 export const ACTIVE_DASHBOARD_COOKIE = "active_dashboard";
 
-/** All of the user's dashboards, oldest first. Deduped per request. */
-export const getUserDashboards = cache(async (userId: string) => {
-  return db.query.dashboards.findMany({
-    where: eq(dashboards.userId, userId),
-    orderBy: asc(dashboards.createdAt),
-  });
-});
+/** All of the user's dashboards, oldest first. Deduped per request (`auth` is the request's `getApiAuth()`/`requireApiAuth()`). Throws an ApiError when rca-api can't answer. */
+export const getUserDashboards = cache(async (auth: ApiAuth) => expectOk(await listDashboards(auth)));
 
 /** The user's first (primary) dashboard, or undefined if they haven't created one. */
-export const getUserDashboard = cache(async (userId: string) => {
-  return (await getUserDashboards(userId))[0];
-});
+export const getUserDashboard = cache(async (auth: ApiAuth) => (await getUserDashboards(auth))[0]);
 
 /** The selected dashboard (from the cookie), falling back to the first one. */
-export const getActiveDashboard = cache(async (userId: string) => {
-  const list = await getUserDashboards(userId);
+export const getActiveDashboard = cache(async (auth: ApiAuth) => {
+  const list = await getUserDashboards(auth);
   const selected = (await cookies()).get(ACTIVE_DASHBOARD_COOKIE)?.value;
   return list.find((d) => d.id === selected) ?? list[0];
 });

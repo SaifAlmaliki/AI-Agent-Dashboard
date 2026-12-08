@@ -1,7 +1,7 @@
 import { and, count, desc, eq, inArray, lt } from "drizzle-orm";
-import { agentTasks, dashboards, db, widgets, type Widget } from "@/db";
+import { agentTasks, db, widgets, type Widget } from "@/db";
 import type { ScheduleRule } from "@/lib/schedules/rule";
-import { readWidgetAppearance, type DashboardAppearance, type WidgetAppearance } from "@/lib/widgets/appearance";
+import { readWidgetAppearance, type WidgetAppearance } from "@/lib/widgets/appearance";
 import { readBox, sizeForBox, type WidgetBox } from "@/lib/widgets/layout";
 import type { WidgetData, WidgetDesign, WidgetEditField, WidgetProposalOutcome, WidgetRecord, WidgetSize } from "@/lib/widgets/spec";
 
@@ -206,15 +206,6 @@ export async function duplicateWidgetRow(source: Widget, layout: WidgetBox | nul
     })
     .returning();
   return row;
-}
-
-export async function setDashboardAppearance(id: string, userId: string, appearance: DashboardAppearance | null): Promise<boolean> {
-  const rows = await db
-    .update(dashboards)
-    .set({ appearance, updatedAt: new Date() })
-    .where(and(eq(dashboards.id, id), eq(dashboards.userId, userId)))
-    .returning({ id: dashboards.id });
-  return rows.length > 0;
 }
 
 export async function deleteWidgetRow(id: string, userId: string): Promise<Widget | undefined> {

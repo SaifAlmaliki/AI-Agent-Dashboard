@@ -2,8 +2,9 @@ import { z } from "zod";
 import { saveAgentReply } from "@/lib/agent-messages";
 import { getUserAgent } from "@/lib/agents";
 import { EMPTY_REPLY } from "@/lib/agent-runtime/protocol";
+import { orFailure } from "@/lib/api/client";
 import { getActiveDashboard } from "@/lib/dashboards";
-import { getSession } from "@/lib/session";
+import { getApiAuth, sessionOrFailure } from "@/lib/session";
 import { applyWidgetEdit } from "@/lib/widgets/edit";
 import { registerWidgetSchedule } from "@/lib/widgets/refresh";
 import { chosenDesign, MAX_PROPOSED_DESIGNS } from "@/lib/widgets/spec";
@@ -18,8 +19,10 @@ const bodySchema = z.object({ design: z.number().int().min(0).max(MAX_PROPOSED_D
  * A proposal that edits an existing widget changes that widget instead.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ widgetId: string }> }) {
-  const session = await getSession();
-  if (!session) return Response.json({ error: "Please sign in again." }, { status: 401 });
+  const session = await sessionOrFailure();
+  if (session instanceof Response) return session;
+  const auth = await getApiAuth();
+  if (!session || !auth) return Response.json({ error: "Please sign in again." }, { status: 401 });
   const userId = session.user.id;
 
   const id = z.uuid().safeParse((await params).widgetId);
@@ -31,7 +34,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ wid
   if (!proposal || !chosen) return Response.json({ error: "These designs are no longer available. Ask the agent to make new ones." }, { status: 404 });
   if (proposal.status !== "proposed") return Response.json({ error: "You've already picked a design for this widget." }, { status: 409 });
 
-  const [agent, dashboard] = await Promise.all([getUserAgent(userId, proposal.agentId), getActiveDashboard(userId)]);
+  const agent = await getUserAgent(userId, proposal.agentId);
   if (!agent) return Response.json({ error: "This agent no longer exists." }, { status: 404 });
 
   if (proposal.editsWidgetId) {
@@ -44,6 +47,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ wid
     return Response.json({ widget: record, message });
   }
 
+  const dashboard = await orFailure(() => getActiveDashboard(auth));
+  if (dashboard instanceof Response) return dashboard;
   if (!dashboard) return Response.json({ error: "Create a dashboard first." }, { status: 400 });
   if (!(await hasRoomForWidget({ userId, agentId: agent.id }))) return Response.json({ error: "This agent has the most widgets it can have. Delete one first." }, { status: 400 });
 

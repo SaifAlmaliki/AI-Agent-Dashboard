@@ -202,6 +202,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dashboards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Dashboards */
+        get: operations["list_dashboards_v1_dashboards_get"];
+        put?: never;
+        /** Create Dashboard */
+        post: operations["create_dashboard_v1_dashboards_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboards/{id}/appearance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set Appearance */
+        patch: operations["set_appearance_v1_dashboards__id__appearance_patch"];
+        trace?: never;
+    };
     "/v1/health": {
         parameters: {
             query?: never;
@@ -594,6 +629,17 @@ export interface components {
             /** Next */
             next: string;
         };
+        /** CreateDashboardIn */
+        CreateDashboardIn: {
+            /** Color */
+            color: string;
+            /** Icon */
+            icon: string;
+            /** Name */
+            name: string;
+            /** Template */
+            template: string;
+        };
         /** CreateUserIn */
         CreateUserIn: {
             /** Email */
@@ -607,6 +653,58 @@ export interface components {
              * @enum {string}
              */
             role: "operator" | "engineer" | "admin";
+        };
+        /**
+         * DashboardAppearance
+         * @description The user's background and grid settings; mirrors `dashboardAppearanceSchema` in
+         *     lib/widgets/appearance.ts field for field, defaults included.
+         */
+        DashboardAppearance: {
+            /**
+             * Background
+             * @default {
+             *       "kind": "theme"
+             *     }
+             */
+            background: components["schemas"]["ThemeBackground"] | components["schemas"]["SolidBackground"] | components["schemas"]["GradientBackground"] | components["schemas"]["ImageBackground"];
+            /**
+             * Compact
+             * @default true
+             */
+            compact: boolean;
+            /**
+             * Pattern
+             * @default none
+             * @enum {string}
+             */
+            pattern: "none" | "dots" | "grid";
+        };
+        /** DashboardOut */
+        DashboardOut: {
+            appearance: components["schemas"]["DashboardAppearance"] | null;
+            /** Color */
+            color: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Icon */
+            icon: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Template */
+            template: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
         };
         /** DisableIn */
         DisableIn: {
@@ -625,6 +723,20 @@ export interface components {
         GeneratedPassword: {
             /** Password */
             password: string;
+        };
+        /** GradientBackground */
+        GradientBackground: {
+            /** Angle */
+            angle: number;
+            /** From */
+            from: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "gradient";
+            /** To */
+            to: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -645,6 +757,21 @@ export interface components {
              * @enum {string}
              */
             type: "hello";
+        };
+        /**
+         * ImageBackground
+         * @description `dim` darkens the picture, in percent, so text on it stays readable.
+         */
+        ImageBackground: {
+            /** Dim */
+            dim: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "image";
+            /** Url */
+            url: string;
         };
         /** Incident */
         Incident: {
@@ -874,6 +1001,13 @@ export interface components {
             permissions: string[];
             user: components["schemas"]["UserOut"];
         };
+        /**
+         * SetAppearanceIn
+         * @description `appearance: null` goes back to the default look.
+         */
+        SetAppearanceIn: {
+            appearance: components["schemas"]["DashboardAppearance"] | null;
+        };
         /** SetRoleIn */
         SetRoleIn: {
             /**
@@ -908,6 +1042,16 @@ export interface components {
             mustChangePassword: boolean;
             /** Token */
             token: string;
+        };
+        /** SolidBackground */
+        SolidBackground: {
+            /** Color */
+            color: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "solid";
         };
         /** StackerAlarmCount */
         StackerAlarmCount: {
@@ -1093,6 +1237,17 @@ export interface components {
              * @enum {string}
              */
             type: "tags";
+        };
+        /**
+         * ThemeBackground
+         * @description The app's plain background.
+         */
+        ThemeBackground: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "theme";
         };
         /** TimelineItem */
         TimelineItem: {
@@ -1543,6 +1698,99 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_dashboards_v1_dashboards_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"][];
+                };
+            };
+        };
+    };
+    create_dashboard_v1_dashboards_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDashboardIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_appearance_v1_dashboards__id__appearance_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAppearanceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such dashboard of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

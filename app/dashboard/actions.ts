@@ -8,12 +8,11 @@ import { deleteOwnedAgent } from "@/lib/agents-delete";
 import { getUserAgent } from "@/lib/agents";
 import { isColorKey } from "@/lib/dashboard-options";
 import { getUserDashboards, setActiveDashboardCookie } from "@/lib/dashboards";
-import { requireUser } from "@/lib/session";
+import { requireApiAuth, requireUser } from "@/lib/session";
 
 /** Switch the active dashboard. Setting the cookie re-renders the current route. */
 export async function selectDashboardAction(dashboardId: string) {
-  const user = await requireUser();
-  const owned = (await getUserDashboards(user.id)).some((d) => d.id === dashboardId);
+  const owned = (await getUserDashboards(await requireApiAuth())).some((d) => d.id === dashboardId);
   if (owned) await setActiveDashboardCookie(dashboardId);
 }
 

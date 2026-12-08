@@ -1,15 +1,11 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { dashboards, db } from "@/db";
-import {
-  DASHBOARD_NAME_MAX,
-  isColorKey,
-  isIconKey,
-  isTemplateKey,
-} from "@/lib/dashboard-options";
+import { userMessage } from "@/lib/api/client";
+import { createDashboard } from "@/lib/api/dashboards";
+import { isColorKey, isIconKey, isTemplateKey } from "@/lib/dashboard-options";
 import { setActiveDashboardCookie } from "@/lib/dashboards";
-import { requireUser } from "@/lib/session";
+import { requireApiAuth } from "@/lib/session";
 
 export type CreateDashboardInput = {
   name: string;
@@ -21,29 +17,18 @@ export type CreateDashboardInput = {
 export async function createDashboardAction(
   input: CreateDashboardInput,
 ): Promise<{ error: string }> {
-  const user = await requireUser();
+  const auth = await requireApiAuth();
 
-  const name = String(input?.name ?? "").trim();
   const { icon, color, template } = input ?? {};
-  if (!name) return { error: "Please give your dashboard a name." };
-  if (name.length > DASHBOARD_NAME_MAX)
-    return { error: `Name must be ${DASHBOARD_NAME_MAX} characters or fewer.` };
   if (!isIconKey(icon) || !isColorKey(color) || !isTemplateKey(template))
     return { error: "Invalid selection. Please try again." };
 
-  let id: string;
-  try {
-    [{ id }] = await db
-      .insert(dashboards)
-      .values({ userId: user.id, name, icon, color, template })
-      .returning({ id: dashboards.id });
-  } catch (err) {
-    console.error(err);
-    return { error: "Could not create your dashboard. Please try again." };
-  }
+  // rca-api checks the name (blank, too long) and answers with the message to show.
+  const result = await createDashboard(auth, { name: String(input?.name ?? ""), icon, color, template });
+  if (!result.ok) return { error: userMessage(result) };
 
   // Open the new dashboard right away.
-  await setActiveDashboardCookie(id);
+  await setActiveDashboardCookie(result.data.id);
 
   redirect("/dashboard");
 }

@@ -8,16 +8,18 @@ import { ServiceUnavailable } from "@/components/service-unavailable";
 import { Button } from "@/components/ui/button";
 import { tryApi } from "@/lib/api/client";
 import { getUserDashboard } from "@/lib/dashboards";
-import { requireUser } from "@/lib/session";
+import { requireApiAuth, requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Create dashboard" };
 
 export default async function CreateDashboardPage() {
-  const session = await tryApi(requireUser);
-  if (!session.ok) return <ServiceUnavailable message={session.message} className="min-h-svh content-center" />;
-  const user = session.value;
-  // First-time users are onboarding; everyone else is adding another dashboard.
-  const hasDashboard = Boolean(await getUserDashboard(user.id));
+  const loaded = await tryApi(async () => {
+    await requireUser();
+    // First-time users are onboarding; everyone else is adding another dashboard.
+    return Boolean(await getUserDashboard(await requireApiAuth()));
+  });
+  if (!loaded.ok) return <ServiceUnavailable message={loaded.message} className="min-h-svh content-center" />;
+  const hasDashboard = loaded.value;
 
   return (
     <div className="flex min-h-svh flex-col bg-background bg-dots">

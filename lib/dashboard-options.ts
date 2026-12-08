@@ -128,7 +128,8 @@ export type DashboardTemplateKey = (typeof DASHBOARD_TEMPLATES)[number]["key"];
 export const DEFAULT_ICON: DashboardIconKey = "layout-dashboard";
 export const DEFAULT_COLOR: DashboardColorKey = "blue";
 export const DEFAULT_TEMPLATE: DashboardTemplateKey = "blank";
-export const DASHBOARD_NAME_MAX = 60;
+/** Only for the form's `maxLength`: rca-api owns the limit (pinned by lib/api/limits.test.ts). */
+export const DASHBOARD_NAME_MAX = 40;
 
 export function isIconKey(v: string): v is DashboardIconKey {
   return Object.hasOwn(DASHBOARD_ICONS, v);
