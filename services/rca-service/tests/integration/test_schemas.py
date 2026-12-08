@@ -87,20 +87,21 @@ async def versions_in(engine) -> set[str]:
 def test_the_two_chains_are_independent_branches():
     config = Config(str(SERVICE_ROOT / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
-    assert set(script.get_heads()) == {"0004", "0005"}
+    assert set(script.get_heads()) == {"0004", "0006"}
     assert script.get_revision("0001").branch_labels == {"twin"}
     assert script.get_revision("0003").down_revision == "0001"
     assert script.get_revision("0004").down_revision == "0003"
     assert script.get_revision("0002").branch_labels == {"app"}
     assert script.get_revision("0002").down_revision is None
     assert script.get_revision("0005").down_revision == "0002"
+    assert script.get_revision("0006").down_revision == "0005"
 
 
 async def test_upgrade_heads_leaves_both_branches_at_head(database, as_role):
     owner = as_role(database.owner_url)
-    assert await versions_in(owner) == {"0004", "0005"}
+    assert await versions_in(owner) == {"0004", "0006"}
     await asyncio.to_thread(upgrade, database.owner_url, "heads")  # nothing left to do
-    assert await versions_in(owner) == {"0004", "0005"}
+    assert await versions_in(owner) == {"0004", "0006"}
 
 
 async def test_hypertables_use_one_day_chunks(database, as_role):
@@ -129,7 +130,7 @@ async def test_app_branch_alone_works_on_plain_postgres(plain_owner_url, as_role
     assert twin_schema is None
     assert APP_TABLES <= await tables_in(owner, "public")
     assert not (TWIN_TABLES & await tables_in(owner, "public"))
-    assert await versions_in(owner) == {"0005"}
+    assert await versions_in(owner) == {"0006"}
 
 
 async def test_app_schema_keeps_its_foreign_keys_and_partial_indexes(database, as_role):

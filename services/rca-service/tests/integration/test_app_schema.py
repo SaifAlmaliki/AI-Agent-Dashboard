@@ -146,6 +146,7 @@ CHECKED_COLUMNS = [
     ("agent_approvals", "decision"),
     ("agent_browsers", "session_kind"),
     ("agent_messages", "role"),
+    ("users", "role"),
 ]
 
 
@@ -172,6 +173,7 @@ def _minimal_row(table: str, user_id: str, agent_id: uuid.UUID) -> dict:
     both = {**owner, "agent_id": agent_id}
     usage = {"run_id": uuid.uuid4(), "source": "chat", "kind": "agent", "model": "m"}
     return {
+        "users": {"name": "n", "email": f"{uuid.uuid4()}@example.com", "password_hash": "x"},
         "widgets": {**both, "title": "t", "data": {}},
         "agent_schedules": {**both, "title": "t", "brief": "b", "rule": {}},
         "agent_tasks": {**both, "title": "t", "prompt": "p"},
@@ -272,5 +274,50 @@ async def test_0005_downgrades_and_upgrades_again(plain_owner_url):
             assert left.one() == (0, 0, 0)
     finally:
         await asyncio.to_thread(upgrade, plain_owner_url, "app@head")
+        assert await versions_in(owner) == {"0006"}
+        await owner.dispose()
+
+
+async def test_0006_turns_member_rows_into_operators(plain_owner_url):
+    """On the plain database: a `member` user from before 0006 becomes an `operator`, then the
+    CHECK and the new default apply; the downgrade takes both away again."""
+    owner = create_engine(plain_owner_url)
+    try:
+        await asyncio.to_thread(downgrade, plain_owner_url, "0005")
         assert await versions_in(owner) == {"0005"}
+        async with owner.begin() as conn:
+            await conn.execute(text("DELETE FROM users WHERE email LIKE 'm0006-%'"))
+            await conn.execute(
+                text(
+                    "INSERT INTO users (name, email, password_hash, role) VALUES "
+                    "('Old Member', 'm0006-member@example.com', 'x', 'member'), "
+                    "('Old Admin', 'm0006-admin@example.com', 'x', 'admin')"
+                )
+            )
+        await asyncio.to_thread(upgrade, plain_owner_url, "app@head")
+        async with owner.begin() as conn:
+            roles = dict(
+                (
+                    await conn.execute(
+                        text("SELECT name, role FROM users WHERE email LIKE 'm0006-%'")
+                    )
+                ).all()
+            )
+            assert roles == {"Old Member": "operator", "Old Admin": "admin"}
+            default = (
+                await conn.execute(
+                    text(
+                        "SELECT column_default FROM information_schema.columns "
+                        "WHERE table_name = 'users' AND column_name = 'role'"
+                    )
+                )
+            ).scalar()
+            assert default.startswith("'operator'")
+            with pytest.raises(IntegrityError, match="users_role_check"):
+                async with conn.begin_nested():
+                    await conn.execute(text("UPDATE users SET role = 'member'"))
+            await conn.execute(text("DELETE FROM users WHERE email LIKE 'm0006-%'"))
+    finally:
+        await asyncio.to_thread(upgrade, plain_owner_url, "app@head")
+        assert await versions_in(owner) == {"0006"}
         await owner.dispose()

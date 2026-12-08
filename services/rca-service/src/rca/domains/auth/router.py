@@ -5,7 +5,14 @@ from fastapi import APIRouter, Depends, Response
 from rca.api.deps import EngineDep, require
 from rca.core.auth import Principal
 from rca.domains.auth import service
-from rca.domains.auth.schemas import ChangePasswordIn, SessionOut, SignInIn, SignInOut, UserOut
+from rca.domains.auth.schemas import (
+    ChangePasswordIn,
+    SessionOut,
+    SetupStatusOut,
+    SignInIn,
+    SignInOut,
+    UserOut,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -16,6 +23,11 @@ SignedIn = Annotated[Principal, Depends(require(allow_password_change=True))]
 @router.post("/sign-in")
 async def sign_in(body: SignInIn, engine: EngineDep) -> SignInOut:
     return await service.sign_in(engine, body.email, body.password)
+
+
+@router.get("/setup-status")
+async def setup_status(engine: EngineDep) -> SetupStatusOut:
+    return SetupStatusOut(has_admin=await service.has_admin(engine))
 
 
 @router.post("/sign-out", status_code=204)

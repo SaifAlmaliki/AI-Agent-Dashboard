@@ -113,15 +113,28 @@ async def password_hash(conn: AsyncConnection, user_id: str) -> str | None:
 
 
 async def set_password(
-    conn: AsyncConnection, user_id: str, password_hash: str, *, must_change: bool
+    conn: AsyncConnection,
+    user_id: str,
+    password_hash: str,
+    *,
+    must_change: bool,
+    clear_lockout: bool = False,
 ) -> None:
-    await conn.execute(
-        update(users)
-        .where(users.c.id == user_id)
-        .values(
-            password_hash=password_hash, must_change_password=must_change, updated_at=func.now()
-        )
+    values: dict[str, object] = {
+        "password_hash": password_hash,
+        "must_change_password": must_change,
+        "updated_at": func.now(),
+    }
+    if clear_lockout:
+        values |= {"failed_sign_ins": 0, "locked_until": None}
+    await conn.execute(update(users).where(users.c.id == user_id).values(**values))
+
+
+async def has_active_admin(conn: AsyncConnection) -> bool:
+    result = await conn.execute(
+        select(users.c.id).where(users.c.role == "admin", users.c.disabled_at.is_(None)).limit(1)
     )
+    return result.first() is not None
 
 
 async def is_user_active(conn: AsyncConnection, user_id: str) -> bool:

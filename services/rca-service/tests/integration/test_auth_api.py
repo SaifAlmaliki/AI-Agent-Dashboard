@@ -310,14 +310,6 @@ async def test_run_token_for_disabled_user_is_401(api_client, make_user):
         assert (await api_client.get("/t/run", headers=bearer(token))).status_code == 401
 
 
-async def test_member_role_reads_as_operator(api_client, make_user, login):
-    headers = await login(await make_user(role="member"))
-    assert (await api_client.get("/t/agents", headers=headers)).status_code == 200
-    session = await api_client.get("/v1/auth/session", headers=headers)
-    assert session.json()["user"]["role"] == "operator"
-    assert "users.manage" not in session.json()["permissions"]
-
-
 async def test_repository_tells_active_from_disabled_users(api_engine, make_user):
     active, gone = await make_user(), await make_user(disabled=True)
     async with api_engine.connect() as conn:

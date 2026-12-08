@@ -31,6 +31,7 @@ from rca.core.template import Scope, StackerTemplate, load_template
 from rca.detect.state import StateTracker
 from rca.domains.auth import router as auth_router
 from rca.domains.auth.service import AuthPrincipalSource
+from rca.domains.users import router as users_router
 from rca.ingest.bus import bus_subscribe
 from rca.ingest.derived import DerivedStore
 from rca.ingest.derived_timescale import TimescaleDerivedStore
@@ -146,6 +147,7 @@ def create_app(
     app.state.runtime = runtime
     app.include_router(health.router, prefix="/v1")
     app.include_router(auth_router.router, prefix="/v1")
+    app.include_router(users_router.router, prefix="/v1")
     if twin:
         app.include_router(stream.router, prefix="/v1")
         for router in (meta, assets, tags, series, alarms, stops, incidents, anomalies):

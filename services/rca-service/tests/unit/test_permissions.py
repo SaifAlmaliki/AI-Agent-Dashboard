@@ -2,7 +2,6 @@ from rca.core.permissions import (
     ROLE_PERMISSIONS,
     ROLES,
     Permission,
-    normalise_role,
     permissions_for,
 )
 
@@ -28,17 +27,6 @@ def test_permission_values():
         "users.manage",
         "usage.read_all",
     }
-
-
-def test_normalise_role_reads_member_as_operator():
-    assert normalise_role("member") == "operator"
-    assert [normalise_role(r) for r in ("operator", "engineer", "admin", "root")] == [
-        "operator",
-        "engineer",
-        "admin",
-        "root",
-    ]
-    assert permissions_for(normalise_role("member")) == OPERATOR
 
 
 def test_unknown_role_has_no_permissions():

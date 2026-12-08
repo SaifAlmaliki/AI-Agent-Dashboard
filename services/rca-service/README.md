@@ -310,7 +310,7 @@ The API wants an HS256 JWT signed with `RCA_SHARED_SECRET` (claims `sub`, `name`
 docker compose exec -T rca-api python -m rca.core.auth dev-token --role engineer
 ```
 
-The token lives 60 seconds. Roles: `admin`, `engineer`, `operator`, `member`. From the host, `uv run python -m rca.core.auth dev-token` works the same with the secret in `.env`.
+The token lives 60 seconds. Roles: `admin`, `engineer`, `operator`. From the host, `uv run python -m rca.core.auth dev-token` works the same with the secret in `.env`.
 
 ## Database migrations
 
@@ -319,7 +319,7 @@ Alembic is the only migration tool (`alembic/versions/`). From the repository ro
 `$env:MIGRATION_DATABASE_URL = "postgresql+asyncpg://blyzk_owner:<password>@127.0.0.1:5432/blyzk"; uv run alembic upgrade heads`.
 
 There are two independent branches, so `upgrade head` (singular) refuses to run. Use `heads` for both, `app@head` for the app
-tables only (plain Postgres, no TimescaleDB: this is what the setup wizard runs) or `twin@head` for the plant tables only.
+tables only (plain Postgres, no TimescaleDB: for example a hosted database) or `twin@head` for the plant tables only.
 `uv run alembic current` should list both revisions on the local stack. A new migration extends one branch:
 `uv run alembic revision --head app@head -m "what changed"` (or `twin@head`). Write the SQL by hand with `op.execute`,
 in schema `twin` for plant tables (branch `twin`) and `public` for app tables (branch `app`). New tables get the right grants for `blyzk_api`

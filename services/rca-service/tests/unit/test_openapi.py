@@ -41,6 +41,13 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/auth/sign-out",
         "/v1/auth/session",
         "/v1/auth/change-password",
+        "/v1/auth/setup-status",
+        "/v1/users",
+        "/v1/users/generated-password",
+        "/v1/users/{id}",
+        "/v1/users/{id}/reset-password",
+        "/v1/users/{id}/disable",
+        "/v1/users/{id}/enable",
         "/v1/meta",
         "/v1/assets",
         "/v1/assets/{stacker}",
@@ -57,5 +64,7 @@ def test_contract_lists_every_v1_route_with_bearer_security():
     }
     assert "security" not in spec["paths"]["/v1/health"]["get"]
     assert "security" not in spec["paths"]["/v1/auth/sign-in"]["post"]
+    assert "security" not in spec["paths"]["/v1/auth/setup-status"]["get"]
+    assert spec["paths"]["/v1/users"]["get"]["security"] == [{"HTTPBearer": []}]
     assert spec["paths"]["/v1/auth/session"]["get"]["security"] == [{"HTTPBearer": []}]
     assert spec["paths"]["/v1/assets"]["get"]["security"] == [{"HTTPBearer": []}]

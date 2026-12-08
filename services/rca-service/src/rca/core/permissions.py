@@ -37,10 +37,5 @@ ROLE_PERMISSIONS: Mapping[Role, frozenset[Permission]] = MappingProxyType(
 )
 
 
-def normalise_role(role: str) -> str:
-    """Read the retired `member` role as `operator` (until Task 5 removes it everywhere)."""
-    return "operator" if role == "member" else role
-
-
 def permissions_for(role: str) -> frozenset[Permission]:
     return ROLE_PERMISSIONS.get(role, frozenset())

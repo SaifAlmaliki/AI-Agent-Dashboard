@@ -77,9 +77,14 @@ def test_rejects_non_hs256_algorithm():
         verify_token(unsigned, SECRET, now=IAT + 10)
 
 
-@pytest.mark.parametrize("role", ["admin", "engineer", "operator", "member"])
+@pytest.mark.parametrize("role", ["admin", "engineer", "operator"])
 def test_accepts_every_role(role):
     assert verify_token(_token(role=role), SECRET, now=IAT + 10).role == role
+
+
+def test_rejects_the_retired_member_role():
+    with pytest.raises(AuthError, match="unknown role"):
+        verify_token(_token(role="member"), SECRET, now=IAT + 10)
 
 
 def test_sign_token_round_trip():

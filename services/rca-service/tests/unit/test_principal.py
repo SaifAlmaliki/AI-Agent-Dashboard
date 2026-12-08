@@ -191,9 +191,9 @@ async def test_legacy_jwt_is_a_stream_principal_for_plant_routes_only(api, test_
     assert (await api.get("/t/users", headers=admin)).status_code == 403
 
 
-async def test_legacy_member_is_read_as_operator(api, test_settings):
+async def test_legacy_member_role_is_refused(api, test_settings):
     r = await api.get("/t/plant", headers=bearer(make_token(test_settings, role="member")))
-    assert r.status_code == 200 and r.json()["role"] == "operator"
+    assert r.status_code == 401
 
 
 async def test_expired_legacy_jwt_is_401(api, test_settings):

@@ -11,7 +11,7 @@ from rca.core.auth import AUDIENCE, AuthError, Principal, unverified_audience, v
 from rca.core.clock import SourceClock
 from rca.core.db import ping_engine
 from rca.core.errors import Forbidden, PasswordChangeRequired, Unauthorized, Unavailable
-from rca.core.permissions import Permission, normalise_role
+from rca.core.permissions import Permission
 from rca.core.security import RUN_AUDIENCE, RunClaims, verify_run_token
 from rca.core.settings import Settings
 from rca.core.template import Scope, StackerTemplate
@@ -112,11 +112,6 @@ def get_engine(runtime: RuntimeDep) -> AsyncEngine:
 EngineDep = Annotated[AsyncEngine, Depends(get_engine)]
 
 
-def _legacy_principal(token: str, secret: str) -> Principal:
-    principal = verify_token(token, secret)
-    return principal.model_copy(update={"role": normalise_role(principal.role)})
-
-
 async def require_principal(
     runtime: RuntimeDep,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
@@ -133,7 +128,7 @@ async def require_principal(
             principal = await runtime.principals.for_run(claims)
             stamp = {"kind": "run", "task_id": claims.task_id, "agent_id": claims.agent_id}
         elif audience == AUDIENCE:
-            principal, stamp = _legacy_principal(token, secret), {}
+            principal, stamp = verify_token(token, secret), {}
         else:
             principal = await runtime.principals.for_session(token)
             stamp = {"kind": "session", "task_id": None, "agent_id": None}

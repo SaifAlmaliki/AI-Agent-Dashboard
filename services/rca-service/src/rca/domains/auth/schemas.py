@@ -27,6 +27,10 @@ class ChangePasswordIn(AppModel):
     next: str
 
 
+class SetupStatusOut(AppModel):
+    has_admin: bool
+
+
 class UserOut(AppModel):
     id: str
     email: str

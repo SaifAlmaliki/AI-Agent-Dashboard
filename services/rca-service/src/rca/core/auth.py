@@ -7,8 +7,7 @@ from typing import Any, Literal
 import jwt
 from pydantic import BaseModel, ConfigDict
 
-from rca.core.permissions import ROLES as APP_ROLES
-from rca.core.permissions import Permission, permissions_for
+from rca.core.permissions import ROLES, Permission, permissions_for
 from rca.core.settings import get_settings
 
 ALGORITHM = "HS256"
@@ -17,9 +16,6 @@ AUDIENCE = "rca-api"
 LEEWAY_S = 5
 TOKEN_TTL_S = 60
 REQUIRED_CLAIMS = ["exp", "iat", "sub", "role"]
-
-# "member" is only read from the legacy stream JWT, as `operator`, until Task 5 removes the role
-LEGACY_ROLES = APP_ROLES | {"member"}
 
 
 class AuthError(Exception):
@@ -116,7 +112,7 @@ def unverified_audience(token: str) -> str | None:
 
 def verify_token(token: str, secret: str, now: float | None = None) -> Principal:
     claims = decode_token(token, secret, audience=AUDIENCE, required=REQUIRED_CLAIMS, now=now)
-    if claims["role"] not in LEGACY_ROLES:
+    if claims["role"] not in ROLES:
         raise AuthError("unknown role")
     name = claims.get("name", claims["sub"])
     if not isinstance(name, str):
@@ -133,7 +129,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m rca.core.auth")
     commands = parser.add_subparsers(dest="command", required=True)
     dev = commands.add_parser("dev-token", help="print a 60 s token signed with RCA_SHARED_SECRET")
-    dev.add_argument("--role", choices=sorted(LEGACY_ROLES), default="engineer")
+    dev.add_argument("--role", choices=sorted(ROLES), default="engineer")
     dev.add_argument("--name", default="dev")
     dev.add_argument("--sub", default="dev")
     args = parser.parse_args(argv)

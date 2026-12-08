@@ -1,10 +1,13 @@
 """SQLAlchemy Core definitions of the app tables in schema `public`.
 
-The migrations (`alembic/versions/0002_app_schema.py`, `0005_app_constraints.py`) are hand-written
-SQL; `tests/integration/test_app_schema.py` fails when this module and the migrated database
-disagree, so edit both together. The text enums below are the one list of allowed values: schemas
-and services import them, and the CHECK constraints are built from them.
+The migrations (`alembic/versions/0002_app_schema.py`, `0005_app_constraints.py`,
+`0006_roles.py`) are hand-written SQL; `tests/integration/test_app_schema.py` fails when this
+module and the migrated database disagree, so edit both together. The text enums below are the
+one list of allowed values: schemas and services import them, and the CHECK constraints are built
+from them.
 """
+
+from typing import get_args
 
 from sqlalchemy import (
     BigInteger,
@@ -24,6 +27,9 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
+from rca.core.permissions import Role
+
+USER_ROLES = get_args(Role)
 WIDGET_STATUSES = ("proposed", "active", "applied")
 WIDGET_SIZES = ("small", "medium", "large")
 SCHEDULE_STATUSES = ("proposed", "active", "declined", "finished")
@@ -89,7 +95,7 @@ users = Table(
     Column("email", Text, nullable=False),
     Column("image", Text),
     Column("password_hash", Text, nullable=False),
-    Column("role", Text, nullable=False, server_default="member"),
+    Column("role", Text, nullable=False, server_default="operator"),
     Column("must_change_password", Boolean, nullable=False, server_default=text("true")),
     Column("disabled_at", _TIMESTAMP),
     Column("failed_sign_ins", Integer, nullable=False, server_default=text("0")),
@@ -98,6 +104,7 @@ users = Table(
     _updated_at(),
     Column("last_sign_in_at", _TIMESTAMP),
     UniqueConstraint("email", name="users_email_unique"),
+    _text_enum("users", "role", USER_ROLES),
 )
 
 sessions = Table(

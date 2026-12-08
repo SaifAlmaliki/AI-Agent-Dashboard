@@ -20,6 +20,13 @@ async def test_twin_disabled_skips_plant_routes_and_bus(disabled: Settings):
         "/v1/auth/sign-out",
         "/v1/auth/session",
         "/v1/auth/change-password",
+        "/v1/auth/setup-status",
+        "/v1/users",
+        "/v1/users/generated-password",
+        "/v1/users/{id}",
+        "/v1/users/{id}/reset-password",
+        "/v1/users/{id}/disable",
+        "/v1/users/{id}/enable",
     }
 
     async with app.router.lifespan_context(app):

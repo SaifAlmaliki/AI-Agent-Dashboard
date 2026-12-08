@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from rca.api.deps import PrincipalSource
 from rca.core.auth import Principal
 from rca.core.errors import Locked, Unauthorized, Unavailable, Validation
-from rca.core.permissions import normalise_role
 from rca.core.security import (
     RunClaims,
     dummy_password_hash,
@@ -89,6 +88,11 @@ async def sign_in(engine: AsyncEngine, email: str, password: str) -> SignInOut:
     )
 
 
+async def has_admin(engine: AsyncEngine) -> bool:
+    async with engine.connect() as conn:
+        return await repository.has_active_admin(conn)
+
+
 async def sign_out(engine: AsyncEngine, principal: Principal) -> None:
     if principal.session_id is None:
         return
@@ -120,7 +124,7 @@ def _principal(row: Row, **fields) -> Principal:
         name=row.name,
         email=row.email,
         image=row.image,
-        role=normalise_role(row.role),
+        role=row.role,
         must_change_password=row.must_change_password,
         **fields,
     )

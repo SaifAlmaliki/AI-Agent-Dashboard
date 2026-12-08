@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from rca.core.db import create_engine
 from rca.db.app_tables import users
 from rca.domains.auth import repository as auth
+from rca.domains.users import repository as users_repository
 
 pytestmark = pytest.mark.integration
 
@@ -34,6 +35,23 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "auth.set_password": lambda c: auth.set_password(c, "u1", "x", must_change=False),
     "auth.is_user_active": lambda c: auth.is_user_active(c, "u1"),
     "auth.user_principal_row": lambda c: auth.user_principal_row(c, "u1"),
+    "auth.has_active_admin": lambda c: auth.has_active_admin(c),
+    "users.list_users": lambda c: users_repository.list_users(c),
+    "users.insert_user": lambda c: users_repository.insert_user(
+        c,
+        name="N",
+        email="n@example.com",
+        role="operator",
+        password_hash="x",
+        must_change_password=True,
+    ),
+    "users.lock_active_admin_ids": lambda c: users_repository.lock_active_admin_ids(c),
+    "users.find_user": lambda c: users_repository.find_user(c, "u1"),
+    "users.set_role": lambda c: users_repository.set_role(c, "u1", "engineer"),
+    "users.set_disabled": lambda c: users_repository.set_disabled(c, "u1", True),
+    "users.promote_to_admin": lambda c: users_repository.promote_to_admin(c, "u1", "x"),
+    "users.delete_user": lambda c: users_repository.delete_user(c, "u1"),
+    "users.browsers_of": lambda c: users_repository.browsers_of(c, "u1"),
 }
 
 
@@ -96,6 +114,7 @@ def test_repository_modules_are_found_in_every_layout(tmp_path):
 
 def test_every_repository_function_is_smoked():
     assert repository_functions() - set(SMOKE_CALLS) == set()
+
 
 async def test_smoke_calls_run(database):
     """Every call once, as blyzk_api, in a transaction that is rolled back: catches SQL that no

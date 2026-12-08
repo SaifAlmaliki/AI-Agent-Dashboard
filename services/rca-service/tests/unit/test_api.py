@@ -49,7 +49,7 @@ async def test_rejects_bad_expired_and_foreign_tokens(client, test_settings):
         assert r.headers["www-authenticate"] == "Bearer"
 
 
-@pytest.mark.parametrize("role", ["admin", "engineer", "operator", "member"])
+@pytest.mark.parametrize("role", ["admin", "engineer", "operator"])
 async def test_every_role_is_accepted(client, test_settings, role):
     headers = {"Authorization": f"Bearer {make_token(test_settings, role=role)}"}
     assert (await client.get("/v1/assets", headers=headers)).status_code == 200
