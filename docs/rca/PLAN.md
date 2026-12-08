@@ -3,7 +3,7 @@
 Date: 2026-12-07 · Status: approved 2026-12-07 · Phase 0 deliverable
 
 Phase 1 complete (2026-12-07, commits `76b323b..173b7a5` plus the docs commit; report: [phase-1-report.md](phase-1-report.md)).
-Phase 2 complete (2026-12-08, commits `44add8a..a94efa9` plus the docs commit of the final fix wave; report: [phase-2-report.md](phase-2-report.md)): stop log, incidents, anomalies, `rca-detect`, priority-stop banner, incident list and timeline, alarm journal, anomaly bands on trends. Acceptance on the 19 Nov replay: 52 stops, 33 of them 30 s or longer, 10 incidents, 96 anomalies; live, restart and recompute give identical rows. Final tests: 819 unit and 78 integration Python tests, 204 Node tests. Open decisions and pending browser checks are in the report.
+Phase 2 complete (2026-12-08, commits `44add8a..e3da287` plus the docs commit of the final acceptance; report: [phase-2-report.md](phase-2-report.md)): stop log, incidents, anomalies, `rca-detect`, priority-stop banner, incident list and timeline, alarm journal, anomaly bands on trends. Acceptance on the 19 Nov replay: 52 stops, 33 of them 30 s or longer, 10 incidents, 96 anomalies; live, restart and recompute give identical rows. Final tests: 832 unit and 79 integration Python tests, 204 Node tests. Open decisions and pending browser checks are in the report.
 Task 11b (one database, Alembic only, per-container secrets) was added to Phase 1 and is done. The follow-up plan "Data
 access moves to FastAPI" (section 4, "Data ownership") follows Phase 2 (re-sequenced 2026-12-07: Phase 2 touches no
 Next.js tables) and must land before Phase 5. Order: Phase 2 → data access → Phases 3–5. The plan is written
