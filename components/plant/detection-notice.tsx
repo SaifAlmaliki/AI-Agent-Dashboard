@@ -13,25 +13,18 @@ import { isDetectionPaused } from "@/lib/rca/incidents"
  * `detect_last_seen` is rca-api's wall clock, hence `Date.now()` and not the source clock. The first render (server and
  * hydration) judges by the server's render time, so the HTML always matches; after mount it uses the browser's clock and
  * is re-judged with every meta poll. Needs a `PlantMetaProvider` above it.
- * `incidentsFailed` adds the "Couldn't load incidents." notice for a page whose incident request failed.
  */
-export function DetectionNotice({ incidentsFailed = false }: { incidentsFailed?: boolean }) {
+export function DetectionNotice() {
   const { meta, renderedAt } = usePlantMeta()
   const [wallNow, setWallNow] = React.useState(renderedAt)
   React.useEffect(() => setWallNow(Date.now()), [meta])
 
   const paused = isDetectionPaused(meta.detect_last_seen, wallNow)
-  if (!paused && !incidentsFailed) return null
-
-  return (
-    <div className="space-y-3">
-      {incidentsFailed ? <NoticeAlert>{plantCopy.incidents.loadError}</NoticeAlert> : null}
-      {paused ? <NoticeAlert>{plantCopy.detection.paused}</NoticeAlert> : null}
-    </div>
-  )
+  return paused ? <NoticeAlert>{plantCopy.detection.paused}</NoticeAlert> : null
 }
 
-function NoticeAlert({ children }: { children: React.ReactNode }) {
+/** A destructive notice above a plant page's content (detection paused, incidents couldn't be loaded). */
+export function NoticeAlert({ children }: { children: React.ReactNode }) {
   return (
     <Alert variant="destructive">
       <TriangleAlert aria-hidden="true" />

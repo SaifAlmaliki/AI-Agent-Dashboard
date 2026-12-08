@@ -34,9 +34,9 @@ export default async function PlantOverviewPage() {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
       <PlantMetaProvider initial={meta.data} renderedAt={Date.now()}>
-        {/* A failed incident request must not hide the page: the notice replaces the banner. */}
-        {incidents.ok ? <PriorityStopBanner initial={incidents.data} /> : null}
-        <DetectionNotice incidentsFailed={!incidents.ok} />
+        {/* Always mounted: after a failed read it shows the notice until a re-read through the BFF works, then the live list. */}
+        <PriorityStopBanner initial={incidents.ok ? incidents.data : []} initialFailed={!incidents.ok} />
+        <DetectionNotice />
       </PlantMetaProvider>
 
       <div className="flex flex-wrap items-end justify-between gap-4">

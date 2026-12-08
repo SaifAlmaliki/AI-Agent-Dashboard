@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { OctagonAlert } from "lucide-react"
 
+import { NoticeAlert } from "@/components/plant/detection-notice"
 import { usePlantMeta } from "@/components/plant/plant-meta-provider"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { buttonVariants } from "@/components/ui/button"
@@ -10,7 +11,14 @@ import { useIncidentList } from "@/hooks/use-incident-list"
 import { useRcaStream } from "@/hooks/use-rca-stream"
 import { useSourceNow } from "@/hooks/use-source-now"
 import { plantCopy, stackerLabel, stopSummary } from "@/lib/rca/copy"
-import { bannerIncidents, formatDuration, incidentHref, OPEN_INCIDENTS_QUERY, type Incident } from "@/lib/rca/incidents"
+import {
+  bannerIncidents,
+  formatDuration,
+  incidentHref,
+  OPEN_INCIDENTS_QUERY,
+  showIncidentsLoadError,
+  type Incident,
+} from "@/lib/rca/incidents"
 
 /**
  * One alert per stop that is still running. Starts from the server's open incidents, follows `incident` frames on the
@@ -19,18 +27,23 @@ import { bannerIncidents, formatDuration, incidentHref, OPEN_INCIDENTS_QUERY, ty
  * and re-rendered every 5 s. Needs a `PlantMetaProvider` above it.
  *
  * Only the title is the live alert: the duration changes every few seconds and mustn't be announced each time.
+ *
+ * It is always mounted. When the server's incident read failed (`initialFailed`, `initial` is `[]`) it shows "Couldn't load
+ * incidents." until the first re-read through the BFF works, so the banner heals itself instead of staying blind.
  */
-export function PriorityStopBanner({ initial }: { initial: Incident[] }) {
+export function PriorityStopBanner({ initial, initialFailed = false }: { initial: Incident[]; initialFailed?: boolean }) {
   const { meta } = usePlantMeta()
   const stream = useRcaStream({ assets: [] })
   const now = useSourceNow(meta.now, stream.states.values(), meta.source_mode)
-  const incidents = useIncidentList(initial, OPEN_INCIDENTS_QUERY, stream.subscribe, now)
+  const { incidents, loaded } = useIncidentList(initial, OPEN_INCIDENTS_QUERY, stream.subscribe, now)
 
   const running = bannerIncidents(incidents)
-  if (running.length === 0) return null
+  const failed = showIncidentsLoadError(initialFailed, loaded)
+  if (running.length === 0 && !failed) return null
 
   return (
     <div className="space-y-3">
+      {failed ? <NoticeAlert>{plantCopy.incidents.loadError}</NoticeAlert> : null}
       {running.map((incident) => (
         <Alert key={incident.id} variant="destructive" role="group">
           <OctagonAlert aria-hidden="true" />

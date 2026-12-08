@@ -27,7 +27,7 @@ export function IncidentTable({ initial, query }: { initial: Incident[]; query: 
   const { meta } = usePlantMeta()
   const stream = useRcaStream({ assets: [] })
   const now = useSourceNow(meta.now, stream.states.values(), meta.source_mode)
-  const incidents = useIncidentList(initial, query, stream.subscribe, now)
+  const { incidents } = useIncidentList(initial, query, stream.subscribe, now)
 
   return (
     <div className="space-y-3">

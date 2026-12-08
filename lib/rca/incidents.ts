@@ -92,6 +92,14 @@ export type IncidentQuery = { status?: IncidentStatus; stacker?: number; hours: 
 /** The open incidents the banner shows: same query for the server render and for the re-read after a stream gap. */
 export const OPEN_INCIDENTS_QUERY = { status: "open", hours: 720, limit: 20 } as const satisfies IncidentQuery;
 
+/**
+ * Whether a page whose server read of the incidents failed still owes the "Couldn't load incidents." notice: it goes away
+ * for good once a re-read through the BFF (after the stream's `hello`) has worked, because the list is then real again.
+ */
+export function showIncidentsLoadError(initialFailed: boolean, loaded: boolean): boolean {
+  return initialFailed && !loaded;
+}
+
 /** BFF path for a list query, so the server render and the re-read after a stream gap ask the same question. */
 export function incidentsUrl(query: IncidentQuery): string {
   const params = new URLSearchParams();

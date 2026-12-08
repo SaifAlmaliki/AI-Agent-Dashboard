@@ -20,6 +20,7 @@ import {
   OPEN_INCIDENTS_QUERY,
   parseIncidentView,
   reconcileIncidents,
+  showIncidentsLoadError,
   sourceNowForMode,
   sourceNowMs,
   upsertIncident,
@@ -88,6 +89,13 @@ test("formatDuration", () => {
   assert.equal(formatDuration(59.9), "59 s");
   assert.equal(formatDuration(3600), "1 h 00 min");
   assert.equal(formatDuration(-5), "0 s");
+});
+
+test("the load-error notice stays only until a re-read has worked", () => {
+  assert.equal(showIncidentsLoadError(true, false), true);
+  assert.equal(showIncidentsLoadError(true, true), false);
+  assert.equal(showIncidentsLoadError(false, false), false);
+  assert.equal(showIncidentsLoadError(false, true), false);
 });
 
 test("sourceNowMs is the newer of the server time and the freshest stacker", () => {
