@@ -2,6 +2,7 @@
 
 import * as React from "react"
 
+import { getBffJson } from "@/lib/rca/bff"
 import { applyIncidentFrame, incidentsUrl, reconcileIncidents, type Incident, type IncidentQuery } from "@/lib/rca/incidents"
 import type { RcaStream } from "@/hooks/use-rca-stream"
 
@@ -41,17 +42,12 @@ export function useIncidentList(
       const mine = new AbortController()
       controller = mine
       frames = []
-      try {
-        const res = await fetch(url, { cache: "no-store", signal: mine.signal })
-        if (!res.ok) return
-        const body: unknown = await res.json()
-        if (mine.signal.aborted || !Array.isArray(body)) return
-        setIncidents(reconcileIncidents(body as Incident[], frames, latest.current.query, latest.current.sourceNow))
-      } catch {
-        // Keep the list on screen; the next hello tries again.
-      } finally {
-        if (controller === mine) controller = null
+      const result = await getBffJson<unknown>(url, mine.signal)
+      // A failed re-read keeps the list on screen; the next hello tries again.
+      if (result.ok && !mine.signal.aborted && Array.isArray(result.data)) {
+        setIncidents(reconcileIncidents(result.data as Incident[], frames, latest.current.query, latest.current.sourceNow))
       }
+      if (controller === mine) controller = null
     }
 
     const unsubscribe = subscribe((msg) => {

@@ -2,6 +2,8 @@
 
 import * as React from "react"
 
+import { getBffJson } from "@/lib/rca/bff"
+
 const DEFAULT_INTERVAL_MS = 30_000
 
 /**
@@ -18,14 +20,9 @@ export function usePolledJson<T>(url: string, initial: T, intervalMs: number = D
       controller?.abort()
       const mine = new AbortController()
       controller = mine
-      try {
-        const res = await fetch(url, { cache: "no-store", signal: mine.signal })
-        if (!res.ok) return
-        const body = (await res.json()) as T
-        if (!mine.signal.aborted) setData(body)
-      } catch {
-        // Keep the last data; the next tick tries again.
-      }
+      const result = await getBffJson<T>(url, mine.signal)
+      // A failure keeps the last data; the next tick tries again.
+      if (result.ok && !mine.signal.aborted) setData(result.data)
     }
 
     const refresh = () => {

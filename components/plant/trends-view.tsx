@@ -11,6 +11,7 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useRcaStream } from "@/hooks/use-rca-stream"
 import type { components } from "@/lib/rca/api-types"
+import { getBffJson } from "@/lib/rca/bff"
 import { plantCopy } from "@/lib/rca/copy"
 import type { Anomaly } from "@/lib/rca/incidents"
 import { formatUtcTime } from "@/lib/rca/status"
@@ -48,10 +49,11 @@ const TAG_VALUES_MS = 2000
 
 class LoadError extends Error {}
 
-async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
-  const res = await fetch(url, { cache: "no-store", signal })
-  if (!res.ok) throw new LoadError(String(res.status))
-  return (await res.json()) as T
+/** `getBffJson` for the series loads, which stop at the first failure (the view shows "Couldn't load the trend data"). */
+async function readJson<T>(path: string, signal: AbortSignal): Promise<T> {
+  const result = await getBffJson<T>(path, signal)
+  if (!result.ok) throw new LoadError(String(result.status))
+  return result.data
 }
 
 /**
@@ -66,7 +68,7 @@ async function fetchSeries(
 ): Promise<{ store: Store; end: number }> {
   let bounds = fixed
   if (!bounds) {
-    const meta = await getJson<{ now: string }>("/api/rca/meta", signal)
+    const meta = await readJson<{ now: string }>("/api/rca/meta", signal)
     bounds = windowBounds(meta.now, range)
     if (!bounds) throw new LoadError("clock")
   }
@@ -74,7 +76,7 @@ async function fetchSeries(
   const parts = await Promise.all(
     groupByAsset(keys).map(async ({ asset, tags }) => {
       const params = new URLSearchParams({ asset, tags: tags.join(","), start: window.start, end: window.end })
-      const list = await getJson<{ tag: string; points: [number, number | null][] }[]>(`/api/rca/series?${params}`, signal)
+      const list = await readJson<{ tag: string; points: [number, number | null][] }[]>(`/api/rca/series?${params}`, signal)
       return normalizeSeries(asset, list)
     }),
   )
@@ -248,20 +250,12 @@ export function TrendsView({
       bandsRead.current?.controller.abort()
       const mine = { controller: new AbortController(), frames: [] as Anomaly[] }
       bandsRead.current = mine
-      getJson<Anomaly[]>(`/api/rca/anomalies?${anomalyQuery(anomalyParams({ stacker, range: forRange }))}`, mine.controller.signal)
-        .then((list) => {
-          if (mine.controller.signal.aborted) return
-          bandsRange.current = forRange
-          setAnomalies(mine.frames.reduce(upsertAnomaly, list))
-        })
-        .catch(() => {
-          if (mine.controller.signal.aborted) return
-          bandsRange.current = null
-          setAnomalies(null)
-        })
-        .finally(() => {
-          if (bandsRead.current === mine) bandsRead.current = null
-        })
+      getBffJson<Anomaly[]>(`/api/rca/anomalies?${anomalyQuery(anomalyParams({ stacker, range: forRange }))}`, mine.controller.signal).then((result) => {
+        if (bandsRead.current === mine) bandsRead.current = null
+        if (mine.controller.signal.aborted) return
+        bandsRange.current = result.ok ? forRange : null
+        setAnomalies(result.ok ? mine.frames.reduce(upsertAnomaly, result.data) : null)
+      })
     },
     [stacker],
   )
