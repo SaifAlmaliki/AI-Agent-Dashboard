@@ -277,8 +277,13 @@ function spaced(n: number): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 }
 
-/** "12:03–12:41 · PackML flapping: 1 830 changes (stopped/suspended)": the tooltip and list entry of a flapping band. */
+/**
+ * "12:03–12:41 · PackML flapping: 1 830 changes (stopped/suspended)": the tooltip and list entry of a flapping band.
+ * A run under a minute shows seconds ("12:03:10–12:03:50"), or both ends would read the same minute.
+ */
 export function describeFlapping(band: Band): string {
   const statuses = band.statuses.map((status) => STATUS_META[status].label.toLowerCase()).join("/");
-  return `${hhmm(band.startMs)}–${hhmm(band.endMs)} · ${copy.flapping(spaced(band.count), statuses)}`;
+  const seconds = band.endMs - band.startMs < 60_000;
+  const clock = (ms: number) => utcClock(ms, seconds);
+  return `${clock(band.startMs)}–${clock(band.endMs)} · ${copy.flapping(spaced(band.count), statuses)}`;
 }

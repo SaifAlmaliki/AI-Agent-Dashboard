@@ -261,7 +261,7 @@ test("the list has one entry per flapping run; alarms, stops and the other PackM
   );
   assert.equal(layout.list.length, 5);
   assert.match(layout.list[0].text, /^10:00:00–10:30:00 · Station M · PackML: PackML state 6 \(Running\)$/);
-  assert.equal(layout.list[1].text, "10:30–10:30 · PackML flapping: 100 changes (stopped/suspended)");
+  assert.equal(layout.list[1].text, "10:30:00–10:30:50 · PackML flapping: 100 changes (stopped/suspended)");
   assert.match(layout.list[2].text, /Stop: x/);
   assert.match(layout.list[3].text, /mid-run alarm/);
   assert.match(layout.list[4].text, /^10:30:50–/);
