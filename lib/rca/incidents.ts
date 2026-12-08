@@ -1,4 +1,6 @@
 import type { components } from "./api-types.ts";
+import { plantCopy } from "./copy.ts";
+import { firstParam, type SearchParam } from "./search-params.ts";
 
 // Client-safe: no React, no server imports. Types come from the generated contract.
 export type Incident = components["schemas"]["Incident"];
@@ -85,21 +87,93 @@ export function sourceNowForMode(
   return sourceNowMs(serverNowIso, states, mode === "replay" ? 0 : elapsedMs);
 }
 
-/** The open incidents the banner shows: same query for the server render and for the re-read after a stream gap. */
-export const OPEN_INCIDENTS_QUERY = { status: "open", hours: 720, limit: 20 } as const;
+/** What an incident list asks the API for (`GET /v1/incidents`). No `status` / `stacker` = any. */
+export type IncidentQuery = { status?: IncidentStatus; stacker?: number; hours: number; limit: number };
 
-/** BFF path of `OPEN_INCIDENTS_QUERY`. */
-export function openIncidentsUrl(): string {
-  const { status, hours, limit } = OPEN_INCIDENTS_QUERY;
-  return `/api/rca/incidents?status=${status}&hours=${hours}&limit=${limit}`;
+/** The open incidents the banner shows: same query for the server render and for the re-read after a stream gap. */
+export const OPEN_INCIDENTS_QUERY = { status: "open", hours: 720, limit: 20 } as const satisfies IncidentQuery;
+
+/** BFF path for a list query, so the server render and the re-read after a stream gap ask the same question. */
+export function incidentsUrl(query: IncidentQuery): string {
+  const params = new URLSearchParams();
+  if (query.status !== undefined) params.set("status", query.status);
+  if (query.stacker !== undefined) params.set("stacker", String(query.stacker));
+  params.set("hours", String(query.hours));
+  params.set("limit", String(query.limit));
+  return `/api/rca/incidents?${params}`;
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * Whether an incident belongs in the list for `query`, judged like the API: same status and stacker, and the incident
+ * overlaps the last `hours` up to the source clock (`sourceNow`): running, or ended inside the window.
+ * An unreadable `ended_at` keeps the incident.
+ */
+export function matchesIncidentFilter(item: Incident, query: Omit<IncidentQuery, "limit">, sourceNow: number): boolean {
+  if (query.status !== undefined && item.status !== query.status) return false;
+  if (query.stacker !== undefined && item.stacker !== query.stacker) return false;
+  const ended = item.ended_at ?? null;
+  return ended === null || !(Date.parse(ended) < sourceNow - query.hours * HOUR_MS);
+}
+
+/**
+ * One live `incident` frame applied to a list: a match replaces or adds the incident (newest first, capped at the
+ * query's limit); an incident that no longer matches (resolved in an "open" list, dismissed...) is removed.
+ */
+export function applyIncidentFrame(list: Incident[], item: Incident, query: IncidentQuery, sourceNow: number): Incident[] {
+  if (matchesIncidentFilter(item, query, sourceNow)) return upsertIncident(list, item, query.limit);
+  return list.filter((incident) => incident.id !== item.id);
 }
 
 /**
  * The list after a re-read: the fetched incidents with every `incident` frame that arrived since the stream's `hello`
  * applied on top, in arrival order (a frame can be newer than the answer, never the other way round). Returns a new array.
  */
-export function reconcileIncidents(fetched: Incident[], frames: Incident[]): Incident[] {
-  return frames.reduce((list, item) => upsertIncident(list, item), newestFirst(fetched));
+export function reconcileIncidents(fetched: Incident[], frames: Incident[], query: IncidentQuery, sourceNow: number): Incident[] {
+  return frames.reduce((list, item) => applyIncidentFrame(list, item, query, sourceNow), newestFirst(fetched));
+}
+
+const INCIDENT_STATUSES: readonly string[] = Object.keys(INCIDENT_STATUS_META);
+
+export const INCIDENTS_PATH = "/dashboard/plant/incidents";
+export const DEFAULT_INCIDENT_HOURS = 168;
+/** What the incident list page shows at most (the API's own default). */
+export const INCIDENT_LIST_LIMIT = 100;
+const INCIDENT_HOURS: readonly number[] = plantCopy.incidents.ranges.map((range) => range.hours);
+
+/** The list page's filter as the URL holds it. `status` undefined = any. */
+export type IncidentView = { status?: IncidentStatus; stacker?: number; hours: number };
+
+/**
+ * Reads `status`, `stacker` and `hours` from the page's search params. Anything unknown falls back: any status,
+ * the 7-day range, and the first RCA stacker (the pilot; none when the plant has no RCA stacker).
+ */
+export function parseIncidentView(
+  params: { status?: SearchParam; stacker?: SearchParam; hours?: SearchParam },
+  rcaStackers: readonly number[],
+): IncidentView {
+  const status = firstParam(params.status);
+  const stacker = firstParam(params.stacker);
+  const hours = firstParam(params.hours);
+  const number = (raw: string | undefined) => (raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : undefined);
+  const wantedStacker = number(stacker);
+  const wantedHours = number(hours);
+  return {
+    status: status !== undefined && INCIDENT_STATUSES.includes(status) ? (status as IncidentStatus) : undefined,
+    stacker: wantedStacker !== undefined && rcaStackers.includes(wantedStacker) ? wantedStacker : rcaStackers[0],
+    hours: wantedHours !== undefined && INCIDENT_HOURS.includes(wantedHours) ? wantedHours : DEFAULT_INCIDENT_HOURS,
+  };
+}
+
+/** The list page's URL for a filter. Defaults (any status, 7 days, the pilot stacker) are left out so links stay short. */
+export function incidentsHref(view: IncidentView, pilot: number | undefined): string {
+  const params = new URLSearchParams();
+  if (view.status !== undefined) params.set("status", view.status);
+  if (view.stacker !== undefined && view.stacker !== pilot) params.set("stacker", String(view.stacker));
+  if (view.hours !== DEFAULT_INCIDENT_HOURS) params.set("hours", String(view.hours));
+  const query = params.toString();
+  return query === "" ? INCIDENTS_PATH : `${INCIDENTS_PATH}?${query}`;
 }
 
 /**

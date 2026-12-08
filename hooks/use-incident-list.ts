@@ -1,0 +1,70 @@
+"use client"
+
+import * as React from "react"
+
+import { applyIncidentFrame, incidentsUrl, reconcileIncidents, type Incident, type IncidentQuery } from "@/lib/rca/incidents"
+import type { RcaStream } from "@/hooks/use-rca-stream"
+
+/**
+ * An incident list (the banner's open incidents, the list page's filtered table) from the server render and then from
+ * the stream's `incident` frames. A frame is applied only if the incident matches `query`; one that stopped matching
+ * (resolved in an "open" list, dismissed...) leaves the list. Frames are only deltas, so after any gap (the first
+ * connection, a reconnect, a `lagged` reconnect, a tab that was hidden for a minute) the socket's `hello` triggers a
+ * re-read of the list through the BFF and the answer replaces what is on screen. A failed re-read keeps the old list;
+ * an older answer never overwrites a newer one; frames that arrive during the re-read are applied on top of it.
+ *
+ * `sourceNow` (epoch ms, the source clock) decides whether an incident is still inside the query's `hours`.
+ * A new `initial` or `query` needs a new component (`key`): the state starts from `initial` once.
+ */
+export function useIncidentList(
+  initial: Incident[],
+  query: IncidentQuery,
+  subscribe: RcaStream["subscribe"],
+  sourceNow: number,
+): Incident[] {
+  const [incidents, setIncidents] = React.useState(initial)
+  const latest = React.useRef({ query, sourceNow })
+  React.useEffect(() => {
+    latest.current = { query, sourceNow }
+  })
+  const url = incidentsUrl(query)
+
+  React.useEffect(() => {
+    let controller: AbortController | null = null
+    let frames: Incident[] = []
+
+    const reread = async () => {
+      controller?.abort()
+      const mine = new AbortController()
+      controller = mine
+      frames = []
+      try {
+        const res = await fetch(url, { cache: "no-store", signal: mine.signal })
+        if (!res.ok) return
+        const body: unknown = await res.json()
+        if (mine.signal.aborted || !Array.isArray(body)) return
+        setIncidents(reconcileIncidents(body as Incident[], frames, latest.current.query, latest.current.sourceNow))
+      } catch {
+        // Keep the list on screen; the next hello tries again.
+      } finally {
+        if (controller === mine) controller = null
+      }
+    }
+
+    const unsubscribe = subscribe((msg) => {
+      if (msg.type === "hello") {
+        void reread()
+      } else if (msg.type === "incident") {
+        if (controller !== null) frames.push(msg.item)
+        setIncidents((list) => applyIncidentFrame(list, msg.item, latest.current.query, latest.current.sourceNow))
+      }
+    })
+
+    return () => {
+      unsubscribe()
+      controller?.abort()
+    }
+  }, [subscribe, url])
+
+  return incidents
+}

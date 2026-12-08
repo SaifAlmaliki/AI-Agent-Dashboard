@@ -1,18 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  applyIncidentFrame,
   bannerIncidents,
   formatDuration,
   INCIDENT_STATUS_META,
+  incidentsHref,
+  incidentsUrl,
   isDetectionPaused,
   isUuid,
+  matchesIncidentFilter,
   OPEN_INCIDENTS_QUERY,
-  openIncidentsUrl,
+  parseIncidentView,
   reconcileIncidents,
   sourceNowForMode,
   sourceNowMs,
   upsertIncident,
   type Incident,
+  type IncidentQuery,
 } from "./incidents.ts";
 
 function incident(id: string, startedAt: string, extra: Partial<Incident> = {}): Incident {
@@ -117,13 +122,55 @@ test("sourceNowForMode in replay uses the polled time as it is, so a frozen meta
   );
 });
 
+const NOW = Date.parse("2026-11-19T12:00:00Z");
+const ANY: IncidentQuery = { hours: 168, limit: 100 };
+const ALL_OPEN = OPEN_INCIDENTS_QUERY;
+
+test("matchesIncidentFilter checks status and stacker", () => {
+  const open = incident("a", "2026-11-19T11:00:00Z");
+  const resolved = incident("b", "2026-11-19T11:00:00Z", { status: "resolved", ended_at: "2026-11-19T11:05:00Z" });
+  assert.equal(matchesIncidentFilter(open, ANY, NOW), true);
+  assert.equal(matchesIncidentFilter(open, { ...ANY, status: "open" }, NOW), true);
+  assert.equal(matchesIncidentFilter(resolved, { ...ANY, status: "open" }, NOW), false);
+  assert.equal(matchesIncidentFilter(resolved, { ...ANY, status: "resolved" }, NOW), true);
+  assert.equal(matchesIncidentFilter(open, { ...ANY, stacker: 7 }, NOW), true);
+  assert.equal(matchesIncidentFilter(open, { ...ANY, stacker: 8 }, NOW), false);
+});
+
+test("matchesIncidentFilter keeps incidents that overlap the window, like the API", () => {
+  const filter = { ...ANY, hours: 24 };
+  const ended = (iso: string, extra: Partial<Incident> = {}) => incident("a", "2026-11-10T00:00:00Z", { ended_at: iso, status: "resolved", ...extra });
+  assert.equal(matchesIncidentFilter(incident("a", "2026-11-19T11:59:00Z"), filter, NOW), true, "started inside");
+  assert.equal(matchesIncidentFilter(incident("a", "2026-11-10T00:00:00Z"), filter, NOW), true, "still running, started long before");
+  assert.equal(matchesIncidentFilter(ended("2026-11-18T12:00:00Z"), filter, NOW), true, "ended exactly at the window start");
+  assert.equal(matchesIncidentFilter(ended("2026-11-18T11:59:59Z"), filter, NOW), false, "ended before the window");
+  assert.equal(matchesIncidentFilter(incident("a", "2026-11-10T00:00:00Z", { ended_at: undefined }), filter, NOW), true, "undefined ended_at is running");
+});
+
+test("applyIncidentFrame upserts a match and removes an incident that stopped matching", () => {
+  const list = [incident("a", "2026-11-19T10:00:00Z"), incident("b", "2026-11-19T11:00:00Z")];
+  const resolved = incident("a", "2026-11-19T10:00:00Z", { status: "resolved", ended_at: "2026-11-19T10:03:00Z" });
+  assert.deepEqual(applyIncidentFrame(list, resolved, ALL_OPEN, NOW).map((i) => i.id), ["b"], "no longer open: removed");
+  assert.deepEqual(applyIncidentFrame(list, resolved, ANY, NOW).map((i) => i.id), ["b", "a"]);
+  assert.equal(applyIncidentFrame(list, resolved, ANY, NOW)[1].status, "resolved");
+  assert.deepEqual(applyIncidentFrame(list, incident("z", "2026-11-19T11:30:00Z", { stacker: 9 }), { ...ANY, stacker: 7 }, NOW), list, "other stacker: ignored");
+  assert.deepEqual(applyIncidentFrame(list, incident("c", "2026-11-19T11:30:00Z"), ANY, NOW).map((i) => i.id), ["c", "b", "a"]);
+  assert.equal(list.length, 2, "the input is not changed");
+});
+
+test("applyIncidentFrame keeps at most `limit` incidents", () => {
+  const list = [incident("a", "2026-11-19T10:00:00Z"), incident("b", "2026-11-19T11:00:00Z")];
+  const next = applyIncidentFrame(list, incident("c", "2026-11-19T11:30:00Z"), { ...ANY, limit: 2 }, NOW);
+  assert.deepEqual(next.map((i) => i.id), ["c", "b"]);
+});
+
 test("reconcileIncidents replaces the list with the fetched one", () => {
   const stale = incident("gone", "2026-11-19T10:00:00Z");
   const fetched = [incident("a", "2026-11-19T11:00:00Z"), incident("b", "2026-11-19T12:00:00Z")];
-  const next = reconcileIncidents(fetched, []);
+  const next = reconcileIncidents(fetched, [], ANY, NOW);
   assert.deepEqual(next.map((i) => i.id), ["b", "a"], "newest first");
   assert.ok(!next.some((i) => i.id === stale.id));
-  assert.deepEqual(reconcileIncidents([], []), []);
+  assert.deepEqual(reconcileIncidents([], [], ANY, NOW), []);
 });
 
 test("reconcileIncidents applies frames that arrived during the fetch on top, in order", () => {
@@ -132,18 +179,48 @@ test("reconcileIncidents applies frames that arrived during the fetch on top, in
     incident("c", "2026-11-19T13:00:00Z"),
     incident("a", "2026-11-19T11:00:00Z", { status: "resolved", ended_at: "2026-11-19T11:05:00Z" }),
   ];
-  const next = reconcileIncidents(fetched, frames);
+  const next = reconcileIncidents(fetched, frames, ANY, NOW);
   assert.deepEqual(next.map((i) => i.id), ["c", "a"]);
   assert.equal(next.find((i) => i.id === "a")?.status, "resolved");
   assert.deepEqual(bannerIncidents(next).map((i) => i.id), ["c"]);
   assert.equal(fetched[0].status, "open", "the input is not changed");
-  const twice = reconcileIncidents(fetched, [incident("a", "2026-11-19T11:00:00Z", { status: "dismissed" }), frames[1]]);
+  const twice = reconcileIncidents(fetched, [incident("a", "2026-11-19T11:00:00Z", { status: "dismissed" }), frames[1]], ANY, NOW);
   assert.equal(twice.find((i) => i.id === "a")?.status, "resolved", "the last frame wins");
 });
 
-test("openIncidentsUrl asks the BFF for the open incidents of the last 30 days", () => {
-  assert.equal(openIncidentsUrl(), "/api/rca/incidents?status=open&hours=720&limit=20");
+test("reconcileIncidents drops a fetched incident that a later frame moved out of the filter", () => {
+  const fetched = [incident("a", "2026-11-19T11:00:00Z"), incident("b", "2026-11-19T11:30:00Z")];
+  const frames = [incident("a", "2026-11-19T11:00:00Z", { status: "dismissed" })];
+  assert.deepEqual(reconcileIncidents(fetched, frames, ALL_OPEN, NOW).map((i) => i.id), ["b"]);
+});
+
+test("incidentsUrl asks the BFF with the filter, leaving out what is not set", () => {
+  assert.equal(incidentsUrl(OPEN_INCIDENTS_QUERY), "/api/rca/incidents?status=open&hours=720&limit=20");
+  assert.equal(incidentsUrl({ stacker: 7, hours: 24, limit: 100 }), "/api/rca/incidents?stacker=7&hours=24&limit=100");
+  assert.equal(incidentsUrl({ status: "resolved", stacker: 8, hours: 168, limit: 5 }), "/api/rca/incidents?status=resolved&stacker=8&hours=168&limit=5");
   assert.deepEqual(OPEN_INCIDENTS_QUERY, { status: "open", hours: 720, limit: 20 });
+});
+
+test("parseIncidentView reads the URL and falls back for anything invalid", () => {
+  assert.deepEqual(parseIncidentView({}, [7]), { status: undefined, stacker: 7, hours: 168 });
+  assert.deepEqual(parseIncidentView({ status: "resolved", stacker: "8", hours: "24" }, [7, 8]), { status: "resolved", stacker: 8, hours: 24 });
+  assert.deepEqual(parseIncidentView({ status: "bogus", stacker: "abc", hours: "5" }, [7]), { status: undefined, stacker: 7, hours: 168 });
+  assert.deepEqual(parseIncidentView({ status: "toString", stacker: "-1", hours: "1e3" }, [7]), { status: undefined, stacker: 7, hours: 168 });
+  assert.equal(parseIncidentView({ stacker: "9" }, [7]).stacker, 7, "outside the pilot scope");
+  assert.equal(parseIncidentView({ stacker: "07" }, [7]).stacker, 7);
+  assert.equal(parseIncidentView({ hours: "720" }, [7]).hours, 720);
+  assert.equal(parseIncidentView({ hours: "030" }, [7]).hours, 168, "only the listed ranges");
+  assert.equal(parseIncidentView({ stacker: "7" }, []).stacker, undefined, "no RCA stacker: all stackers");
+  assert.deepEqual(parseIncidentView({ status: ["open", "resolved"], hours: ["24"] }, [7]), { status: "open", stacker: 7, hours: 24 }, "a repeated parameter uses the first value");
+});
+
+test("incidentsHref keeps the other filters and leaves out defaults", () => {
+  const base = "/dashboard/plant/incidents";
+  assert.equal(incidentsHref({ hours: 168, stacker: 7 }, 7), base);
+  assert.equal(incidentsHref({ status: "open", hours: 168, stacker: 7 }, 7), `${base}?status=open`);
+  assert.equal(incidentsHref({ status: "open", hours: 720, stacker: 7 }, 7), `${base}?status=open&hours=720`);
+  assert.equal(incidentsHref({ hours: 24, stacker: 8 }, 7), `${base}?stacker=8&hours=24`);
+  assert.equal(incidentsHref({ status: "dismissed", hours: 24, stacker: undefined }, undefined), `${base}?status=dismissed&hours=24`);
 });
 
 test("isDetectionPaused", () => {

@@ -6,15 +6,15 @@ import { OctagonAlert } from "lucide-react"
 import { usePlantMeta } from "@/components/plant/plant-meta-provider"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { buttonVariants } from "@/components/ui/button"
-import { useOpenIncidents } from "@/hooks/use-open-incidents"
+import { useIncidentList } from "@/hooks/use-incident-list"
 import { useRcaStream } from "@/hooks/use-rca-stream"
 import { useSourceNow } from "@/hooks/use-source-now"
 import { plantCopy, stackerLabel, stopSummary } from "@/lib/rca/copy"
-import { bannerIncidents, formatDuration, type Incident } from "@/lib/rca/incidents"
+import { bannerIncidents, formatDuration, OPEN_INCIDENTS_QUERY, type Incident } from "@/lib/rca/incidents"
 
 /**
  * One alert per stop that is still running. Starts from the server's open incidents, follows `incident` frames on the
- * stream and re-reads the list after every stream gap (see `useOpenIncidents`), so a banner appears when a stop reaches
+ * stream and re-reads the list after every stream gap (see `useIncidentList`), so a banner appears when a stop reaches
  * 30 s and goes when it ends or is dismissed. The duration is measured on the source clock (the page's shared meta poll)
  * and re-rendered every 5 s. Needs a `PlantMetaProvider` above it.
  *
@@ -23,8 +23,8 @@ import { bannerIncidents, formatDuration, type Incident } from "@/lib/rca/incide
 export function PriorityStopBanner({ initial }: { initial: Incident[] }) {
   const { meta } = usePlantMeta()
   const stream = useRcaStream({ assets: [] })
-  const incidents = useOpenIncidents(initial, stream.subscribe)
   const now = useSourceNow(meta.now, stream.states.values(), meta.source_mode)
+  const incidents = useIncidentList(initial, OPEN_INCIDENTS_QUERY, stream.subscribe, now)
 
   const running = bannerIncidents(incidents)
   if (running.length === 0) return null

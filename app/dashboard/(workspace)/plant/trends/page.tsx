@@ -20,13 +20,12 @@ import {
   windowBounds,
   type Points,
 } from "@/lib/rca/trends";
+import { firstParam, type SearchParam } from "@/lib/rca/search-params";
 import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Trends" };
 
-type Props = { searchParams: Promise<{ asset?: string | string[]; tags?: string | string[]; range?: string | string[] }> };
-
-const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+type Props = { searchParams: Promise<{ asset?: SearchParam; tags?: SearchParam; range?: SearchParam }> };
 
 export default async function TrendsPage({ searchParams }: Props) {
   const [query, user] = await Promise.all([searchParams, requireUser()]);
@@ -34,7 +33,7 @@ export default async function TrendsPage({ searchParams }: Props) {
   if (!meta.ok) return <PlantUnavailable retryHref="/dashboard/plant/trends" />;
 
   const pilot = meta.data.rca_stackers[0];
-  const requested = first(query.asset)?.trim().replace(/^\/+|\/+$/g, "");
+  const requested = firstParam(query.asset)?.trim().replace(/^\/+|\/+$/g, "");
   const asset = requested || (pilot === undefined ? undefined : stackerPath(pilot));
   if (asset !== undefined && !inRcaScope(asset, meta.data.rca_stackers)) notFound();
 
@@ -44,8 +43,8 @@ export default async function TrendsPage({ searchParams }: Props) {
 
   // Only tags that exist under the asset are charted, so a hand-edited URL can't reach data outside it.
   const known = new Set(tagList.map((info) => selectionKey(info.asset_path, info.tag)));
-  const keys = (parseSelection(first(query.tags)) ?? defaultSelection(tagList)).filter((key) => known.has(key)).slice(0, MAX_TAGS);
-  const range = parseRange(first(query.range));
+  const keys = (parseSelection(firstParam(query.tags)) ?? defaultSelection(tagList)).filter((key) => known.has(key)).slice(0, MAX_TAGS);
+  const range = parseRange(firstParam(query.range));
 
   const bounds = windowBounds(meta.data.now, range);
   const initialSeries: Record<string, Points> = {};
