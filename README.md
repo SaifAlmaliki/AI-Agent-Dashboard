@@ -13,8 +13,8 @@ that update on a schedule.
 - **Live widgets**: an agent offers designs built from real data. You pick one, then drag, resize and restyle it on your dashboard.
 - **Scheduling**: widget updates and recurring tasks run on CloudHike Jobs cron schedules. Nothing starts until you confirm it.
 - **Usage**: token usage reports for chats, widgets, schedules and background tasks.
-- **Accounts**: email and password sign-in. Admins add people in Settings → Users (roles admin and member); there is no public sign-up.
-- **First-time setup**: a wizard in the browser connects CloudHike.dev, fills in `.env.local` and creates the first admin for you.
+- **Accounts**: email and password sign-in. Admins add people in Settings → Users (roles operator, engineer and admin); there is no public sign-up.
+- **First admin**: `docker compose exec rca-api python -m rca.cli create-admin --email … --name …` (the sign-in page shows it while no admin exists).
 
 ## Plant (knowledge twin)
 
@@ -70,11 +70,11 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. If the app isn't configured yet, the **setup wizard** opens and walks you through
-connecting CloudHike.dev, creating the database, adding your API keys and creating the first admin.
-Without the wizard, create the first admin with `npm run create-admin`.
+Start the Docker stack, set the variables in `.env.local` (see `.env.example`) and create the first admin with
+`docker compose exec rca-api python -m rca.cli create-admin --email you@example.com --name "Your Name"` (it prints a
+password). Then open http://localhost:3000.
 
-For the full guide, including manual setup, every environment variable, deployment and troubleshooting, see
+For the full guide, including setup, every environment variable, deployment and troubleshooting, see
 **[PROJECT_SETUP.md](PROJECT_SETUP.md)**.
 
 ## Scripts
@@ -84,17 +84,16 @@ For the full guide, including manual setup, every environment variable, deployme
 | `npm run dev` | Start the dev server on port 3000 |
 | `npm run build` | Production build |
 | `npm run start` | Run the production build |
-| `npm run create-admin` | Create the first admin account (or promote an existing email) |
 | `npm test` | Run the unit tests |
 | `npm run db:migrate` | Create or update the database tables with Alembic (`docker compose run --rm migrate`). Tables are defined by the migrations in `services/rca-service/alembic/versions/`; `db/schema.ts` is only the typed query layer |
 
 ## Project structure
 
 ```
-app/            Routes: landing, auth, setup, dashboard (workspace), API routes
-components/     UI: dashboard, widgets, schedules, apps, settings, setup, landing, ui (shadcn)
+app/            Routes: landing, auth, dashboard (workspace), API routes
+components/     UI: dashboard, widgets, schedules, apps, settings, landing, ui (shadcn)
 db/             Drizzle schema and client
-lib/            Server logic: agent-runtime, widgets, schedules, apps, usage, setup
+lib/            Server logic: agent-runtime, widgets, schedules, apps, usage
 hooks/          React hooks
 services/       rca-service: the plant twin backend (Python, Docker)
 infra/          Compose support files: database init, dev broker, OPC UA simulator, per-container env examples

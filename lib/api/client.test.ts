@@ -157,6 +157,13 @@ test("nullOnApiError reads an unreachable service as nothing, and rethrows anyth
     }),
     null,
   );
+  const serverError = new ApiError({ ok: false, status: 500, code: "internal", detail: "Something went wrong." });
+  await assert.rejects(
+    nullOnApiError(async () => {
+      throw serverError;
+    }),
+    (error: unknown) => error === serverError,
+  );
   await assert.rejects(
     nullOnApiError(async () => {
       throw new Error("boom");

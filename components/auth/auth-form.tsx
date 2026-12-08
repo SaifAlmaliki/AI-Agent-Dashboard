@@ -26,7 +26,11 @@ export function AuthForm({ noAccountsYet }: Props) {
       <div className="grid gap-6">
         {noAccountsYet && (
           <p className="rounded-xl border border-primary/20 bg-accent px-3.5 py-2.5 text-sm text-accent-foreground">
-            No accounts yet. Run <code className="font-mono font-semibold">npm run create-admin</code> in a terminal.
+            No admin yet. Run{" "}
+            <code className="font-mono font-semibold">
+              docker compose exec rca-api python -m rca.cli create-admin --email … --name …
+            </code>{" "}
+            (it prints a password).
           </p>
         )}
 

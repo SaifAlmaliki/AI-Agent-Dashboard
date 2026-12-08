@@ -20,7 +20,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import type { Role } from "@/lib/auth/policy";
+import { ROLES, ROLE_LABELS, type Role } from "@/lib/api/roles";
 
 function PasswordField({
   value,
@@ -51,7 +51,12 @@ function PasswordField({
           type="button"
           variant="outline"
           disabled={disabled || generating}
-          onClick={() => startGenerating(async () => onChange(await generatePasswordAction()))}
+          onClick={() =>
+            startGenerating(async () => {
+              const generated = await generatePasswordAction();
+              if (generated) onChange(generated);
+            })
+          }
         >
           {generating && <Loader2 className="animate-spin" />}
           Generate
@@ -110,7 +115,7 @@ export function AddUserDialog() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("member");
+  const [role, setRole] = useState<Role>("operator");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<string | null>(null);
@@ -121,7 +126,7 @@ export function AddUserDialog() {
     if (!next) {
       setName("");
       setEmail("");
-      setRole("member");
+      setRole("operator");
       setPassword("");
       setError(null);
       setCreated(null);
@@ -170,8 +175,11 @@ export function AddUserDialog() {
             <div className="grid gap-2">
               <Label htmlFor="user-role">Role</Label>
               <NativeSelect id="user-role" className="w-full" value={role} onChange={(event) => setRole(event.target.value as Role)}>
-                <NativeSelectOption value="member">Member</NativeSelectOption>
-                <NativeSelectOption value="admin">Admin</NativeSelectOption>
+                {ROLES.map((value) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {ROLE_LABELS[value]}
+                  </NativeSelectOption>
+                ))}
               </NativeSelect>
             </div>
             <PasswordField value={password} onChange={setPassword} disabled={pending} />

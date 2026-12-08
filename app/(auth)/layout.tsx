@@ -1,16 +1,17 @@
 import { redirect } from "next/navigation";
 import { AuthShowcase } from "@/components/auth/auth-showcase";
 import { Logo } from "@/components/brand/logo";
+import { NotConfigured } from "@/components/setup/not-configured";
 import { nullOnApiError } from "@/lib/api/client";
 import { getSessionAllowingPasswordChange } from "@/lib/session";
 import { isAppConfigured } from "@/lib/setup/status";
 
-// These pages read the session and the database per request. Prerendering them at build
-// time would query the database, which is not available on the build machine.
+// These pages read the session from rca-api per request. Prerendering them at build
+// time would call rca-api, which is not available on the build machine.
 export const dynamic = "force-dynamic";
 
 export default async function AuthLayout({ children }: { children: React.ReactNode }) {
-  if (!isAppConfigured()) redirect("/");
+  if (!isAppConfigured()) return <NotConfigured />;
   // Already signed in - straight to the dashboard. With rca-api down the session can't be checked: show
   // the form, so that signing in says why it can't proceed.
   const session = await nullOnApiError(getSessionAllowingPasswordChange);

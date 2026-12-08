@@ -19,29 +19,29 @@
 - **CloudHike.dev** — hosted Postgres + Jobs. Project
   `ai-agentic-dashboard` (id ac95f51a-55d4-447d-af54-3da554f19571), env `production`. MCP server `cloudhike`.
 - **In-app auth** (rca-api `domains/auth`, `lib/api/auth.ts`, `lib/session.ts`): email + password, scrypt hashes, sessions in the DB (cookie holds a random token, only its SHA-256 is stored; 7-day sliding). Next.js calls `POST /v1/auth/sign-in`, `GET /v1/auth/session` etc. through `lib/api/client.ts`; the session cookie value is the bearer.
-  B2B: one installation per client company. No public sign-up: admins create accounts (roles `admin` / `member`); the first admin comes from `npm run create-admin` or the setup wizard.
+  B2B: one installation per client company. No public sign-up: admins create accounts (roles `operator` / `engineer` / `admin`, one table in `rca.core.permissions`); the first admin comes from `docker compose exec rca-api python -m rca.cli create-admin --email … --name …` (prints a generated password if `--password` is omitted; an existing email is promoted after a y/N prompt, `--yes` skips). The sign-in page shows that command while no active admin exists (`GET /v1/auth/setup-status`).
 - **OpenAI Agents SDK** (`@openai/agents`, `openai`, `zod`): agent runtime. Every agent runs through **OpenRouter**
   (`OPENROUTER_API_KEY`, model `OPENROUTER_MODEL`, default `anthropic/claude-sonnet-5.5`) on OpenRouter's Responses API (`lib/agent-runtime/model.ts`).
   No user-supplied models or keys. Web search uses OpenRouter's `openrouter:web_search` tool. The cloud browser uses the same key and model.
   `undici` (connection-time address checks), `parse5` (webpage text)
 - **Browserbase** cloud browser: `@browserbasehq/sdk` + `@browserbasehq/stagehand` pinned to 3.7.3 (v4 needs Node 22.18+ and an uploaded extension).
 - **Composio** (`@composio/core`): users' connections to 26 apps (incl. social: LinkedIn, Reddit, Instagram, Facebook, YouTube, Pinterest); agents reach them over Composio's hosted MCP (session per run). Connection state lives in Composio, not our DB.
-- **CloudHike Jobs** runs long agent tasks and cron schedules by calling signed public routes.
+- **CloudHike Jobs** (`lib/jobs.ts`): the signed Jobs routes are gone; Jobs only worked with a public https URL and nothing calls them on the pilot. Background runs return in the Node-runtime tasks.
 - **react-grid-layout 2.x**: the dashboard's drag/resize grid (12 cols, corner handles, collision + compaction). Its CSS isn't imported; the look is in globals.css.
 - Others: `recharts` (charts), `shiki` (syntax highlight), `next-themes`, `date-fns`, `cmdk`,
   `embla-carousel-react`, `react-day-picker`, `react-resizable-panels`, `input-otp`
 - Path alias: `@/*` → project root
 
 ## Scripts
-`npm run dev` · `build` · `start` · `lint` · `test` (node --test over `lib/**/*.test.ts`) · `create-admin` (flags `--name --email --password`; prints a generated password if omitted) · `db:migrate` (`docker compose run --rm migrate`: `alembic upgrade heads` as `blyzk_owner`) · `rca:types` (regenerates lib/api/types.ts from services/rca-service/openapi.json)
+`npm run dev` · `build` · `start` · `lint` · `test` (node --test over `lib/**/*.test.ts`) · `db:migrate` (`docker compose run --rm migrate`: `alembic upgrade heads` as `blyzk_owner`) · `rca:types` (regenerates lib/api/types.ts from services/rca-service/openapi.json)
 Plant stack: `scripts\dev-replay.ps1 [-Speed 10]` (Windows) or `make replay` / `make up` in services/rca-service: compose up + CSV replay. Python checks from services/rca-service: `uv run ruff check src tests` · `uv run pytest -q` (unit) · `uv run pytest -m integration -q` (needs the test containers, see its README) · `uv run python -m rca.api.export_openapi` (then `npm run rca:types`). Dev token: `docker compose exec -T rca-api python -m rca.core.auth dev-token`.
 
 ## Env vars (`.env`, template in `.env.example`)
 `.env`: `NEXT_PUBLIC_APP_URL` · `.env.local` (secrets, from CloudHike `get_environment`): `DATABASE_URL` (app; on a laptop `postgresql://blyzk_api:…@127.0.0.1:5432/blyzk`),
-`DIRECT_URL` (optional, not in the example; the setup wizard's migration step and `create-admin` prefer/fall back to it), no auth keys (sign-in is in-app),
+`DIRECT_URL` (optional, not in the example), no auth keys (sign-in is in-app),
 `OPENROUTER_API_KEY` (agents, web search, cloud browser), `OPENROUTER_MODEL` (default `anthropic/claude-sonnet-5.5`), `AGENT_SECRETS_KEY` (seals approval-card tokens;
 32 bytes base64), `BROWSERBASE_API_KEY`,
-`COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `CLOUDHIKE_CLIENT_ID`/`CLOUDHIKE_CLIENT_SECRET` (optional, setup's one-click connect), `JOBS_API_URL`, `JOBS_API_KEY`, `JOBS_TIMEOUT_SECONDS` (optional; default 300, max 1800), `JOBS_TARGET_URL` (optional public URL; jobs are off on localhost without it)
+`COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `JOBS_API_URL`, `JOBS_API_KEY`, `JOBS_TIMEOUT_SECONDS` (optional; default 300, max 1800), `JOBS_TARGET_URL` (optional public URL; jobs are off on localhost without it)
 Plant (server-side only, never `NEXT_PUBLIC_`): `RCA_API_URL` (rca-api base URL, `http://127.0.0.1:8080` on a laptop), `RCA_WS_PUBLIC_URL` (WebSocket URL the browser opens, read at request time), `RCA_SHARED_SECRET` (HS256 secret, ≥ 32 chars, must equal the one in `services/rca-service/.env`).
 The rca-service and compose variables (`MQTT_*` in `infra/env/ingest.env`, `OPCUA_*` in `collector.env`, `REPLAY_BROKER_*` in `replay.env`, `TWIN_*`, `BUS_*`, `RETENTION_DAYS`, passwords in `infra/env/*.env`) are listed in `services/rca-service/README.md` and its `.env.example`.
 
@@ -50,17 +50,12 @@ The rca-service and compose variables (`MQTT_*` in `infra/env/ingest.env`, `OPCU
 app/
   layout.tsx                         Root layout; fonts Plus Jakarta Sans (--font-jakarta → font-sans/heading)
                                      + Geist Mono (--font-geist-mono → font-mono); title template
-  page.tsx                           Not configured (no DATABASE_URL) → <SetupScreen>; else knowledge-twin landing: hero image, plant-source strip, features, how it works,
+  page.tsx                           Not configured (no RCA_API_URL) → <NotConfigured>; else knowledge-twin landing: hero image, plant-source strip, features, how it works,
                                      line/maintenance/quality cards, safety, FAQ (<details>), CTA, footer; CTA → /dashboard if signed in
   globals.css                        Tailwind v4 imports, @theme tokens, BLUE theme light/dark vars (primary #2563eb),
                                      radius .875rem, `bg-dots` utility, `animate-float` / `animate-marquee` (landing)
-  setup/page.tsx                     /setup: first-time setup again (dev + localhost only; 404 elsewhere once configured)
-  setup/actions.ts                   Setup Server Actions (all dev + localhost only): connect with a workspace key, list/create CloudHike project,
-                                     deploy postgres(+jobs), poll status, merge the project's .env into .env.local, run `uv run alembic upgrade app@head` in services/rca-service (app tables only, plain Postgres is enough; MIGRATION_DATABASE_URL from DIRECT_URL || DATABASE_URL), save API keys, create the first admin (refused once an admin exists)
-  api/setup/cloudhike/start, callback  "Connect to CloudHike" OAuth: start sets a state cookie → cloudhike.dev/connect; callback checks state,
-                                     exchanges the code, keeps the token in an httpOnly cookie (2h), back to /setup?setup=…
   (auth)/actions.ts                  Server Actions: signInAction (generic error, lockout after 5 wrong → 15 min, disabled users refused), signOutAction
-  (auth)/layout.tsx                  Split screen: form left, blue showcase panel right (lg+); redirects if signed in, or to / if not configured
+  (auth)/layout.tsx                  Split screen: form left, blue showcase panel right (lg+); redirects if signed in, or <NotConfigured> if RCA_API_URL is missing
   (auth)/sign-in                     Page → <AuthForm> (email/password only; no sign-up page)
   change-password/page.tsx, actions.ts  Forced (and voluntary) password change; the only page a mustChangePassword user can use. Revokes their other sessions
   dashboard/(workspace)/layout.tsx   App shell (requireUser; no dashboard → /dashboard/create): SidebarProvider
@@ -72,7 +67,7 @@ app/
   dashboard/(workspace)/settings/    layout (heading, <SettingsNav>), page → redirects to usage; tabs Usage, Account, Users (admins only)
     usage/page.tsx                   ?range=7|30|90: token usage report → <UsageView>
     account/page.tsx                 Own name, email + <ChangePasswordForm> (current + new password; signs out other devices)
-    users/page.tsx, actions.ts       Admin only (requireAdmin; members get 404): <UsersTable> + <AddUserDialog>. Actions: add, reset password, set role, enable/disable, delete (+ outside cleanup warnings), generate password
+    users/page.tsx, actions.ts       Admin only (requireAdmin; others get 404): reads `listUsers` (ServiceUnavailable when rca-api is down) → <UsersTable> + <AddUserDialog>. Actions call `lib/api/users.ts`: add, reset password, set role (Operator/Engineer/Admin), enable/disable, delete (two steps, + outside cleanup warnings), generate password (from rca-api)
                                      /dashboard/settings/plan redirects to usage (the plan page was removed)
   dashboard/actions.ts               selectDashboardAction(id) → sets active_dashboard cookie (ownership checked);
                                      createAgentAction(input) → validate, insert (no model choice), revalidatePath /dashboard layout;
@@ -86,9 +81,6 @@ app/
   api/apps/route.ts                  GET the user's connections
   api/apps/[app]/route.ts            GET status (polled while connecting), POST start connecting (returns sign-in URL), DELETE disconnect
   api/agents/[agentId]/tasks/route.ts    GET latest background tasks (also marks tasks whose job died as failed)
-  api/jobs/agent-tasks/route.ts      POST from CloudHike Jobs (HMAC signature checked): runs a queued task or a widget update, saves the result; all three Jobs routes skip disabled users
-  api/jobs/widget-refresh/route.ts   POST from a widget's cron schedule in Jobs (signature checked): runs its update; a widget that's gone or paused, or a run delivered twice, is skipped
-  api/jobs/scheduled-task/route.ts   POST from a scheduled task's cron schedule in Jobs (signature checked): same skips, plus proposed and finished ones
   api/agents/[agentId]/schedules/route.ts  GET the panel's Scheduling data (?runs= for more history); also clears dead runs and, without Jobs, starts what's due
   api/schedules/[scheduleId]/route.ts  PATCH {enabled} or the full edit; DELETE (also removes it from Jobs; runs stay in the history)
   api/schedules/[scheduleId]/confirm/route.ts  POST answers the chat's card: confirm (with the user's edits) or decline; the only way a schedule starts (single-use)
@@ -103,11 +95,10 @@ app/
   api/widgets/[widgetId]/select/route.ts   POST {design}: activates at Medium on the active dashboard, starts the schedule; or applies an edit proposal to its widget (single-use)
   dashboard/create/page.tsx          Wizard host; onboarding (sign-out) or "Back to dashboard" if user has one
   dashboard/create/actions.ts        createDashboardAction({name,icon,color,template}) → insert, make active, redirect
-proxy.ts                             Next 16 proxy: not configured (no RCA_API_URL) → / (setup); /dashboard/* and /change-password without session cookie → /sign-in (optimistic); refreshes the cookie's 7-day maxAge
-scripts/create-admin.ts              `npm run create-admin`: plain Node script (no `@/` imports); creates the first admin, or promotes an existing email after a y/N prompt
+proxy.ts                             Next 16 proxy: not configured (no RCA_API_URL) → / (<NotConfigured>); /dashboard/* and /change-password without session cookie → /sign-in (optimistic); refreshes the cookie's 7-day maxAge
 db/
-  index.ts                           `db` = drizzle(postgres-js, schema), created on first use (so setup's new DATABASE_URL works without a restart); re-exports schema
-  schema.ts                          public.users(id text = generated uuid, name, email unique (lowercased), image, passwordHash (scrypt), role admin|member,
+  index.ts                           `db` = drizzle(postgres-js, schema), created on first use ; re-exports schema
+  schema.ts                          public.users(id text = generated uuid, name, email unique (lowercased), image, passwordHash (scrypt), role operator|engineer|admin,
                                      mustChangePassword, disabledAt, failedSignIns, lockedUntil, createdAt, updatedAt, lastSignInAt),
                                      sessions(id = SHA-256 of the cookie token, userId→users.id cascade, createdAt, expiresAt),
                                      dashboards(id uuid, userId→users.id, name, icon, color, template='blank', appearance?,
@@ -124,20 +115,13 @@ db/
                                      agent_approvals(id = card id, agentId, userId, decision, ok, message, createdAt).
                                      Typed query layer only: the tables are created by Alembic migration 0002_app_schema (converted from drizzle-kit's export). Change a table = edit this file AND add an Alembic migration (hand-written SQL in services/rca-service/alembic/versions/)
 lib/
-  setup/status.ts                    isAppConfigured (needs RCA_API_URL, no longer DATABASE_URL; the setup wizard goes in Task 5), hasActiveAdmin, readSetupStatus (booleans only, never values), canRunSetup (dev + loopback host), requestOrigin
-  setup/env-file.ts                  parseDotenv, updateEnvLocal (replaces keys in place, keeps the rest, blank = keep), generatedDefaults (AGENT_SECRETS_KEY, APP_URL, OPENROUTER_MODEL)
-  setup/cloudhike-api.ts             CloudHike workspace API (/api/v1 projects, services, env) + Connect OAuth (BUNDLED_CONNECT_APP, or CLOUDHIKE_CLIENT_ID/SECRET), setup token cookie
+  setup/status.ts                    isAppConfigured (RCA_API_URL is set)
   usage/meter.ts                     createUsageMeter: per-run token totals (SDK Usage, Stagehand metrics, web search response.usage)
   usage/store.ts                     recordUsage (end of every run), getUsageReport (totals, daily UTC, by agent/model/source/kind, activity)
   usage/format.ts                    formatTokens
   apps/catalog.ts                    Client-safe: APPS (26, all Composio-managed sign-in), categories, findApp, appForAction, actionLabel, status types. Add apps here
   apps/composio.ts                   Server: getAppsSetupIssue, getAppConnections/getAppConnection, startAppConnection, disconnectApp, disconnectAllApps(userId) (used when an admin deletes a user), AppsError
-  auth/password.ts                   scrypt hashPassword/verifyPassword, passwordProblem (8–128 chars), generatePassword
-  auth/policy.ts                     normalizeEmail, lockout (5 wrong → 15 min), afterFailedSignIn/isLocked, checkUserChange (admins can't demote/disable/delete themselves or the last active admin)
-  auth/sessions.ts                   revokeUserSessions(userId) only (Drizzle; Task 5 moves it to rca-api and deletes the file)
-  auth/users.ts                      UserInputError, createUser, countUsers, countActiveAdmins, isUserActive
-  auth/delete-user.ts                deleteUser: removes agents' Jobs schedules + cloud browser logins + Composio connections (best effort, returns warnings), then the user row (everything else cascades)
-  auth/*.test.ts                     `npm test` unit tests (password, policy, tokens)
+  auth/delete-user.ts                deleteUser(auth, userId): rca-api disables the account (`intent: "delete"`, lists its cloud browsers) → `forgetBrowser` each + Composio `disconnectAllApps` (best effort, returns warnings) → rca-api deletes the row (everything else cascades)
   session.ts                         HTTP-only `session_token` cookie: setSessionCookie/clearSessionCookie, getApiAuth() (cookie → bearer), requireApiAuth(), sessionOrFailure() (route handlers: the session, null, or a ready JSON Response with rca-api's status when it can't answer; later tasks use it in every route, `if (session instanceof Response) return session`), getSession() (null while a password change is pending), getSessionAllowingPasswordChange (= rca-api `GET /v1/auth/session`; 401 → null, other failures throw ApiError), requireUser(), requireAdmin() (404 unless `users.manage`)
   auth-constants.ts                  SESSION_COOKIE (edge-safe, used by proxy)
   dashboards.ts                      getUserDashboards / getUserDashboard (first) / getActiveDashboard (cookie
@@ -173,6 +157,7 @@ lib/
     wrap-up.ts                       writeWrapUp: final no-tools answer from a plain transcript when maxTurns runs out; saveWidgetDataFromRun: one more turn to save a widget update that ended without saving
     work-log.ts                      createWorkLog: public tool results sent back with the history, so a reply resuming after a card doesn't redo work; never holds private data
     browser/lease.ts                 openSession/closeSession (one session per agent context, DB lease), signed-in hosts, sign out
+    browser/cleanup.ts               forgetBrowser({contextId, sessionId}): Browserbase only: release a live session (not "starting"), delete the context (one retry after 1 s); used by agent delete and user delete
     browser/run.ts                   createBrowserRun (opens on first step, serial steps, close), createBrowserGuard (private-data limits)
     browser/stagehand.ts             connectStagehand, OpenRouter browser model (chat completions), strict-schema middleware (required for act() on OpenAI)
     browser/hosts.ts                 registrableHost, hostsMentionedIn
@@ -226,9 +211,8 @@ components/widgets/                  widget-face.tsx (a widget's frame at any si
 components/widgets/customize/        controls.tsx (sliders, segmented, color + background pickers), widget-customize-drawer.tsx (Layout/Style/Text/Header/Updates tabs,
                                      live draft preview, Duplicate/Lock/Reset), dashboard-customize-drawer.tsx, dashboard-canvas.tsx (background + header + grid)
 components/schedules/                schedule-fields.tsx (the form), schedule-card.tsx (chat card), schedule-dialog.tsx (edit a task or widget schedule), scheduling-panel.tsx (Widget Scheduling, Regular Scheduling, History tabs, toggles), api.ts
-components/setup/                    setup-screen.tsx (server: wizard, or manual steps when setup can't run), setup-wizard.tsx (client: 1 connect, 2 project + services
-                                     + env + tables, 3 API keys, 4 create the first admin, 5 finish)
-components/settings/                settings-nav.tsx (Usage, Account, Users for admins), users-table.tsx (rows, role/status badges, row menu, delete confirm), add-user-dialog.tsx (AddUserDialog + ResetPasswordDialog; generated password shown once), usage-view.tsx (stats, breakdown tables, activity), usage-chart.tsx (daily token bars, one series)
+components/setup/                    not-configured.tsx (<NotConfigured>: "Set RCA_API_URL to the API address and restart.")
+components/settings/                settings-nav.tsx (Usage, Account, Users for admins), users-table.tsx (rows, role/status badges, row menu with Make operator/engineer/admin, delete confirm), add-user-dialog.tsx (AddUserDialog + ResetPasswordDialog; generated password shown once), usage-view.tsx (stats, breakdown tables, activity), usage-chart.tsx (daily token bars, one series)
 components/apps/                     apps-directory.tsx (Apps page UI + details dialog), app-logo.tsx, connect-button.tsx, use-app-connect.ts (popup + polling),
                                      app-connected-notice.tsx
 components/dashboard/chat-cards.tsx  AppConnectCard, PastConnectCard, AppApprovalCard, ResultCardView (generative UI in chat)
@@ -239,6 +223,8 @@ lib/api/client.ts (+test)           Server-only typed `api(auth, method, path, {
 lib/api/messages.ts                  Client-safe texts: UNREACHABLE_MESSAGE ("The service isn't reachable. Try again."), GENERIC_DETAIL, RETRY_LABEL; used by `userMessage`, `ServiceUnavailable` and `app/error.tsx` (root error boundary, last resort; a production build hides server error messages, so it shows the generic text)
 components/service-unavailable.tsx   The one "can't reach the service" screen (message, optional title, retry link = reload of the current URL); `PlantUnavailable` wraps it. Rendered by the workspace layout, `dashboard/create` and `change-password` when `tryApi` fails
 lib/api/auth.ts                      signIn, signOut, fetchSession (user + permissions), changePassword; `AuthUser` (role operator|engineer|admin, permissions for display only)
+lib/api/users.ts (+test)             Server-only: listUsers, createUser, resetPassword, setRole, disableUser(auth, id, intent), enableUser, deleteUserRow, generatedPassword, getSetupStatus() (throws ApiError; wrap in `nullOnApiError`)
+lib/api/roles.ts                     Client-safe: `Role`, `ROLES`, `ROLE_LABELS` (Operator / Engineer / Admin)
 lib/rca/token.ts (+test)             Server-only mintRcaToken(user): HS256 JWT for rca-api (60 s, iss blyzk, aud rca-api), checked against services/rca-service/tests/fixtures/jwt_vector.json
 lib/rca/client.ts                    Server-only rcaFetch + typed getMeta/getAssets/getStacker/getTags/getSeries/getAlarms/getAlarmsPerStacker/getTopAlarms/getIncidents/getIncident/getAnomalies; failures come back as { ok: false, status } (503 when unreachable)
 lib/rca/proxy-path.ts (+test)        parseProxyPath(): allowlist + traversal guard for the BFF catch-all; parseDismissPath (only `incidents/<uuid>/dismiss`), checkDismissBody (JSON object, ≤ 2048 bytes), readCapped (byte-capped stream reader), prepareDismiss(request, segments) = everything the route checks before contacting rca-api, in order: 404 path, 403 foreign `Origin` (this site's own URL or its `X-Forwarded-Host`; no Origin passes), 413 declared or streamed size, 415, 400 (the route only adds the session check and the forward)
@@ -268,7 +254,7 @@ components/ui/                       shadcn components (do not bulk-read):
   tooltip trace
   (AI/chat-oriented: attachment, bubble, message, message-scroller, code-block, marker,
    questionnaire, trace)
-README.md, PROJECT_SETUP.md            Overview + quick start; full setup guide (wizard, manual, env vars, deploy, troubleshooting)
+README.md, PROJECT_SETUP.md            Overview + quick start; full setup guide (manual setup, env vars, deploy, troubleshooting)
 docs/superpowers/specs/2026-12-04-landing-knowledge-twin-design.md  Landing rewrite spec (approved). Page not changed until the plan is executed
 docs/superpowers/plans/2026-12-04-landing-knowledge-twin.md  Implementation plan for that landing rewrite
 docs/superpowers/specs/2026-12-08-fastapi-data-access-design.md  "FastAPI as the only database client" design (approved): one DB credential `blyzk_api`, roles operator/engineer/admin and a permissions table, local job runner, one camelCase API naming style
@@ -283,12 +269,13 @@ PROMPTS.md                           Numbered build prompts (34 steps, rebuilt f
 docker-compose.yml                   Dev stack: db (TimescaleDB, volume blyzk-db), mosquitto, migrate (Alembic), rca-api, ingest-mqtt, rca-detect (only writer of stops/incidents/anomalies; `RETENTION_DAYS` = 30 applied hourly on the source clock), replay/opcua profiles. One env file per container (secrets split)
 infra/db/                            10-init.sh (first start: calls apply-roles.sh), apply-roles.sh (validates passwords, runs roles.sql and grants.sql; also the way to adopt `blyzk_api` on an existing volume), roles.sql (blyzk_owner, blyzk_api), grants.sql (extensions, schemas public/twin, privileges, retires twin_app/blyzk_app); the integration tests reuse both SQL files
 infra/env/*.env.example              db.env, mosquitto.env, migrate.env, api.env (BLYZK_API_PASSWORD), ingest.env (MQTT_*), collector.env (OPCUA_*), replay.env (REPLAY_BROKER_*): copy to *.env (git-ignored), one per container. services/rca-service/.env holds only non-secret settings, RCA_SHARED_SECRET and BUS_* (rca-api never sees source credentials)
-services/rca-service/alembic/        env.py (MIGRATION_DATABASE_URL, version table in public), two independent branches: `twin` = 0001_timeseries (twin schema, hypertables, needs TimescaleDB) then 0003_chunk_interval (1-day chunks), then 0004_incidents (twin.stops/incidents/anomalies, drops the Timescale retention policies, `twin.drop_raw_chunks()` for rca-detect's retention), `app` = 0002_app_schema (public app tables, plain Postgres). Use `upgrade heads` (both), `app@head` or `twin@head`; plain `head` fails
+services/rca-service/alembic/        env.py (MIGRATION_DATABASE_URL, version table in public), two independent branches: `twin` = 0001_timeseries (twin schema, hypertables, needs TimescaleDB) then 0003_chunk_interval (1-day chunks), then 0004_incidents (twin.stops/incidents/anomalies, drops the Timescale retention policies, `twin.drop_raw_chunks()` for rca-detect's retention), `app` = 0002_app_schema (public app tables, plain Postgres), 0005_app_constraints (CHECKs, indexes, dispatch columns), 0006_roles (`member` rows become `operator`, `users.role` default `operator` + CHECK `users_role_check`). Use `upgrade heads` (both), `app@head` or `twin@head`; plain `head` fails
 services/rca-service/                Python project (uv). Read-only twin backend; never writes to the plant. README.md = setup, env vars, replay, real broker, OPC UA, tests
   config/stacker.yaml                Stacker type template: tag aliases, stations, PackML state map, scopes, alarm_ignore, stop_min_s (30), incident_merge_s (120), anomaly defaults. config/opcua-nodes.sim.yaml = node map for the simulator
   src/rca/core/                      settings (env), logging, models (events), template, clock (source clock: wall in live, latest event in replay; `trusted_time` = 300-s skew limit for tag points, `trusted_alarm_time`/`ALARM_LATE_MAX_S` = alarms keep their own time up to 20 min late; the shared constants `MAX_SKEW` 300 s, `ALARM_LATE_MAX` 1200 s, `ALARM_LOOKBACK` 120 s, `LATE_ALARM_REACH` 1500 s, `LATE_ALARM_WINDOW` 1620 s), template (`incident_merge_s` must stay below `LATE_ALARM_WINDOW`; ignore patterns compile with IGNORECASE | DOTALL), local_only (the bus and replay publish only to mosquitto/localhost/127.0.0.1/::1 unless TWIN_ALLOW_NONLOCAL_BUS=1 in the process env), auth (HS256 JWT; `python -m rca.core.auth dev-token`), db (async engine)
   src/rca/connectors/                maa.py (MAA envelope parser: alias dedup, scope, timestamp rule), mqtt.py (read-only source), replay.py (`prepare` CSV → Parquet, `play` into the dev broker; refuses the live broker), opcua.py (read-only: browse/read/subscribe)
-  src/rca/domains/auth/              Auth domain (four files): sign-in (scrypt in a thread, atomic 5-failure lock for 15 min, dummy-hash verify for unknown emails), sessions (token hash in `sessions.id`, slides when < 3.5 days left), change-password (revokes other sessions), `AuthPrincipalSource` (session and run bearers; run needs an active user; DB role `member` reads as `operator` until Task 5)
+  src/rca/domains/auth/              Auth domain (four files): sign-in (scrypt in a thread, atomic 5-failure lock for 15 min, dummy-hash verify for unknown emails), sessions (token hash in `sessions.id`, slides when < 3.5 days left), change-password (revokes other sessions), `AuthPrincipalSource` (session and run bearers; run needs an active user; roles are `operator`/`engineer`/`admin`, enforced by CHECK `users_role_check`), `GET /auth/setup-status` (public: is there an active admin)
+  src/rca/domains/users/             Users domain (four files; admin only, `users.manage`): list, create (409 `email_taken`), reset password, set role, disable (`intent` disable|delete; delete returns the agents' cloud browsers for Node to remove), enable, DELETE (409 `not_disabled` unless disabled first), `generated-password`. Role changes, disable and delete run in one transaction holding `FOR UPDATE` on all active admins (id order), so two admins can't demote each other away; `check_user_change` = self-protection + last active admin. `rca.cli` (`python -m rca.cli create-admin`) uses the same service
   src/rca/core/lock.py               WriterLock: Postgres advisory lock `DETECT_LOCK_KEY` (0x52434144), one rca-detect or recompute at a time (+ InMemoryWriterLock)
   src/rca/ingest/                    store.py (protocol, `MICROSECOND` = the one 1-µs constant, `StateTags.point_key` = the one order of tag points at the same time, `ordered_events`; `alarms(..., oldest_first=)`, `points(..., limit=None)`, `latest_point_before(prefix, tag, before, lookback)` with the caller passing RETENTION_DAYS), timescale.py + memory.py (stores: iter_events, points, modes, drop_raw_before), bus.py (internal MQTT bus + BusMessage topics: tags, alarms, modes, incidents, anomalies, heartbeat), hub.py (WebSocket fan-out, per-client queue drop-oldest)
   src/rca/ingest/derived*.py         DerivedStore protocol (stops, incidents, anomalies; upserts keep dismissals, and a stop upsert without an `incident_id` keeps the stored link; `anomalies(..., oldest_first=)`; `stops()` = stops that started in the window), derived_memory.py, derived_timescale.py: written only by rca-detect
@@ -313,7 +300,7 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - Plant: no write path to the plant, ever (no OPC UA write/call, no MQTT publish to the source broker). Times are UTC; "now" is the source clock. UI copy lives in `lib/rca/copy.ts`; rca URLs are server-side env, never `NEXT_PUBLIC_`.
 
 ## Known Issues / TODO
-- [ ] Create the first admin on each installation: `npm run create-admin` (or the setup wizard). No public sign-up; no password-reset email (an admin resets it in Settings → Users).
+- [ ] Create the first admin on each installation: `docker compose exec rca-api python -m rca.cli create-admin --email … --name …`. No public sign-up; no password-reset email (an admin resets it in Settings → Users).
 - [ ] The old CloudHike Auth service and its keys are in git history: rotate the database password and Jobs key, delete the project's Auth service in the CloudHike dashboard, and delete the orphaned Jobs schedule 59251432-6a35-44c5-8755-abc736f1bd9a.
 - [ ] No ThemeProvider yet (dark tokens exist, no toggle).
 - [ ] `npm run lint` broken: `next lint` removed in Next 16 → switch script to `eslint .`.
@@ -336,7 +323,6 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - [ ] Stagehand 3.7.3 asks for Node ≥20.19 (local is 20.18; tested working). Long routes need a host that allows 10 to 60 minute requests.
 - [ ] PENDING DB CLEANUP (CloudHike database): schema dropped `ai_connections`, `ai_usage.billed_to/provider` and `agents.provider/model_*`, but that DB still has them
       (needs a confirmed manual `ALTER TABLE`/`DROP`, never a blind push; drizzle-kit is gone). billed_to/provider were made nullable (2026-11-09) so usage saves again. Adopt it with `alembic stamp app@head` only after comparing the tables with migration 0002.
-- [ ] Setup wizard's "create tables" step (`alembic upgrade app@head`) was not run against live CloudHike yet; it needs `uv` on the PATH of `npm run dev`. The twin branch (0001) is never run on plain Postgres.
 - [ ] Bring-your-own AI was removed: plan logins (Claude Pro/Max, Cursor) can't be used by third-party apps, and ChatGPT's official
       "Sign in with ChatGPT" needs OpenAI approval for hosted apps. Revisit if OpenAI grants a client ID.
 - [ ] Usage: browser model tokens are counted but not requests. Days are UTC. The report does not block runs.
@@ -345,10 +331,6 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - [ ] Saved conversations hold app data shown in result cards and approval fields in plain text (New chat deletes them). A run also still stops when the tab closes (its work so far is saved).
 - [ ] No per-user limit on Composio usage either.
 - [ ] X/Twitter, TikTok and Threads have no Composio-managed sign-in, so they'd need our own developer app + auth config in Composio. Instagram works only for Business/Creator accounts; Facebook is Pages only.
-- [ ] First-time setup: BUNDLED_CONNECT_APP in lib/setup/cloudhike-api.ts is empty, so one-click "Connect CloudHike.dev" is hidden and setup asks
-      for a workspace API key until a developer app is registered (callback http://localhost:3000/api/setup/cloudhike/callback). A client secret
-      shipped in the source is public to anyone with the code. Tested in Chrome on a copy with no env files: setup screen, guards, bad key, key
-      validation and .env.local writes. Not yet run against live CloudHike (no workspace key here): OAuth, create/deploy/poll/env and db push.
       The v1 project-status response shape is assumed to match MCP get_project (`services[]`).
 - [ ] Not committed to git yet (everything untracked).
 - [ ] The current Vercel deployment still has the plan page. `users.plan` was dropped with `ALTER TABLE`, so that deployment fails when a signed-in page reads the column until this build is shipped.
@@ -361,7 +343,6 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - [ ] The repo root `.env` `DATABASE_URL` points at CloudHike, not the local compose database (`blyzk_api` on 127.0.0.1:5432; set it to `postgresql://blyzk_api:<BLYZK_API_PASSWORD from infra/env/api.env>@127.0.0.1:5432/blyzk`); the plant page checks override it in the process. The data-access plan makes this moot (Task 19 deletes `DATABASE_URL`).
 - [ ] Trend chart palette is all blue (the theme's five `--chart-*` tokens); series 6-10 are dashed. One Y axis for all tags.
 - [ ] PackML Stopped (2) with Manual mode (3) shows as Suspended (mode rule wins); stacker 7 sits in that state in the replay. Pending review by a PowerCo engineer.
-- [ ] Role `member` still exists; it goes away with the roles migration in Phase 5. rca-api accepts it today.
 - [ ] Next.js still reads `public` through Drizzle, now with the shared login `blyzk_api`; the plan "Data access moves to FastAPI" is written (`docs/superpowers/plans/2026-12-08-fastapi-data-access.md`, 20 tasks, spec in `docs/superpowers/specs/`) and runs after Phase 2, before Phase 5; not started.
 
 ## Progress Log
@@ -443,3 +424,4 @@ next.config.ts                       reactStrictMode; serverExternalPackages: st
 - 2026-12-08 - RCA Phase 2 final review and fix wave (`9cb05c8..a94efa9`, 23 commits; whole phase `44add8a..e3da287`, with two bugs found in acceptance and fixed: a restart rewrote an incident from a truncated pre-roll stop (P31), and the Windows selector loop lost database rows (P32, `use_windows_selector_loop()`)): a stop revision keeps its incident link; the incident builder forgets an incident only when the stop detector has released its stops (an ended incident is resolved first); catch-up/heal bounds follow the skew rules and the ticker pauses while the bus is down; the incident detail reads oldest first, all PackML points, and flags `truncated`; one `getBffJson`, the overview banner always mounted, dismiss reads a capped body and checks `Origin`; one test builders module; shared worker shutdown in `workers/runtime.py`. `RETENTION_DAYS` is 30 (set by the owner). Docs updated, data-access plan referenced. Verified: 832 unit + 79 integration Python tests, 204 Node tests, tsc, build; browser checks still pending (report). The Docker volumes were lost at ~10:08 the same day (external cleanup) and the replay data was rebuilt.
 - 2026-12-08 - Data access Task 1 (one database login): `blyzk_api` (DML on `twin` and `public`, no DDL, no `alembic_version`) replaces `twin_app` and `blyzk_app` for every backend program and, until Task 19, for Next.js; `Settings` builds `RCA_DATABASE_URL` from `BLYZK_API_PASSWORD`; `infra/db/apply-roles.sh` adopts it on an existing volume (README: Adopt the new login), `alembic/env.py` re-applies the `alembic_version` revoke and the `drop_raw_chunks` grant after each upgrade. Env: `infra/env/api.env` replaces `twin-app.env`.
 - 2026-12-08 - Data access Task 4 (auth through FastAPI): sign-in, sign-out, session and change-password are rca-api endpoints (`domains/auth`); Next.js signs in through `lib/api/client.ts` (typed over the generated `lib/api/types.ts`, which replaces `lib/rca/api-types.ts`) and `lib/session.ts` reads the session from `GET /v1/auth/session`. `lib/auth/tokens.ts` is gone, `sessions.ts` keeps only `revokeUserSessions` until Task 5. Behaviour is unchanged except that the change-password form checks "new passwords match" before the current password. With rca-api down the sign-in form says "The service isn't reachable. Try again."
+- 2026-12-09 - Data access Task 5 (users through FastAPI): `domains/users` (list, create, reset password, role, disable/enable, two-step delete, generated password) and `python -m rca.cli create-admin` replace `lib/auth/{users,password,policy,sessions}.ts`, `scripts/create-admin.ts` and the setup wizard (`/setup`, CloudHike OAuth, `lib/setup/{cloudhike-api,env-file}.ts`); the three CloudHike-signed `/api/jobs/*` routes are removed. Migration 0006: roles are `operator`/`engineer`/`admin` (`member` rows became `operator`). The sign-in page shows the create-admin command while no active admin exists. An unconfigured copy (no `RCA_API_URL`) shows <NotConfigured>. `nullOnApiError` now returns null only for 503 and rethrows other ApiErrors.

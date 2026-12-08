@@ -1,36 +1,28 @@
 import type { Metadata } from "next";
 import { formatDistanceToNow } from "date-fns";
-import { asc } from "drizzle-orm";
 import { AddUserDialog } from "@/components/settings/add-user-dialog";
 import { UsersTable, type UserRow } from "@/components/settings/users-table";
-import { db, users } from "@/db";
-import { requireAdmin } from "@/lib/session";
+import { ServiceUnavailable } from "@/components/service-unavailable";
+import { expectOk, tryApi } from "@/lib/api/client";
+import { listUsers } from "@/lib/api/users";
+import { requireAdmin, requireApiAuth } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Users · Settings" };
 
 export default async function UsersPage() {
   const admin = await requireAdmin();
-  const rows = await db
-    .select({
-      id: users.id,
-      name: users.name,
-      email: users.email,
-      role: users.role,
-      disabledAt: users.disabledAt,
-      mustChangePassword: users.mustChangePassword,
-      lastSignInAt: users.lastSignInAt,
-    })
-    .from(users)
-    .orderBy(asc(users.createdAt));
+  const auth = await requireApiAuth();
+  const loaded = await tryApi(async () => expectOk(await listUsers(auth)));
+  if (!loaded.ok) return <ServiceUnavailable message={loaded.message} />;
 
-  const list: UserRow[] = rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    email: row.email,
-    role: row.role,
-    disabled: row.disabledAt !== null,
-    mustChangePassword: row.mustChangePassword,
-    lastSignIn: row.lastSignInAt ? formatDistanceToNow(row.lastSignInAt, { addSuffix: true }) : "Never",
+  const list: UserRow[] = loaded.value.map((user) => ({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    disabled: user.disabled,
+    mustChangePassword: user.mustChangePassword,
+    lastSignIn: user.lastSignInAt ? formatDistanceToNow(new Date(user.lastSignInAt), { addSuffix: true }) : "Never",
   }));
 
   return (

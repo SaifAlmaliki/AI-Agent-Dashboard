@@ -1,14 +1,18 @@
 "use server";
 
-import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { db, users } from "@/db";
+import { ApiError, userMessage, type ApiResult } from "@/lib/api/client";
+import type { Role } from "@/lib/api/roles";
+import {
+  createUser,
+  disableUser,
+  enableUser,
+  generatedPassword,
+  resetPassword,
+  setRole,
+} from "@/lib/api/users";
 import { deleteUser } from "@/lib/auth/delete-user";
-import { generatePassword, hashPassword, passwordProblem } from "@/lib/auth/password";
-import { checkUserChange, type Role, type UserChange } from "@/lib/auth/policy";
-import { revokeUserSessions } from "@/lib/auth/sessions";
-import { countActiveAdmins, createUser, UserInputError } from "@/lib/auth/users";
-import { requireAdmin } from "@/lib/session";
+import { requireAdmin, requireApiAuth } from "@/lib/session";
 
 export type UserActionResult =
   | { ok: true; warnings?: string[]; password?: string }
@@ -16,38 +20,31 @@ export type UserActionResult =
 
 const PATH = "/dashboard/settings/users";
 const GENERIC_ERROR = "Something went wrong. Try again.";
-const MISSING_USER = "That user no longer exists.";
 
-const isRole = (value: unknown): value is Role => value === "admin" || value === "member";
+const adminAuth = async () => {
+  await requireAdmin();
+  return requireApiAuth();
+};
+
+const text = (value: unknown) => (typeof value === "string" ? value : "");
 
 function fail(err: unknown): UserActionResult {
-  if (err instanceof UserInputError) return { ok: false, error: err.message };
+  if (err instanceof ApiError) return { ok: false, error: userMessage(err) };
   console.error("User management action failed", { name: err instanceof Error ? err.name : typeof err });
   return { ok: false, error: GENERIC_ERROR };
 }
 
-/** Loads the target and applies the self-protection and last-admin rules. */
-async function loadTarget(
-  actorId: string,
-  userId: unknown,
-  change: UserChange,
-): Promise<{ ok: true; target: { id: string; name: string; role: Role; disabled: boolean } } | { ok: false; error: string }> {
-  if (typeof userId !== "string" || !userId) return { ok: false, error: MISSING_USER };
-  const [row] = await db
-    .select({ id: users.id, name: users.name, role: users.role, disabledAt: users.disabledAt })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
-  if (!row) return { ok: false, error: MISSING_USER };
-  const target = { id: row.id, name: row.name, role: row.role, disabled: row.disabledAt !== null };
-  const refusal = checkUserChange({ actorId, target, change, activeAdminCount: await countActiveAdmins() });
-  if (refusal) return { ok: false, error: refusal };
-  return { ok: true, target };
+/** The result for an rca-api answer: the failure's message, or `ok` (plus what the caller adds) after revalidating. */
+function done(result: ApiResult<unknown>, extra?: { password?: string }): UserActionResult {
+  if (!result.ok) return fail(new ApiError(result));
+  revalidatePath(PATH);
+  return { ok: true, ...extra };
 }
 
-export async function generatePasswordAction(): Promise<string> {
-  await requireAdmin();
-  return generatePassword();
+/** A fresh password for the form, or null when rca-api can't make one right now. */
+export async function generatePasswordAction(): Promise<string | null> {
+  const result = await generatedPassword(await adminAuth());
+  return result.ok ? result.data.password : null;
 }
 
 export async function addUserAction(input: {
@@ -56,83 +53,38 @@ export async function addUserAction(input: {
   role: Role;
   password: string;
 }): Promise<UserActionResult> {
-  await requireAdmin();
-  try {
-    const name = typeof input?.name === "string" ? input.name.trim() : "";
-    const email = typeof input?.email === "string" ? input.email.trim() : "";
-    const password = typeof input?.password === "string" ? input.password : "";
-    if (!name) return { ok: false, error: "Enter a name." };
-    if (!email.includes("@")) return { ok: false, error: "Enter a valid email address." };
-    if (!isRole(input.role)) return { ok: false, error: GENERIC_ERROR };
-    const problem = passwordProblem(password);
-    if (problem) return { ok: false, error: problem };
-    await createUser({ name, email, password, role: input.role, mustChangePassword: true });
-    revalidatePath(PATH);
-    return { ok: true, password };
-  } catch (err) {
-    return fail(err);
-  }
+  const auth = await adminAuth();
+  const password = text(input?.password);
+  const result = await createUser(auth, {
+    name: text(input?.name),
+    email: text(input?.email),
+    role: input?.role,
+    password,
+  });
+  return done(result, { password });
 }
 
 export async function resetPasswordAction(userId: string, password: string): Promise<UserActionResult> {
-  const admin = await requireAdmin();
-  try {
-    const problem = passwordProblem(typeof password === "string" ? password : "");
-    if (problem) return { ok: false, error: problem };
-    const loaded = await loadTarget(admin.id, userId, "reset-password");
-    if (!loaded.ok) return loaded;
-    await db
-      .update(users)
-      .set({ passwordHash: await hashPassword(password), mustChangePassword: true, failedSignIns: 0, lockedUntil: null, updatedAt: new Date() })
-      .where(eq(users.id, loaded.target.id));
-    await revokeUserSessions(loaded.target.id);
-    revalidatePath(PATH);
-    return { ok: true, password };
-  } catch (err) {
-    return fail(err);
-  }
+  const auth = await adminAuth();
+  const next = text(password);
+  return done(await resetPassword(auth, text(userId), next), { password: next });
 }
 
 export async function setRoleAction(userId: string, role: Role): Promise<UserActionResult> {
-  const admin = await requireAdmin();
-  try {
-    if (!isRole(role)) return { ok: false, error: GENERIC_ERROR };
-    const loaded = await loadTarget(admin.id, userId, role === "admin" ? "promote" : "demote");
-    if (!loaded.ok) return loaded;
-    if (loaded.target.role === role) return { ok: true };
-    await db.update(users).set({ role, updatedAt: new Date() }).where(eq(users.id, loaded.target.id));
-    await revokeUserSessions(loaded.target.id);
-    revalidatePath(PATH);
-    return { ok: true };
-  } catch (err) {
-    return fail(err);
-  }
+  const auth = await adminAuth();
+  return done(await setRole(auth, text(userId), role));
 }
 
 export async function setDisabledAction(userId: string, disabled: boolean): Promise<UserActionResult> {
-  const admin = await requireAdmin();
-  try {
-    if (typeof disabled !== "boolean") return { ok: false, error: GENERIC_ERROR };
-    const loaded = await loadTarget(admin.id, userId, disabled ? "disable" : "enable");
-    if (!loaded.ok) return loaded;
-    await db
-      .update(users)
-      .set({ disabledAt: disabled ? new Date() : null, updatedAt: new Date() })
-      .where(eq(users.id, loaded.target.id));
-    if (disabled) await revokeUserSessions(loaded.target.id);
-    revalidatePath(PATH);
-    return { ok: true };
-  } catch (err) {
-    return fail(err);
-  }
+  const auth = await adminAuth();
+  if (typeof disabled !== "boolean") return { ok: false, error: GENERIC_ERROR };
+  return done(disabled ? await disableUser(auth, text(userId), "disable") : await enableUser(auth, text(userId)));
 }
 
 export async function deleteUserAction(userId: string): Promise<UserActionResult> {
-  const admin = await requireAdmin();
+  const auth = await adminAuth();
   try {
-    const loaded = await loadTarget(admin.id, userId, "delete");
-    if (!loaded.ok) return loaded;
-    const { warnings } = await deleteUser(loaded.target.id);
+    const { warnings } = await deleteUser(auth, text(userId));
     revalidatePath(PATH);
     return { ok: true, warnings };
   } catch (err) {

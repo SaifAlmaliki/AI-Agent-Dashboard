@@ -20,8 +20,8 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   image: text("image"),
   passwordHash: text("password_hash").notNull(),
-  /** "admin" or "member". */
-  role: text("role").$type<"admin" | "member">().notNull().default("member"),
+  /** "operator", "engineer" or "admin". */
+  role: text("role").$type<"operator" | "engineer" | "admin">().notNull().default("operator"),
   mustChangePassword: boolean("must_change_password").notNull().default(true),
   disabledAt: timestamp("disabled_at", { withTimezone: true }),
   failedSignIns: integer("failed_sign_ins").notNull().default(0),

@@ -36,7 +36,7 @@ import {
   templates,
   type FeatureIcon,
 } from "@/lib/landing/copy";
-import { SetupScreen } from "@/components/setup/setup-screen";
+import { NotConfigured } from "@/components/setup/not-configured";
 import { nullOnApiError } from "@/lib/api/client";
 import { getSession } from "@/lib/session";
 import { isAppConfigured } from "@/lib/setup/status";
@@ -59,7 +59,7 @@ const safetyIcons = { shield: ShieldCheck, lock: Lock, clock: CalendarClock, cab
 const marqueeSources = Array.from({ length: 4 }, () => sourceStrip.sources).flat();
 
 export default async function Home() {
-  if (!isAppConfigured()) return <SetupScreen />;
+  if (!isAppConfigured()) return <NotConfigured />;
 
   // With rca-api down the landing page still renders, as for a signed-out visitor
   const session = await nullOnApiError(getSession);

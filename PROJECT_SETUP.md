@@ -1,7 +1,7 @@
 # Project Setup Guide — blyzk
 
-This guide gets blyzk running on your machine. You can use the **setup wizard** (easiest) or set it up
-**manually**.
+This guide gets blyzk running on your machine. There is no browser setup wizard: you start the Docker stack, set the
+environment variables and create the first admin from the command line.
 
 ---
 
@@ -9,7 +9,7 @@ This guide gets blyzk running on your machine. You can use the **setup wizard** 
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| Node.js | **22.18 or newer** | `npm run create-admin` and `npm test` run `.ts` files directly, which needs Node's built-in type stripping (22.18+, 23.6+). Stagehand 3.7.3 needs ≥ 20.19 |
+| Node.js | **22.18 or newer** | `npm test` runs `.ts` files directly, which needs Node's built-in type stripping (22.18+, 23.6+). Stagehand 3.7.3 needs ≥ 20.19 |
 | npm | 10+ | Comes with Node |
 | Git | any | |
 
@@ -36,30 +36,9 @@ npm install
 
 ---
 
-## 3. Option A: setup wizard (recommended)
+## 3. Setup
 
-```bash
-npm run dev
-```
-
-Open **http://localhost:3000**. While the app isn't configured, the home page shows the setup wizard. It only
-works in development on localhost. You can reopen it later at `/setup`.
-
-1. **Connect CloudHike.dev.** Paste a workspace API key (CloudHike → Settings → API & apps). One-click
-   connect also works if a developer app is configured (see `CLOUDHIKE_CLIENT_ID` below).
-2. **Project and services.** Pick or create a project. The wizard deploys Postgres and (optionally)
-   Jobs, waits until they're ready, writes their values into `.env.local` and creates the database tables.
-3. **API keys.** Enter your OpenRouter key (required) and, if you have them, Browserbase and Composio keys. The model defaults to `anthropic/claude-sonnet-5.5`; set another OpenRouter slug if you want a different one.
-4. **Create the first admin.** Enter a name, email and password for the admin account. Then sign in and create
-   your first dashboard. Anyone else is added by an admin in **Settings → Users**; there is no public sign-up.
-
-When it finishes, restart `npm run dev` so every part of the app picks up the new `.env.local`.
-
----
-
-## 4. Option B: manual setup
-
-### 4.1 Create the environment files
+### 3.1 Create the environment files
 
 ```bash
 cp .env.example .env.local
@@ -68,20 +47,19 @@ cp .env.example .env.local
 Keep `NEXT_PUBLIC_APP_URL=http://localhost:3000` in `.env`, and put every secret in `.env.local`.
 Both files are git-ignored. Never commit them.
 
-### 4.2 Create the CloudHike.dev project
+### 3.2 Create the CloudHike.dev project
 
 1. In the CloudHike dashboard, create a project and deploy **Postgres** (plus **Jobs** if you
    want scheduled updates and background tasks).
 2. Copy the project's environment values into `.env.local`: `DATABASE_URL` and, for Jobs,
-   `JOBS_API_URL` and `JOBS_API_KEY`. (Optional `DIRECT_URL`: a non-pooled URL that the wizard and migrations
-   prefer over `DATABASE_URL`.)
+   `JOBS_API_URL` and `JOBS_API_KEY`. (Optional `DIRECT_URL`: a non-pooled URL.)
 
 > **On a laptop with Docker instead of CloudHike Postgres:** start the local stack
 > (`scripts\dev-replay.ps1`, see [services/rca-service/README.md](services/rca-service/README.md)) and set
 > `DATABASE_URL=postgresql://blyzk_api:<BLYZK_API_PASSWORD from infra/env/api.env>@127.0.0.1:5432/blyzk`.
 > The stack's `migrate` service has then already created the tables.
 
-### 4.3 Add the AI keys and app secret
+### 3.3 Add the AI keys and app secret
 
 ```bash
 # Generate the key that seals approval tokens
@@ -90,7 +68,7 @@ openssl rand -base64 32
 
 Put it in `AGENT_SECRETS_KEY`, then add `OPENROUTER_API_KEY` and any optional keys.
 
-### 4.4 Create the database tables
+### 3.4 Create the database tables
 
 Alembic (in `services/rca-service`) is the only migration tool. It has two independent branches: `app` creates the app
 tables in schema `public` (plain Postgres is enough), `twin` creates the plant (RCA twin) tables in schema `twin`
@@ -98,8 +76,7 @@ tables in schema `public` (plain Postgres is enough), `twin` creates the plant (
 
 - **Docker stack on your laptop:** `npm run db:migrate` (`docker compose run --rm migrate`) runs `alembic upgrade heads`
   (both branches) as the owner role. The stack does this on every start.
-- **Another Postgres (CloudHike, a server):** the setup wizard runs `uv run alembic upgrade app@head` for you. By hand,
-  from `services/rca-service`, with [uv](https://docs.astral.sh/uv/) installed and the owner login of an empty database:
+- **Another Postgres (CloudHike, a server):** from `services/rca-service`, with [uv](https://docs.astral.sh/uv/) installed and the owner login of an empty database:
 
   ```bash
   MIGRATION_DATABASE_URL="postgresql+asyncpg://OWNER:PASSWORD@HOST:PORT/DB?sslmode=require" uv run alembic upgrade app@head
@@ -124,20 +101,20 @@ tables in schema `public` (plain Postgres is enough), `twin` creates the plant (
 
 > **Upgrading an installation that used the old CloudHike Auth sign-in?** `users.password_hash` and `users.name` are now
 > `NOT NULL`. Clear the users first: run `TRUNCATE users CASCADE;` in the database (this deletes all app data), then
-> adopt or migrate the database as above and run `npm run create-admin`.
+> adopt or migrate the database as above and create the first admin (section 3.5).
 
-### 4.5 Create the first admin
+### 3.5 Create the first admin
 
 ```bash
-npm run create-admin
+docker compose exec rca-api python -m rca.cli create-admin --email you@example.com --name "Your Name"
 ```
 
-It asks for a name and email, and prints a generated password. You can also pass `--name`, `--email` and
-`--password`. If the email already has an account, it offers to make that account an admin: it also sets the new password,
-re-enables the account if it was disabled, clears any lockout and signs it out everywhere.
+It prints a generated password; pass `--password` to choose one. If the email already has an account, it asks
+(`y/N`, `--yes` skips) whether to make that account an admin: it also sets the new password, re-enables the account if it
+was disabled, clears any lockout and signs it out everywhere. The sign-in page shows this command while no admin exists.
 Admins add everyone else in **Settings → Users**. People are forced to change their password on first sign-in.
 
-### 4.6 Run
+### 3.6 Run
 
 ```bash
 npm run dev
@@ -153,7 +130,7 @@ Open http://localhost:3000, sign in and create your first dashboard.
 |----------|:--------:|-------------|
 | `NEXT_PUBLIC_APP_URL` | ✅ | App's public URL (`http://localhost:3000` in dev). Lives in `.env` |
 | `DATABASE_URL` | ✅ | Postgres URL used by the app. On a laptop it is the `blyzk_api` login of the Docker database |
-| `DIRECT_URL` | — | Optional direct (non-pooled) URL. The setup wizard and `create-admin` prefer it for migrations and admin creation |
+| `DIRECT_URL` | — | Optional direct (non-pooled) URL |
 | `AGENT_SECRETS_KEY` | ✅ | 32 bytes, base64. Seals approval-card tokens |
 | `OPENROUTER_API_KEY` | ✅ | Agents, web search and the cloud browser |
 | `OPENROUTER_MODEL` | — | OpenRouter model slug. Defaults to `anthropic/claude-sonnet-5.5` |
@@ -162,7 +139,6 @@ Open http://localhost:3000, sign in and create your first dashboard.
 | `JOBS_API_URL`, `JOBS_API_KEY` | — | CloudHike Jobs for background tasks and cron schedules |
 | `JOBS_TARGET_URL` | — | Public URL Jobs calls back (for example a tunnel). Without it, Jobs is off on localhost |
 | `JOBS_TIMEOUT_SECONDS` | — | Optional run time limit in seconds. Defaults to 300, maximum 1800 |
-| `CLOUDHIKE_CLIENT_ID`, `CLOUDHIKE_CLIENT_SECRET` | — | Optional developer app for the wizard's one-click connect |
 
 ---
 
@@ -195,10 +171,10 @@ Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `openai/gpt-5.4`. Age
 1. Deploy to a host that allows long requests (agent and job routes can run 5 to 60 minutes).
    Vercel works if your plan allows long function durations.
 2. Set every variable from section 5 in the host's settings. Set `NEXT_PUBLIC_APP_URL` to `https://blyzk.com`.
-3. Run the Alembic migrations once against the production database (section 4.4: `uv run alembic upgrade app@head`
+3. Run the Alembic migrations once against the production database (section 3.4: `uv run alembic upgrade app@head`
    from `services/rca-service` with `MIGRATION_DATABASE_URL` set), or adopt an existing database with `alembic stamp app@head`.
-4. Run `npm run create-admin` once against it too (with that `DATABASE_URL` in `.env.local`) to create the first admin.
-5. The setup wizard is off in production. Configure everything through env vars.
+4. Create the first admin once with `python -m rca.cli create-admin` inside the rca-api container (section 3.5).
+5. Configure everything through env vars.
 
 ---
 
@@ -206,8 +182,8 @@ Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `openai/gpt-5.4`. Age
 
 | Problem | Fix |
 |---------|-----|
-| Home page keeps showing the setup screen | `DATABASE_URL` is missing from `.env.local`. Restart `npm run dev` after editing it |
-| Can't sign in | Ask an admin to reset your password in **Settings → Users**. After 5 wrong passwords an account is locked for 15 minutes. No admin yet? Run `npm run create-admin` |
+| Home page says the copy isn't set up | `RCA_API_URL` is missing from `.env.local`. Restart `npm run dev` after editing it |
+| Can't sign in | Ask an admin to reset your password in **Settings → Users**. After 5 wrong passwords an account is locked for 15 minutes. No admin yet? Run `docker compose exec rca-api python -m rca.cli create-admin --email … --name …` |
 | Apps page says "not set up" | `COMPOSIO_API_KEY` is missing or is a `ck_` consumer key. Use an `ak_` project key |
 | No browser tools in chat | `BROWSERBASE_API_KEY` isn't set, or `OPENROUTER_API_KEY` is missing |
 | Widgets don't update on their own locally | Jobs needs `JOBS_TARGET_URL` (a public tunnel). Otherwise they update when viewed |

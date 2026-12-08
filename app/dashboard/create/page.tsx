@@ -4,10 +4,10 @@ import { ArrowLeft, LogOut } from "lucide-react";
 import { signOutAction } from "@/app/(auth)/actions";
 import { Logo } from "@/components/brand/logo";
 import { CreateDashboardWizard } from "@/components/dashboard/create-dashboard-wizard";
-import { Button } from "@/components/ui/button";
-import { getUserDashboard } from "@/lib/dashboards";
 import { ServiceUnavailable } from "@/components/service-unavailable";
+import { Button } from "@/components/ui/button";
 import { tryApi } from "@/lib/api/client";
+import { getUserDashboard } from "@/lib/dashboards";
 import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Create dashboard" };

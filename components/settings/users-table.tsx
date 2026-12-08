@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Toaster, toast } from "@/components/ui/toast";
-import type { Role } from "@/lib/auth/policy";
+import { ROLES, ROLE_LABELS, type Role } from "@/lib/api/roles";
 
 export type UserRow = {
   id: string;
@@ -89,7 +89,7 @@ export function UsersTable({ users, currentUserId }: { users: UserRow[]; current
                   {isSelf && <span className="ml-2 text-xs font-normal text-muted-foreground">You</span>}
                 </TableCell>
                 <TableCell>{user.email}</TableCell>
-                <TableCell className="capitalize">{user.role}</TableCell>
+                <TableCell>{ROLE_LABELS[user.role]}</TableCell>
                 <TableCell>
                   <StatusBadge user={user} />
                 </TableCell>
@@ -108,17 +108,15 @@ export function UsersTable({ users, currentUserId }: { users: UserRow[]; current
                           <KeyRound />
                           Reset password
                         </DropdownMenuItem>
-                        {user.role === "member" ? (
-                          <DropdownMenuItem onClick={() => run(() => setRoleAction(user.id, "admin"), `${user.name} is now an admin.`)}>
-                            <ShieldCheck />
-                            Make admin
+                        {ROLES.filter((role) => role !== user.role).map((role) => (
+                          <DropdownMenuItem
+                            key={role}
+                            onClick={() => run(() => setRoleAction(user.id, role), `${user.name} is now an ${role}.`)}
+                          >
+                            {role === "admin" ? <ShieldCheck /> : <ShieldOff />}
+                            Make {ROLE_LABELS[role].toLowerCase()}
                           </DropdownMenuItem>
-                        ) : (
-                          <DropdownMenuItem onClick={() => run(() => setRoleAction(user.id, "member"), `${user.name} is now a member.`)}>
-                            <ShieldOff />
-                            Make member
-                          </DropdownMenuItem>
-                        )}
+                        ))}
                         {user.disabled ? (
                           <DropdownMenuItem onClick={() => run(() => setDisabledAction(user.id, false), `${user.name} can sign in again.`)}>
                             <UserCheck />

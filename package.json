@@ -11,7 +11,6 @@
     "start": "next start",
     "lint": "next lint",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"lib/**/*.test.ts\"",
-    "create-admin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/create-admin.ts",
     "db:migrate": "docker compose run --rm migrate",
     "rca:types": "openapi-typescript services/rca-service/openapi.json -o lib/api/types.ts"
   },

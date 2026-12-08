@@ -84,11 +84,16 @@ export async function orFailure<T>(load: () => Promise<T>): Promise<T | Response
   return Response.json({ error: result.message }, { status: result.status, headers: { "Cache-Control": "no-store" } });
 }
 
-/** For pages that must render without rca-api (sign-in, landing): null when it can't answer. */
+/** For pages that must render without rca-api (sign-in, landing): null when it can't be reached (503); any other ApiError is rethrown. */
 export async function nullOnApiError<T>(load: () => Promise<T | null>): Promise<T | null> {
-  const result = await tryApi(load);
-  return result.ok ? result.value : null;
+  try {
+    return await load();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 503) return null;
+    throw error;
+  }
 }
+
 function buildUrl(base: string, path: string, params: object | undefined, query: object | undefined) {
   const values = (params ?? {}) as Record<string, unknown>;
   const filled = path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(String(values[name])));
