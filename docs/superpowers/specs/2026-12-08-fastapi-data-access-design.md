@@ -204,6 +204,8 @@ A test asserts every route declares a permission (or is explicitly public: healt
   `PasswordChangeRequired`, `Locked`, …). Plant errors adopt the same body (keeps `detail`, adds `code`).
 - Ownership: a resource the principal doesn't own is `404` (not `403`), as today.
 - Paging: keyset (`before` cursor + `limit`); messages page by `seq`, as today.
+- Naming (owner decision): one style for the whole API — camelCase for every JSON field and query parameter, app and
+  plant alike (plant moves over in the plan's Task 17); kebab-case URL path segments; snake_case only inside SQL.
 - Idempotency/claims: endpoints that answer a card or claim a run return `409` with a code when already handled.
 - Contract: `openapi.json` committed and pinned by `test_openapi.py` (path set updated per domain); `npm run rca:types`
   generates `lib/rca/api-types.ts` (renamed to `lib/api/types.ts`); the Next.js client is typed for all methods.
