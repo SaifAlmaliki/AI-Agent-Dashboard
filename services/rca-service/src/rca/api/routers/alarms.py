@@ -1,6 +1,7 @@
 from datetime import timedelta
 from typing import Annotated, Literal
 
+import structlog
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import AwareDatetime
 
@@ -9,6 +10,7 @@ from rca.api.schemas import JournalAlarm, StackerAlarmCount
 from rca.api.windows import StackerFilter, window_before
 from rca.ingest.store import TopAlarm
 
+log = structlog.get_logger()
 router = APIRouter()
 
 Hours = Annotated[int, Query(ge=1, le=168, description="Window ending at the source clock now")]
@@ -42,17 +44,24 @@ async def list_alarms(
     asking again with `before` = that timestamp loses none."""
     start, end = window_before(runtime, hours, before)
     template = runtime.template
-    filters = {
-        "station": station,
-        "text": q,
-        "exclude": None if include_ignored else template.ignore_spec,
-    }
-    page = await runtime.store.alarms(stacker, start, end, type, limit, **filters)
+    exclude = None if include_ignored else template.ignore_spec
+    page = await runtime.store.alarms(
+        stacker, start, end, type, limit, station=station, text=q, exclude=exclude
+    )
     if len(page) == limit:
         last = page[-1].timestamp
         tied = await runtime.store.alarms(
-            stacker, last, last + MICROSECOND, type, MAX_TIED_ROWS, **filters
+            stacker,
+            last,
+            last + MICROSECOND,
+            type,
+            MAX_TIED_ROWS,
+            station=station,
+            text=q,
+            exclude=exclude,
         )
+        if len(tied) == MAX_TIED_ROWS:
+            log.warning("journal_ties_truncated", at=last.isoformat(), limit=MAX_TIED_ROWS)
         page = [a for a in page if a.timestamp > last] + tied
     journal = []
     for alarm in page:

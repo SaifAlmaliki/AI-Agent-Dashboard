@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
@@ -21,8 +21,6 @@ from rca.ingest.store import (
     split_value,
 )
 
-_sql = text  # `alarms()` has a `text` parameter that shadows the function
-
 PING_TIMEOUT_S = 2
 EVENT_CHUNK = timedelta(minutes=10)
 
@@ -37,7 +35,7 @@ INCIDENTS = f"{SCHEMA}.incidents"
 ANOMALIES = f"{SCHEMA}.anomalies"
 DROP_RAW_CHUNKS = f"{SCHEMA}.drop_raw_chunks"
 
-_INSERT_POINT = text(
+_INSERT_POINT = sql_text(
     f"""
     INSERT INTO {TAG_POINTS}
         (time, asset_path, tag, value_num, value_text, quality, source, raw_key, clock_skew)
@@ -47,7 +45,7 @@ _INSERT_POINT = text(
     ON CONFLICT DO NOTHING
     """
 )
-_UPSERT_NAME = text(
+_UPSERT_NAME = sql_text(
     f"""
     INSERT INTO {TAG_NAMES} (asset_path, tag, unit, last_value_num, last_value_text, last_ts)
     VALUES (:asset_path, :tag, :unit, :value_num, :value_text, :time)
@@ -59,7 +57,7 @@ _UPSERT_NAME = text(
     WHERE tag_names.last_ts IS NULL OR tag_names.last_ts <= EXCLUDED.last_ts
     """
 )
-_INSERT_ALARM = text(
+_INSERT_ALARM = sql_text(
     f"""
     INSERT INTO {ALARM_EVENTS}
         (time, asset_path, stacker, station, alert_number, alert_type, text, state, event_id,
@@ -70,7 +68,7 @@ _INSERT_ALARM = text(
     ON CONFLICT DO NOTHING
     """
 )
-_INSERT_MODE = text(
+_INSERT_MODE = sql_text(
     f"""
     INSERT INTO {MODE_EVENTS} (time, asset_path, stacker, mode, state, source)
     VALUES (:time, :asset_path, :stacker, :mode, :state, :source)
@@ -130,12 +128,13 @@ def _point(row: Mapping[str, Any]) -> TagPoint:
 
 def _not_ignored(exclude: IgnoreSpec | None) -> tuple[str, dict[str, Any]]:
     """SQL condition and bind parameters that drop alarms the ignore list matches; the patterns
-    are the same ones Python `re` uses in the memory store (see `AlarmIgnoreRule`)."""
+    are the same ones Python `re` uses in the memory store, on the text without trailing CR/LF
+    (see `_ignore_pattern_matches`)."""
     if exclude is None or not (exclude.patterns or exclude.numbers):
         return "TRUE", {}
     return (
         "NOT (alert_number = ANY(CAST(:ignore_numbers AS int[]))"
-        " OR text ~* ANY(CAST(:ignore_patterns AS text[])))",
+        " OR rtrim(text, E'\\r\\n') ~* ANY(CAST(:ignore_patterns AS text[])))",
         {"ignore_numbers": list(exclude.numbers), "ignore_patterns": list(exclude.patterns)},
     )
 
@@ -148,7 +147,7 @@ async def ping_engine(engine: AsyncEngine) -> bool:
     try:
         async with asyncio.timeout(PING_TIMEOUT_S):
             async with engine.connect() as conn:
-                await conn.execute(text("SELECT 1"))
+                await conn.execute(sql_text("SELECT 1"))
     except Exception:
         return False
     return True
@@ -239,7 +238,7 @@ class TimescaleStore:
         prefix = asset_prefix.rstrip("/")
         async with self._engine.connect() as conn:
             rows = await conn.execute(
-                text(
+                sql_text(
                     f"""
                     SELECT asset_path, tag, name, unit, last_value_num, last_value_text, last_ts
                     FROM {TAG_NAMES}
@@ -270,7 +269,7 @@ class TimescaleStore:
         points: dict[str, list[tuple[int, float | None]]] = {tag: [] for tag in wanted}
         async with self._engine.connect() as conn:
             rows = await conn.execute(
-                text(
+                sql_text(
                     f"""
                     SELECT tag,
                            time_bucket(CAST(:step AS int) * INTERVAL '1 second', time,
@@ -311,7 +310,7 @@ class TimescaleStore:
         not_ignored, ignore_params = _not_ignored(exclude)
         async with self._engine.connect() as conn:
             rows = await conn.execute(
-                _sql(
+                sql_text(
                     f"""
                     SELECT {_ALARM_COLUMNS}
                     FROM {ALARM_EVENTS}
@@ -345,7 +344,7 @@ class TimescaleStore:
         not_ignored, ignore_params = _not_ignored(exclude)
         async with self._engine.connect() as conn:
             rows = await conn.execute(
-                text(
+                sql_text(
                     f"""
                     SELECT stacker, count(*) AS n
                     FROM {ALARM_EVENTS}
@@ -377,7 +376,7 @@ class TimescaleStore:
         async with self._engine.connect() as conn:
             ranked = (
                 await conn.execute(
-                    text(
+                    sql_text(
                         f"""
                         SELECT alert_number, count(*) AS n
                         FROM {ALARM_EVENTS} WHERE {where}
@@ -395,7 +394,7 @@ class TimescaleStore:
             latest = {
                 r.alert_number: r
                 for r in await conn.execute(
-                    text(
+                    sql_text(
                         f"""
                         SELECT DISTINCT ON (alert_number) alert_number, alert_type, text, station
                         FROM {ALARM_EVENTS}
@@ -408,7 +407,7 @@ class TimescaleStore:
             }
             histograms: dict[int, list[int]] = {n: [0] * buckets for n in numbers}
             for r in await conn.execute(
-                text(
+                sql_text(
                     f"""
                     SELECT alert_number,
                            width_bucket(extract(epoch FROM time), CAST(:lo AS numeric),
@@ -445,7 +444,7 @@ class TimescaleStore:
         wanted = [self._tags.state_tag, self._tags.mode_tag, *self._tags.counter_tags]
         async with self._engine.connect() as conn:
             name_rows = await conn.execute(
-                text(
+                sql_text(
                     f"""
                     SELECT tag, last_value_num, last_ts
                     FROM {TAG_NAMES}
@@ -461,7 +460,7 @@ class TimescaleStore:
                     latest[r.tag] = r
             tags_seen = (
                 await conn.execute(
-                    text(
+                    sql_text(
                         f"SELECT max(last_ts) FROM {TAG_NAMES} "
                         "WHERE split_part(asset_path, '/', 4) = :stacker"
                     ),
@@ -470,7 +469,7 @@ class TimescaleStore:
             ).scalar()
             mode_row = (
                 await conn.execute(
-                    text(
+                    sql_text(
                         f"""
                         SELECT {_MODE_COLUMNS}
                         FROM {MODE_EVENTS} WHERE stacker = :int_stacker
@@ -481,7 +480,7 @@ class TimescaleStore:
                 )
             ).first()
             alarm_rows = await conn.execute(
-                text(
+                sql_text(
                     f"""
                     SELECT DISTINCT ON (alert_number) {_ALARM_COLUMNS}
                     FROM {ALARM_EVENTS} WHERE stacker = :int_stacker
@@ -493,7 +492,7 @@ class TimescaleStore:
             active = {r.alert_number: _alarm(r._mapping) for r in alarm_rows if r.state == "active"}
             alarms_seen = (
                 await conn.execute(
-                    text(f"SELECT max(time) FROM {ALARM_EVENTS} WHERE stacker = :int_stacker"),
+                    sql_text(f"SELECT max(time) FROM {ALARM_EVENTS} WHERE stacker = :int_stacker"),
                     params,
                 )
             ).scalar()
@@ -552,7 +551,7 @@ class TimescaleStore:
         conn: AsyncConnection, stackers: list[int], start: datetime, end: datetime
     ) -> datetime | None:
         row = await conn.execute(
-            text(
+            sql_text(
                 f"""
                 SELECT min(t) FROM (
                     (SELECT time AS t FROM {MODE_EVENTS}
@@ -615,14 +614,14 @@ class TimescaleStore:
 
     async def drop_raw_before(self, cutoff: datetime) -> None:
         async with self._engine.begin() as conn:
-            await conn.execute(text(f"SELECT {DROP_RAW_CHUNKS}(:cutoff)"), {"cutoff": cutoff})
+            await conn.execute(sql_text(f"SELECT {DROP_RAW_CHUNKS}(:cutoff)"), {"cutoff": cutoff})
 
     @staticmethod
     async def _modes(
         conn: AsyncConnection, stackers: list[int], start: datetime, end: datetime
     ) -> list[ModeEvent]:
         rows = await conn.execute(
-            text(
+            sql_text(
                 f"""
                 SELECT {_MODE_COLUMNS}
                 FROM {MODE_EVENTS}
@@ -639,7 +638,7 @@ class TimescaleStore:
         conn: AsyncConnection, stackers: list[int], start: datetime, end: datetime
     ) -> list[AlarmEvent]:
         rows = await conn.execute(
-            text(
+            sql_text(
                 f"""
                 SELECT {_ALARM_COLUMNS}
                 FROM {ALARM_EVENTS}
@@ -676,7 +675,7 @@ class TimescaleStore:
             params["tags"] = tags
         direction = "DESC" if newest_first else "ASC"
         rows = await conn.execute(
-            text(
+            sql_text(
                 f"""
                 SELECT {_POINT_COLUMNS}
                 FROM {TAG_POINTS}

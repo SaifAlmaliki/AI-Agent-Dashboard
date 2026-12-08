@@ -101,10 +101,20 @@ def test_station_for_alarm(tpl, text, station):
         "Alarm/C stacking_camera not on / DE: Stacking - Kamera nicht on /GVL_C.Alm_CCD040",
         "A/ E Stacking_alignment camera is not in automatic operation/GVL_E.Alm_CCD043",
         "Warning/Prompt: C Stacking_Current Double Sheet Detection Not Enabled",
+        "Alarm/C stacking_camera not on\n",
+        "Alarm/C stacking_camera not on\r\n",
+        "Alarm/C stacking_camera not on\r\n\r\n",
     ],
 )
 def test_ignore_reason_matches_real_texts_case_insensitive(tpl, text):
     assert tpl.ignore_reason(1, text) is not None
+    assert tpl.ignore_spec.matches(1, text)
+
+
+def test_ignore_matching_trims_only_trailing_line_breaks(tpl):
+    assert tpl.ignore_reason(1, "camera not on \n") is not None  # the space still ends the match
+    assert tpl.ignore_reason(1, "camera not on\nand more") is None
+    assert tpl.ignore_reason(1, "camera not online\r\n") is None
 
 
 @pytest.mark.parametrize(

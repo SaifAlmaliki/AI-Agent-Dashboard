@@ -226,6 +226,8 @@ IGNORED_TEXTS = [
     "Camera not on",
     "Camera is not turned on/check cabling",
     "Camera not running automatically",
+    "Camera not on\n",
+    "Camera not on\r\n",
     "Machine not in auto operation",
     "Machine is not in automatic operation",
 ]

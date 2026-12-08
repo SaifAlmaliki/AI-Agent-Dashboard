@@ -1,6 +1,9 @@
 from datetime import timedelta
 
+from structlog.testing import capture_logs
 from tests.fixtures.events import T0, alarm
+
+from rca.api.routers import alarms as alarms_router
 
 DUPLEX = "Duplex detection not enabled"
 DUPLEX_REASON = "Duplex detection is not enabled; informational"
@@ -130,3 +133,16 @@ async def test_per_stacker_excludes_ignored(running_client, replay_settings, aut
         r = await c.get("/v1/alarms/per-stacker", headers=auth)
     counts = {row["stacker"]: row["count"] for row in r.json()}
     assert counts[7] == 1 and counts[3] == 1 and counts[1] == 0
+
+
+async def test_journal_warns_when_the_tied_rows_hit_the_cap(
+    running_client, replay_settings, auth, store, monkeypatch
+):
+    monkeypatch.setattr(alarms_router, "MAX_TIED_ROWS", 2)
+    await store.write([alarm(10 + i, T0) for i in range(5)])
+    async with running_client(replay_settings) as (c, _):
+        with capture_logs() as logs:
+            r = await c.get("/v1/alarms", params={"limit": 3}, headers=auth)
+    assert _numbers(r) == [10, 11]
+    warned = [e for e in logs if e["event"] == "journal_ties_truncated"]
+    assert len(warned) == 1 and warned[0]["limit"] == 2

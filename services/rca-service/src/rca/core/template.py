@@ -41,6 +41,13 @@ class PackmlMap(BaseModel):
     suspended_modes: list[int]
 
 
+def _ignore_pattern_matches(pattern: str, text: str) -> bool:
+    """Case-insensitive search on the text without trailing CR/LF. Python `$` matches before a
+    final newline and Postgres `$` does not; the Timescale store trims the same characters
+    (`rtrim(text, E'\\r\\n')`), so both engines agree."""
+    return re.search(pattern, text.rstrip("\r\n"), re.IGNORECASE) is not None
+
+
 class AlarmIgnoreRule(BaseModel):
     """Alarms that are known noise. Exactly one of `pattern` / `alert_number` matches.
 
@@ -71,7 +78,7 @@ class AlarmIgnoreRule(BaseModel):
 
     def matches(self, alert_number: int, text: str) -> bool:
         if self.pattern is not None:
-            return re.search(self.pattern, text, re.IGNORECASE) is not None
+            return _ignore_pattern_matches(self.pattern, text)
         return self.alert_number == alert_number
 
 
@@ -83,7 +90,7 @@ class IgnoreSpec(BaseModel):
 
     def matches(self, alert_number: int, text: str) -> bool:
         return alert_number in self.numbers or any(
-            re.search(p, text, re.IGNORECASE) for p in self.patterns
+            _ignore_pattern_matches(p, text) for p in self.patterns
         )
 
 
