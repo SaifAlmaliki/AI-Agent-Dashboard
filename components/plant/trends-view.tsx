@@ -33,6 +33,7 @@ import {
   bandsSummary,
   stackerOf,
   trendsQuery,
+  pruneAnomalies,
   upsertAnomaly,
   windowBounds,
   type Points,
@@ -125,7 +126,8 @@ function LiveFeed({
  * a "Back to live" link instead. Anomaly bands come from the server render. Live, they are re-read through the BFF when the
  * range changes, on "Try again" and on every stream `hello` after the first (the gap rule of the incident lists), and the
  * stream's `anomaly` frames of this stacker are upserted by id, so new anomalies appear and an open one ends when it ends
- * (frames that arrive during a re-read are applied on top of its answer). The answer covers every tag of the stacker, so
+ * (frames that arrive during a re-read are applied on top of its answer), and each frame also drops the anomalies that ended
+ * before the window's start, so the list can't fill up with old ones between two re-reads. The answer covers every tag of the stacker, so
  * selecting tags only filters it. `initialAnomalies` is null when a read failed: the chart is drawn without bands and a note
  * says so; frames are not collected into a list then (it would look complete), the next hello or range change re-reads.
  */
@@ -164,6 +166,7 @@ export function TrendsView({
   const bandsRange = React.useRef<TrendRange | null>(initialAnomalies === null ? null : initialRange)
   const bandsRead = React.useRef<{ controller: AbortController; frames: Anomaly[] } | null>(null)
   const helloSeen = React.useRef(false)
+  const windowStartRef = React.useRef(0)
   const loaded = React.useRef({ range: initialRange, keys: new Set(initialKeys) })
   const selectedRef = React.useRef(new Set(initialKeys))
   const rangeRef = React.useRef(initialRange)
@@ -270,7 +273,7 @@ export function TrendsView({
     (item: Anomaly) => {
       if (item.stacker !== stacker) return
       bandsRead.current?.frames.push(item)
-      setAnomalies((list) => (list === null ? null : upsertAnomaly(list, item)))
+      setAnomalies((list) => (list === null ? null : pruneAnomalies(upsertAnomaly(list, item), windowStartRef.current)))
     },
     [stacker],
   )
@@ -315,6 +318,9 @@ export function TrendsView({
 
   const endMs = fixedWindow ? Date.parse(fixedWindow.end) : liveWindowEnd(store, fetchedEnd)
   const startMs = fixedWindow ? Date.parse(fixedWindow.start) : endMs - RANGE_MS[range]
+  React.useEffect(() => {
+    windowStartRef.current = startMs
+  }, [startMs])
   const bands = React.useMemo(
     () => (anomalies ? anomalyBandsFor(anomalies, keys, startMs, endMs) : []),
     [anomalies, keys, startMs, endMs],

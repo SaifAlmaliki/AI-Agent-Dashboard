@@ -266,6 +266,16 @@ export function upsertAnomaly(list: Anomaly[], item: Anomaly): Anomaly[] {
   return next;
 }
 
+/**
+ * `list` without the anomalies that ended before `startMs` (the chart window's start): live frames only ever add to the
+ * list, so between two re-reads the window moves past old ones, and they would count towards the "list is full" note.
+ * Open anomalies and ones with an unreadable end stay. Returns `list` itself when nothing goes.
+ */
+export function pruneAnomalies(list: Anomaly[], startMs: number): Anomaly[] {
+  const kept = list.filter((item) => !item.ended_at || !(Date.parse(item.ended_at) < startMs));
+  return kept.length === list.length ? list : kept;
+}
+
 /** The bands as text for screen readers, one entry per band (at most `max`, the rest counted). Empty when there are none. */
 export function bandsSummary(bands: AnomalyBand[], max = 10): string {
   if (bands.length === 0) return "";

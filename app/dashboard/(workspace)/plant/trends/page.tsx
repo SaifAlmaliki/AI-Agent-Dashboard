@@ -50,13 +50,14 @@ export default async function TrendsPage({ searchParams }: Props) {
   const keys = (parseSelection(firstParam(query.tags)) ?? defaultSelection(tagList)).filter((key) => known.has(key)).slice(0, MAX_TAGS);
   const range = parseRange(firstParam(query.range));
   const fixedWindow = parseFixedWindow(firstParam(query.from), firstParam(query.to));
+  const stacker = asset === undefined ? null : stackerOf(asset);
 
   const bounds = fixedWindow ?? windowBounds(meta.data.now, range);
   // A failed anomaly read only costs the bands: the chart is still drawn and the view says so.
   const anomaliesRequest =
     asset === undefined || !bounds
       ? null
-      : getAnomalies(user, anomalyParams({ stacker: stackerOf(asset), range, fixed: fixedWindow }));
+      : getAnomalies(user, anomalyParams({ stacker, range, fixed: fixedWindow }));
 
   const initialSeries: Record<string, Points> = {};
   if (bounds && keys.length > 0) {
@@ -77,7 +78,7 @@ export default async function TrendsPage({ searchParams }: Props) {
     <div className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          {pilot !== undefined ? <p className="text-sm text-muted-foreground">{stackerLabel(pilot)}</p> : null}
+          {stacker !== null ? <p className="text-sm text-muted-foreground">{stackerLabel(stacker)}</p> : null}
           <h1 className="font-heading text-3xl font-semibold tracking-tight">{plantCopy.trends.title}</h1>
           {asset ? <p className="mt-1 font-mono text-xs text-muted-foreground">{asset}</p> : null}
         </div>

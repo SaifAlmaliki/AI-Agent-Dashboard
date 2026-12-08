@@ -25,6 +25,7 @@ import {
   stackerOf,
   stackerPath,
   trendsQuery,
+  pruneAnomalies,
   upsertAnomaly,
   windowBounds,
   type Points,
@@ -353,6 +354,19 @@ test("upsertAnomaly replaces a known id (an open anomaly that has ended) and add
   assert.deepEqual(upsertAnomaly(list, fresh), [open, other, fresh]);
   assert.equal(list.length, 2);
   assert.deepEqual(upsertAnomaly([], fresh), [fresh]);
+});
+
+test("pruneAnomalies drops the ones that ended before the window and keeps open, unreadable and overlapping ones", () => {
+  const old = anomaly({ id: "a1", started_at: "2026-11-19T09:00:00Z", ended_at: "2026-11-19T09:05:00Z" });
+  const overlapping = anomaly({ id: "a2", started_at: "2026-11-19T11:55:00Z", ended_at: "2026-11-19T12:05:00Z" });
+  const open = anomaly({ id: "a3", started_at: "2026-11-19T08:00:00Z", ended_at: null });
+  const unreadable = anomaly({ id: "a4", started_at: "2026-11-19T09:00:00Z", ended_at: "garbage" });
+  const list = [old, overlapping, open, unreadable];
+  const start = T("2026-11-19T12:00:00Z");
+  assert.deepEqual(pruneAnomalies(list, start), [overlapping, open, unreadable]);
+  assert.equal(list.length, 4, "input is untouched");
+  const kept = [overlapping, open];
+  assert.equal(pruneAnomalies(kept, start), kept, "nothing to drop: the same list, so React doesn't re-render");
 });
 
 test("bandsSummary lists each band with its series and UTC times, and counts what it leaves out", () => {
