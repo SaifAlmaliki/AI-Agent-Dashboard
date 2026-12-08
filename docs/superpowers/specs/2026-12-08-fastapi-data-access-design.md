@@ -60,9 +60,12 @@ into the core.
   its banned identifiers).
 - One database `blyzk`, Alembic the only migration tool, hand-written SQL migrations (no autogenerate at migration
   time).
-- Least privilege stays: role `twin_app` for schema `twin`, role `blyzk_app` for schema `public`, `blyzk_owner` runs
-  migrations. The FastAPI process holds **two engines** (one per role); a repository only ever gets the engine of its
-  schema. `rca-detect`, `ingest-mqtt` and the collector keep only the `twin_app` engine.
+- **One database, one connection for the API (owner decision).** The database is `blyzk` with two schemas: `twin`
+  (plant) and `public` (app). FastAPI (`rca-api`, and the `rca-jobs` worker) uses **one** database URL, one engine and
+  one pool, with one login `blyzk_api` that may read/write both schemas (DML only, no DDL). The plant workers
+  (`ingest-mqtt`, `rca-detect`, the collector) keep their `twin_app` login (schema `twin` only), so a bug there can't
+  touch app data. `blyzk_owner` still runs migrations. The interim `blyzk_app` login (used by Next.js today) is removed;
+  `infra/db/roles.sql`, `grants.sql`, `10-init.sh`, the env files and `test_schemas.py` change accordingly.
 - No secrets in git. Next 16 conventions (read `node_modules/next/dist/docs/` for route handlers, cookies, `after()`).
 - Existing conventions: Python 3.11+, uv, FastAPI, Pydantic v2, SQLAlchemy async + asyncpg, structlog, pytest, ruff;
   Next.js shadcn base-nova UI unchanged.
@@ -87,7 +90,7 @@ into the core.
 ```
 services/rca-service/src/rca/
   api/app.py              create_app: mounts plant routers (existing) + app routers; one exception handler
-  api/deps.py             Runtime grows: app_engine (blyzk_app), twin engine (existing), jobs dispatcher
+  api/deps.py             Runtime grows: the one engine (blyzk_api, both schemas) shared by plant and app repositories, jobs dispatcher
   core/
     errors.py             DomainError(code, message, status) hierarchy → one JSON error body
     paging.py             cursor + limit helpers (keyset paging; no offset paging)
@@ -209,7 +212,7 @@ Plant code (`api/routers/*`, `ingest/*`, `detect/*`) stays where it is; a later 
 - **Queue = the database.** `agent_tasks` is the queue (statuses, the two partial unique indexes, claims). Schedules and
   widget refresh rules live in `agent_schedules`/`widgets` as today. There are no external cron entries anymore
   (`job_schedule_ids` columns become unused; dropped in migration 0005).
-- **`rca-jobs` worker** (new Compose service, same image, `blyzk_app` engine only, advisory lock so only one runs):
+- **`rca-jobs` worker** (new Compose service, same image, the same `blyzk_api` URL as rca-api, advisory lock so only one runs):
   every 15 s — (1) end dead runs (older than timeout + 60 s → failed, as today), (2) find due schedules and overdue
   widgets using the **one Python implementation** of the rule → due-time logic (ported from `lib/schedules` with a
   shared test-vector file so behaviour is identical to today's TS), (3) claim them (`INSERT … ON CONFLICT DO NOTHING`),
@@ -260,7 +263,7 @@ files outside git; `NEXT_PUBLIC_*` values are build args. Stagehand stays a serv
 
 ## 7. What's decided vs left to the builder
 
-**Decided here:** everything in §2 and §6 (layout, four-file rule, two engines/roles, Core tables + schema check,
+**Decided here:** everything in §2 and §6 (layout, four-file rule, one API engine + plant-worker role, Core tables + schema check,
 migration 0005 contents, auth flow and tokens, error/paging conventions, client shape, removals, the job interface,
 signed local dispatch with acknowledge-and-run, `rca-jobs` worker, no side-effect GETs, rules vs display code,
 approval `expiresAt`, two-step deletes, the `web` Compose service, setup via CLI).
@@ -268,7 +271,8 @@ approval `expiresAt`, two-step deletes, the `web` Compose service, setup via CLI
 **Calls made by the designer (not discussed with the owner; check while reading):** acknowledge-and-run dispatch with
 re-dispatch after 60 s / 3 attempts; dropping the CloudHike-only columns; `expiresAt` on approval cards; `describeRule`
 stays TS display code while due-time logic moves to Python; two-step deletes; a `web` image + Compose service with
-`npm run dev` still supported; no setup wizard (CLI for the first admin); two DB engines in one FastAPI process.
+`npm run dev` still supported; no setup wizard (CLI for the first admin). (Owner decision: one database URL / one
+pool for FastAPI with login `blyzk_api`; plant workers keep `twin_app`.)
 
 **Left to the builder (the plan):**
 - The exact endpoint list per domain (derive from `.superpowers/sdd/data-access-inventory.md`, one endpoint per
