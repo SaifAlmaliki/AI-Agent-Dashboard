@@ -225,6 +225,20 @@ class DetectPipeline:
             changes = changes.merge(self._left_running(view, view.last_seen or shared))
         return self._emit(changes.merge(self._ticked()))
 
+    def scoped_time(self, event: BusEvent) -> datetime | None:
+        """The newest data time of what `feed` would process of `event`: tag points as the skew rule
+        trusts them, only of RCA-scope stackers. None when nothing of it would be."""
+        if isinstance(event, TagBatch):
+            return max(
+                (
+                    self._trusted(p).timestamp
+                    for p in event.items
+                    if stacker_of(p.asset_path) in self._stackers
+                ),
+                default=None,
+            )
+        return event.timestamp if event.stacker in self._stackers else None
+
     def merge_candidate(self, stacker: int) -> UUID | None:
         """Advisory: the incident a stop starting now would extend. Ask after feeding the event."""
         return self._builder.merge_candidate(stacker)

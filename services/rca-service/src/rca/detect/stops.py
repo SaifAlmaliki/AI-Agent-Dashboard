@@ -2,19 +2,18 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal, NamedTuple
 
-from rca.core.clock import ALARM_LATE_MAX_S, MAX_SKEW_MS
+from rca.core.clock import ALARM_LATE_MAX, MAX_SKEW
 from rca.core.models import AlarmEvent, DerivedSource, Stop, stop_id
 from rca.core.template import StackerTemplate
 from rca.detect.state import StackerView
 
 ALARM_LOOKBACK = timedelta(seconds=120)
 FIRST_ALARM_LEAD = timedelta(seconds=5)
-# An alarm is stamped at most ALARM_LATE_MAX_S before its gateway time and can reach a stop's
-# window up to ALARM_LOOKBACK before the stop's start; the stacker's newest data time, which
-# the window is measured on, may be MAX_SKEW ahead of the gateway time.
-LATE_ALARM_WINDOW = (
-    timedelta(seconds=ALARM_LATE_MAX_S) + timedelta(milliseconds=MAX_SKEW_MS) + ALARM_LOOKBACK
-)
+# An alarm is stamped at most ALARM_LATE_MAX before its gateway time; the stacker's newest data
+# time, which the stop's window is measured on, may be MAX_SKEW ahead of the gateway time. An alarm
+# can reach a stop's window up to ALARM_LOOKBACK before the stop's start.
+LATE_ALARM_REACH = ALARM_LATE_MAX + MAX_SKEW
+LATE_ALARM_WINDOW = LATE_ALARM_REACH + ALARM_LOOKBACK
 
 
 @dataclass(frozen=True)

@@ -8,7 +8,7 @@ from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
 from rca.core.template import IgnoreSpec, StackerTemplate
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-_MICROSECOND = timedelta(microseconds=1)
+MICROSECOND = timedelta(microseconds=1)
 
 
 class _Frozen(BaseModel):
@@ -154,7 +154,7 @@ class TimeSeriesStore(Protocol):
 
 
 def epoch_us(ts: datetime) -> int:
-    return (ts - EPOCH) // _MICROSECOND
+    return (ts - EPOCH) // MICROSECOND
 
 
 def split_value(value: float | str | bool) -> tuple[float | None, str | None]:

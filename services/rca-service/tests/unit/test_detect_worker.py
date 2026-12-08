@@ -24,7 +24,7 @@ from tests.fixtures.stacker_events import (
     scripted_fault,
 )
 
-from rca.core.clock import SourceClock
+from rca.core.clock import MAX_SKEW, SourceClock
 from rca.core.lock import InMemoryWriterLock
 from rca.core.models import (
     AnomalyEvent,
@@ -48,6 +48,7 @@ from rca.workers.detect_replay import recompute
 
 LOCK_MESSAGE = "stop rca-detect first (docker compose stop rca-detect)"
 LATER = at(100_000)
+DAY = timedelta(days=1)
 
 
 class RecordingPublisher:
@@ -207,6 +208,10 @@ async def test_catch_up_records_stop_that_happened_while_down(
     assert publisher.of(IncidentEvent)[-1].item == incident
 
 
+async def incidents_near(derived, moment: datetime) -> list:
+    return await derived.incidents(7, None, moment - timedelta(hours=1), moment + DAY, 100)
+
+
 class RangeRecordingStore(InMemoryStore):
     def __init__(self) -> None:
         super().__init__()
@@ -231,6 +236,29 @@ async def test_catch_up_on_old_replay_data_reads_the_store_once_up_to_now(
     assert worker.stats["caught_up"] == len(scripted_fault())
     [(start, end)] = store.ranges
     assert start < at(0) < at(45) < end and end > datetime.now(UTC) - timedelta(minutes=1)
+
+
+async def test_catch_up_reads_up_to_what_a_stacker_that_leads_the_gateway_may_have_stored(
+    make_worker, derived, template
+):
+    store = RangeRecordingStore()
+    wall = datetime.now(UTC)
+    await store.write(
+        [
+            batch(point(STATE, 6, wall - timedelta(seconds=100))),
+            batch(point(STATE, 2, wall + timedelta(seconds=100))),
+            batch(point(STATE, 6, wall + timedelta(seconds=160))),
+        ]
+    )
+
+    worker = make_worker(store=store)
+    async with running(worker):
+        await eventually(lambda: incidents_near(derived, wall))
+
+    [(_, end)] = store.ranges
+    assert end >= wall + MAX_SKEW
+    [incident] = await incidents_near(derived, wall)
+    assert incident.ended_at == wall + timedelta(seconds=160)
 
 
 async def test_live_events_that_catch_up_already_replayed_are_not_counted_twice(
@@ -473,6 +501,111 @@ async def test_a_stop_in_a_bus_gap_is_recorded_after_the_reconnect(make_worker, 
     [incident] = await all_incidents(derived)
     assert (incident.started_at, incident.ended_at) == (at(0), at(45))
     assert worker.stats["reconnects"] == 1 and worker.stats["gap_catch_ups"] == 1
+
+
+async def test_a_heal_reads_points_stamped_after_the_wall_clock(make_worker, store, derived):
+    wall = datetime.now(UTC)
+
+    def state(value: int, seconds: float):
+        return batch(point(STATE, value, wall + timedelta(seconds=seconds)))
+
+    bus = GapBus()
+    worker = gap_worker(make_worker, bus)
+    async with running(worker):
+        await eventually(lambda: bus.connected)
+        await store.write([state(6, -100)])
+        await bus.push(state(6, -100))
+        await eventually(lambda: worker.stats["fed"] == 1)
+
+        bus.disconnect()
+        await store.write([state(2, 100), state(6, 160)])  # a stacker leading the gateway by 100 s
+        bus.connect()
+        after = state(6, 200)
+        await store.write([after])
+        await bus.push(after)
+        await eventually(lambda: incidents_near(derived, wall))
+
+    [incident] = await incidents_near(derived, wall)
+    assert incident.ended_at == wall + timedelta(seconds=160)
+
+
+async def test_a_heal_reads_an_alarm_stamped_a_quarter_of_an_hour_before_the_outage(
+    make_worker, store, derived
+):
+    bus = GapBus()
+    worker = gap_worker(make_worker, bus)
+    live = [packml(6, -100), packml(2, 0), batch(point("x", 1.0, at(900)))]
+    async with running(worker):
+        await eventually(lambda: bus.connected)
+        await store.write(live)
+        for event in live:
+            await bus.push(event)
+        await eventually(lambda: worker.stats["fed"] == 3)
+
+        bus.disconnect()
+        await store.write([alarm(51176, at(-5)), packml(6, 960)])  # the alarm arrived 15 min late
+        bus.connect()
+        after = batch(point("x", 2.0, at(1000)))
+        await store.write([after])
+        await bus.push(after)
+        await eventually(lambda: ended(derived))
+
+    [incident] = await all_incidents(derived)
+    assert incident.title == "alarm 51176"
+    [stop] = await derived.stops_for_incident(incident.id)
+    assert (stop.first_alarm, stop.alarm_count) == ("alarm 51176", 1)
+
+
+async def ended(derived) -> bool:
+    return any(i.ended_at is not None for i in await all_incidents(derived))
+
+
+async def test_an_out_of_scope_stacker_that_leads_does_not_move_the_heal_start(
+    make_worker, store, derived
+):
+    bus = GapBus()
+    worker = gap_worker(make_worker, bus)
+    async with running(worker):
+        await eventually(lambda: bus.connected)
+        await store.write([packml(6, -100)])
+        for event in (packml(6, -100), packml(6, 120, stacker=8)):
+            await bus.push(event)
+        await eventually(lambda: worker.stats["received"] == 2)
+        assert worker._last_event_time == at(-100)
+
+        bus.disconnect()
+        await store.write([packml(2, 0), packml(6, 45)])  # before the other stacker's 120
+        bus.connect()
+        after = batch(point("x", 1.0, at(200)))
+        await store.write([after])
+        await bus.push(after)
+        await eventually(lambda: all_incidents(derived))
+
+    [incident] = await all_incidents(derived)
+    assert (incident.started_at, incident.ended_at) == (at(0), at(45))
+
+
+async def test_the_ticker_waits_while_the_bus_is_down_or_a_heal_is_pending(make_worker, store):
+    bus = GapBus()
+    worker = gap_worker(make_worker, bus)
+    ticks = []
+    real_tick = worker._pipeline.tick
+    worker._pipeline.tick = lambda: ticks.append(1) or real_tick()
+    async with running(worker):
+        await eventually(lambda: len(ticks) >= 2)
+
+        bus.disconnect()
+        await asyncio.sleep(0.1)  # a tick may be under way
+        down = len(ticks)
+        await asyncio.sleep(0.15)
+        assert len(ticks) == down
+
+        bus.connect()
+        await asyncio.sleep(0.15)
+        assert len(ticks) == down  # the gap is healed with the next message
+
+        await bus.push(batch(point("x", 1.0, at(10))))
+        await eventually(lambda: len(ticks) > down)
 
 
 async def test_catch_up_waits_for_the_first_bus_connection(make_worker, store, derived):

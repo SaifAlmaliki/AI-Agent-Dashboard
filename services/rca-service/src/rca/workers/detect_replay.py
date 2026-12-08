@@ -10,14 +10,15 @@ from uuid import UUID
 
 import structlog
 
-from rca.core.clock import SourceClock
+from rca.core.clock import MAX_SKEW, SourceClock
 from rca.core.lock import LOCK_BUSY_MESSAGE, Lock, WriterLockBusy
 from rca.core.models import Anomaly, BusEvent, Incident, Stop, TagBatch
 from rca.core.settings import Settings
 from rca.core.template import Scope, StackerTemplate
 from rca.detect.pipeline import DerivedChanges, DetectPipeline
+from rca.detect.stops import ALARM_LOOKBACK, LATE_ALARM_WINDOW
 from rca.ingest.derived import DerivedStore
-from rca.ingest.store import TimeSeriesStore
+from rca.ingest.store import MICROSECOND, TimeSeriesStore
 
 # How long before the first emitted item a replay starts, so the detectors warm up on what a live
 # run had. The EWMA baseline stays frozen while a level is flagged, for up to `rebaseline_s`
@@ -29,10 +30,13 @@ from rca.ingest.store import TimeSeriesStore
 # min (and 180, 300) reproduced every row.
 PRE_ROLL = timedelta(minutes=120)
 EMIT_LEAD = timedelta(minutes=10)
+# A stop stays open to a late alarm for `LATE_ALARM_WINDOW` after it ended, and the alarm can be
+# stamped `ALARM_LOOKBACK` before it started: a stop that old, counted from the newest data, can
+# still be revised by an alarm that was stored after rca-detect last wrote it.
+LATE_REVISION_REACH = LATE_ALARM_WINDOW + ALARM_LOOKBACK
 STATE_LOOKBACK = timedelta(hours=1)
 REPLAY_TICK = timedelta(seconds=5)
 STORED_STOPS_LIMIT = 100_000
-_MICROSECOND = timedelta(microseconds=1)
 
 log = structlog.get_logger()
 
@@ -203,12 +207,15 @@ async def _emit_start(
     store: TimeSeriesStore, derived: DerivedStore, stacker: int
 ) -> datetime | None:
     latest_stop = await derived.latest_stop_start(stacker)
+    last_seen = (await store.latest_state_inputs(stacker)).last_seen
     if latest_stop is None:
-        last_seen = (await store.latest_state_inputs(stacker)).last_seen
         if last_seen is None:
             return None
         latest_stop = last_seen - STATE_LOOKBACK
-    return latest_stop - EMIT_LEAD
+    emit_from = latest_stop - EMIT_LEAD
+    if last_seen is not None:
+        emit_from = min(emit_from, last_seen - LATE_REVISION_REACH)
+    return emit_from
 
 
 async def catch_up(
@@ -220,9 +227,11 @@ async def catch_up(
     write: WriteChanges,
 ) -> ReplayResult:
     """Replays what the stored events say happened since each stacker's latest stored stop (10 min
-    before it; an hour before its last event when it has none) and `write`s every change. Returns
-    the number of events replayed and of those skipped as failing. The pipeline needs an
-    event-driven clock; its emit window is reopened afterwards."""
+    before it; an hour before its last event when it has none, and never later than a late alarm
+    can still revise a stop before its last event) and `write`s every change. Events are read up
+    to `now` plus the clock-skew allowance: a stacker's PLC clock may run that far ahead of the
+    gateway. Returns the number of events replayed and of those skipped as failing. The pipeline
+    needs an event-driven clock; its emit window is reopened afterwards."""
     starts: dict[int, datetime] = {}
     for stacker in stackers:
         start = await _emit_start(store, derived, stacker)
@@ -231,7 +240,7 @@ async def catch_up(
     if not starts:
         return ReplayResult(0, 0)
     replay_start = min(starts.values()) - PRE_ROLL
-    upto = now + _MICROSECOND
+    upto = now + MAX_SKEW + MICROSECOND
     for stacker, emit_from in starts.items():
         _apply_seeds(pipeline, await _load_seeds(derived, stacker, replay_start, emit_from, upto))
     pipeline.set_emit_window(starts)
@@ -295,7 +304,7 @@ async def recompute(
         # A stop or incident that started before `end` is rebuilt with its final state, so the
         # replay reads on past `end` to the stacker's newest stored event and ticks up to it.
         last_seen = (await store.latest_state_inputs(stacker)).last_seen
-        horizon = end if last_seen is None else max(end, last_seen + _MICROSECOND)
+        horizon = end if last_seen is None else max(end, last_seen + MICROSECOND)
         events = store.iter_events([stacker], replay_start, horizon)
         replayed = await _replay(pipeline, events, write, until=last_seen)
         kept = 0

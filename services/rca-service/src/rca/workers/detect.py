@@ -16,7 +16,7 @@ from typing import Any
 
 import structlog
 
-from rca.core.clock import SourceClock
+from rca.core.clock import MAX_SKEW, SourceClock
 from rca.core.db import create_engine
 from rca.core.lock import LOCK_BUSY_MESSAGE, Lock, WriterLock, WriterLockBusy
 from rca.core.models import (
@@ -30,10 +30,11 @@ from rca.core.models import (
 from rca.core.settings import Settings
 from rca.core.template import Scope, StackerTemplate, load_template
 from rca.detect.pipeline import DerivedChanges, DetectPipeline
+from rca.detect.stops import LATE_ALARM_REACH
 from rca.ingest.bus import BusPublisher, bus_subscribe
 from rca.ingest.derived import DerivedStore
 from rca.ingest.derived_timescale import TimescaleDerivedStore
-from rca.ingest.store import TimeSeriesStore
+from rca.ingest.store import MICROSECOND, TimeSeriesStore
 from rca.ingest.timescale import TimescaleStore
 from rca.workers.bus_consumer import StatusCallback
 from rca.workers.detect_replay import (
@@ -57,12 +58,10 @@ from rca.workers.runtime import (
 )
 
 DISMISSAL_LOOKBACK = timedelta(days=1)
-GAP_MARGIN = timedelta(seconds=60)
 GAP_RETRY_S = 5.0
 FEED_CHUNK = 1000
 DRAIN_TIMEOUT_S = 10.0
 WRITE_TIMEOUT_S = 10.0
-_MICROSECOND = timedelta(microseconds=1)
 _END = object()
 
 log = structlog.get_logger()
@@ -171,8 +170,10 @@ class DetectWorker:
         self._buffer: deque[BusEvent] = deque()
         self._live = False
         self._bus_ready = asyncio.Event()
+        self._bus_connected = False
         self._catch_up_began = False
         self._gap_pending = False
+        self._healing = False
         self._gap_retry_at = 0.0
         self._heal_from: datetime | None = None
         self._last_event_time: datetime | None = None
@@ -252,6 +253,7 @@ class DetectWorker:
             log.info("detect_stopped", **self.stats)
 
     def _on_status(self, connected: bool) -> None:
+        self._bus_connected = connected
         if not connected:
             return
         self._bus_ready.set()
@@ -339,11 +341,12 @@ class DetectWorker:
             return False
         self._gap_pending = False
         now = datetime.now(UTC)
-        since = (self._heal_from or now - STATE_LOOKBACK) - GAP_MARGIN
+        since = (self._heal_from or now - STATE_LOOKBACK) - LATE_ALARM_REACH
         events = 0
+        self._healing = True
         try:
             async for event in self._store.iter_events(
-                self._pipeline.stackers, since, now + _MICROSECOND
+                self._pipeline.stackers, since, now + MAX_SKEW + MICROSECOND
             ):
                 self._feed(event)
                 events += 1
@@ -355,6 +358,8 @@ class DetectWorker:
             self._gap_retry_at = loop_now + GAP_RETRY_S
             log.warning("detect_gap_catch_up_failed", error=repr(exc), since=since.isoformat())
             return False
+        finally:
+            self._healing = False
         if not self._gap_pending:  # else the connection dropped again meanwhile: keep the start
             self._heal_from = None
         self._gap_catch_ups += 1
@@ -362,9 +367,10 @@ class DetectWorker:
         return True
 
     def _feed(self, event: BusEvent) -> None:
+        scoped = self._pipeline.scoped_time(event)
+        if scoped is not None and (self._last_event_time is None or scoped > self._last_event_time):
+            self._last_event_time = scoped
         at = event_time(event)
-        if at is not None and (self._last_event_time is None or at > self._last_event_time):
-            self._last_event_time = at
         try:
             changes = self._pipeline.feed(event)
         except Exception as exc:
@@ -415,8 +421,17 @@ class DetectWorker:
     async def _tick_loop(self) -> None:
         while True:
             await asyncio.sleep(self._tick_s)
+            if self._ticks_paused:
+                continue
             await self._refresh_dismissals()
             self._enqueue(self._pipeline.tick())
+
+    @property
+    def _ticks_paused(self) -> bool:
+        """While the bus is down, or the events it lost are not healed yet, the pipeline's data is
+        behind the source clock: a tick would flag a data gap or close an anomaly that the recompute
+        of the stored events (the whole data) never sees."""
+        return not self._bus_connected or self._gap_pending or self._healing
 
     async def _refresh_dismissals(self) -> None:
         """Dismissals happen in rca-api's table: tell the builder about the recent ones, so an
@@ -425,7 +440,7 @@ class DetectWorker:
         try:
             for stacker in self._pipeline.stackers:
                 recent = await self._derived.dismissed(
-                    stacker, now - DISMISSAL_LOOKBACK, now + _MICROSECOND
+                    stacker, now - DISMISSAL_LOOKBACK, now + MICROSECOND
                 )
                 for incident in recent:
                     self._pipeline.mark_dismissed(incident.id)

@@ -11,7 +11,16 @@ from tests.fixtures.derived_rows import (
     stop_events,
     unstamped,
 )
-from tests.fixtures.stacker_events import STATE, TENSION, at, batch, packml, point, scripted_fault
+from tests.fixtures.stacker_events import (
+    STATE,
+    TENSION,
+    alarm,
+    at,
+    batch,
+    packml,
+    point,
+    scripted_fault,
+)
 
 from rca.core.lock import InMemoryWriterLock
 from rca.core.template import AnomalyConfig, AnomalyRule
@@ -124,6 +133,32 @@ async def test_catch_up_reproduces_the_anomalies_a_full_run_found_after_a_long_f
     await run_catch_up(ewma_only, store, caught_up)
 
     assert (await snapshot(caught_up))["anomalies"] == expected
+
+
+async def test_catch_up_applies_a_late_alarm_stored_for_a_stop_before_the_latest_one(
+    template, store, derived, replay_settings
+):
+    """The latest stop is at 1000, so 10 min before it is 400: a late alarm for the stop at 0 is
+    older than that, but its stop can still be revised (the alarm window reaches back 29 min from
+    the newest data)."""
+    await store.write(
+        [packml(6, -100), packml(2, 0), packml(6, 45), packml(2, 1000), packml(6, 1060)]
+        + [batch(point("x", 1.0, at(1100)))]
+    )
+    await recompute(
+        replay_settings, template, store, derived, InMemoryWriterLock(), 7, at(-200), at(2000)
+    )
+    await store.write([alarm(51176, at(-3))])  # stored after rca-detect wrote the stop at 0
+
+    await run_catch_up(template, store, derived)
+
+    reference = InMemoryDerivedStore()
+    await recompute(
+        replay_settings, template, store, reference, InMemoryWriterLock(), 7, at(-200), at(2000)
+    )
+    expected = await snapshot(reference)
+    assert expected["stops"][0]["alarm_count"] == 1
+    assert await snapshot(derived) == expected
 
 
 async def test_catch_up_keeps_an_incident_that_started_before_the_replay_window(
