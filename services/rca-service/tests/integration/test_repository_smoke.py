@@ -2,12 +2,16 @@ import importlib
 import inspect
 import re
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from rca.core.db import create_engine
+from rca.db.app_tables import users
+from rca.domains.auth import repository as auth
 
 pytestmark = pytest.mark.integration
 
@@ -15,7 +19,31 @@ DOMAINS = Path(__file__).resolve().parents[2] / "src" / "rca" / "domains"
 
 # "<domain>.<function>" -> a call that runs the repository function once against the migrated
 # database. Each domain task adds its entries; a function without one fails the test below.
-SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {}
+SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
+    "auth.find_user_by_email": lambda c: auth.find_user_by_email(c, "a@example.com"),
+    "auth.register_failed_sign_in": lambda c: auth.register_failed_sign_in(
+        c, "u1", max_failures=5, lock_for=timedelta(minutes=15)
+    ),
+    "auth.mark_signed_in": lambda c: auth.mark_signed_in(c, "u1"),
+    "auth.create_session": lambda c: _create_session(c),
+    "auth.find_session": lambda c: auth.find_session(c, "hash", datetime.now(UTC)),
+    "auth.slide_session": lambda c: auth.slide_session(c, "hash", datetime.now(UTC)),
+    "auth.delete_session": lambda c: auth.delete_session(c, "hash"),
+    "auth.revoke_sessions": lambda c: auth.revoke_sessions(c, "u1", "hash"),
+    "auth.password_hash": lambda c: auth.password_hash(c, "u1"),
+    "auth.set_password": lambda c: auth.set_password(c, "u1", "x", must_change=False),
+    "auth.is_user_active": lambda c: auth.is_user_active(c, "u1"),
+    "auth.user_principal_row": lambda c: auth.user_principal_row(c, "u1"),
+}
+
+
+async def _create_session(conn: AsyncConnection) -> None:
+    """The session needs an owner: a throwaway user, rolled back with the rest."""
+    await conn.execute(
+        insert(users).values(id="smoke-user", name="S", email="s@example.com", password_hash="x")
+    )
+    expires = datetime.now(UTC) + timedelta(days=1)
+    await auth.create_session(conn, "smoke-user", "smoke-hash", expires)
 
 
 def repository_modules(domains: Path) -> list[tuple[str, str]]:

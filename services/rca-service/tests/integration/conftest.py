@@ -1,16 +1,23 @@
 import asyncio
 import os
+import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import asyncpg
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import text
+from sqlalchemy import insert, text
 from sqlalchemy.engine import URL, make_url
 
+from rca.api.app import create_app
 from rca.core.db import create_engine
+from rca.core.security import hash_password
+from rca.core.settings import Settings
+from rca.db.app_tables import metadata, users
 
 SERVICE_ROOT = Path(__file__).resolve().parents[2]
 INFRA_DB = SERVICE_ROOT.parents[1] / "infra" / "db"
@@ -145,3 +152,86 @@ async def engine(database: TestDatabase):
         yield engine
     finally:
         await engine.dispose()
+
+
+APP_TABLES = ", ".join(f"public.{table.name}" for table in metadata.sorted_tables)
+
+
+@pytest.fixture
+async def api_engine(database: TestDatabase, engine):
+    """`engine` with every app table emptied first (only the owner may TRUNCATE)."""
+    owner = create_engine(database.owner_url)
+    async with owner.begin() as conn:
+        await conn.execute(text(f"TRUNCATE {APP_TABLES} CASCADE"))
+    await owner.dispose()
+    return engine
+
+
+@pytest.fixture
+def api_app(database: TestDatabase, api_engine):
+    settings = Settings(
+        _env_file=None,
+        RCA_DATABASE_URL=database.api_url,
+        RCA_SHARED_SECRET="x" * 32,
+        TWIN_ENABLED=False,
+        TEMPLATE_PATH=str(SERVICE_ROOT / "config" / "stacker.yaml"),
+    )
+    return create_app(settings, engine=api_engine)
+
+
+@pytest.fixture
+async def api_client(api_app):
+    transport = httpx.ASGITransport(app=api_app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
+
+
+@pytest.fixture
+def make_user(api_engine):
+    """`await make_user(role=..., ...)` inserts a user and returns its fields plus the password."""
+
+    async def make(
+        *,
+        role: str = "operator",
+        email: str | None = None,
+        password: str = "correct horse",
+        must_change_password: bool = False,
+        disabled: bool = False,
+    ) -> dict:
+        user = {
+            "id": str(uuid.uuid4()),
+            "name": f"Test {role}",
+            "email": email or f"{role}-{uuid.uuid4().hex[:8]}@example.com",
+            "role": role,
+            "password": password,
+            "must_change_password": must_change_password,
+        }
+        async with api_engine.begin() as conn:
+            await conn.execute(
+                insert(users).values(
+                    id=user["id"],
+                    name=user["name"],
+                    email=user["email"],
+                    password_hash=hash_password(password),
+                    role=role,
+                    must_change_password=must_change_password,
+                    disabled_at=datetime.now(UTC) if disabled else None,
+                )
+            )
+        return user
+
+    return make
+
+
+@pytest.fixture
+def login(api_client):
+    """`await login(user)` signs in through the API and returns bearer headers."""
+
+    async def sign_in(user: dict) -> dict[str, str]:
+        r = await api_client.post(
+            "/v1/auth/sign-in", json={"email": user["email"], "password": user["password"]}
+        )
+        assert r.status_code == 200, r.text
+        return {"Authorization": f"Bearer {r.json()['token']}"}
+
+    return sign_in

@@ -13,7 +13,14 @@ def disabled(test_settings: Settings) -> Settings:
 
 async def test_twin_disabled_skips_plant_routes_and_bus(disabled: Settings):
     app = create_app(disabled, engine=FakeEngine())
-    assert set(app.openapi()["paths"]) == {"/v1/health", "/v1/ready"}
+    assert set(app.openapi()["paths"]) == {
+        "/v1/health",
+        "/v1/ready",
+        "/v1/auth/sign-in",
+        "/v1/auth/sign-out",
+        "/v1/auth/session",
+        "/v1/auth/change-password",
+    }
 
     async with app.router.lifespan_context(app):
         runtime = app.state.runtime

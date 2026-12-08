@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from rca import __version__
-from rca.api.deps import NoPrincipals, PrincipalSource, Runtime
+from rca.api.deps import PrincipalSource, Runtime
 from rca.api.routers import (
     alarms,
     anomalies,
@@ -29,6 +29,8 @@ from rca.core.models import BusMessage, StackerState
 from rca.core.settings import Settings, get_settings
 from rca.core.template import Scope, StackerTemplate, load_template
 from rca.detect.state import StateTracker
+from rca.domains.auth import router as auth_router
+from rca.domains.auth.service import AuthPrincipalSource
 from rca.ingest.bus import bus_subscribe
 from rca.ingest.derived import DerivedStore
 from rca.ingest.derived_timescale import TimescaleDerivedStore
@@ -71,7 +73,7 @@ def create_app(
     come from the bus. One engine serves the whole app: the one passed in, or one created here
     (not when both stores are injected, as in the unit tests). With TWIN_ENABLED false there are
     no plant stores, tracker, bus consumer or plant routes. `principals` resolves session and run
-    bearers; by default none are known."""
+    bearers; by default the auth domain's `AuthPrincipalSource` on the engine."""
     settings = settings or get_settings()
     configure_logging(settings.LOG_LEVEL)
     template = template or load_template(Path(settings.TEMPLATE_PATH))
@@ -119,7 +121,7 @@ def create_app(
         overview_scope=Scope.parse(settings.TWIN_OVERVIEW_SCOPE),
         rca_scope=Scope.parse(settings.TWIN_RCA_SCOPE),
         derived=derived,
-        principals=principals or NoPrincipals(),
+        principals=principals or AuthPrincipalSource(engine),
     )
 
     @asynccontextmanager
@@ -143,6 +145,7 @@ def create_app(
     install_error_handlers(app)
     app.state.runtime = runtime
     app.include_router(health.router, prefix="/v1")
+    app.include_router(auth_router.router, prefix="/v1")
     if twin:
         app.include_router(stream.router, prefix="/v1")
         for router in (meta, assets, tags, series, alarms, stops, incidents, anomalies):

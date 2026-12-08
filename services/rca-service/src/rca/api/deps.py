@@ -10,7 +10,7 @@ from starlette.requests import HTTPConnection
 from rca.core.auth import AUDIENCE, AuthError, Principal, unverified_audience, verify_token
 from rca.core.clock import SourceClock
 from rca.core.db import ping_engine
-from rca.core.errors import Forbidden, PasswordChangeRequired, Unauthorized
+from rca.core.errors import Forbidden, PasswordChangeRequired, Unauthorized, Unavailable
 from rca.core.permissions import Permission, normalise_role
 from rca.core.security import RUN_AUDIENCE, RunClaims, verify_run_token
 from rca.core.settings import Settings
@@ -102,14 +102,14 @@ def get_runtime(conn: HTTPConnection) -> Runtime:
 RuntimeDep = Annotated[Runtime, Depends(get_runtime)]
 
 
-class NoPrincipals:
-    """The default source: no session or run is ever known (until the auth service is wired)."""
+def get_engine(runtime: RuntimeDep) -> AsyncEngine:
+    """The one engine, for the app domains' services."""
+    if runtime.engine is None:
+        raise Unavailable("The database isn't available.")
+    return runtime.engine
 
-    async def for_session(self, token: str) -> Principal | None:
-        return None
 
-    async def for_run(self, claims: RunClaims) -> Principal | None:
-        return None
+EngineDep = Annotated[AsyncEngine, Depends(get_engine)]
 
 
 def _legacy_principal(token: str, secret: str) -> Principal:

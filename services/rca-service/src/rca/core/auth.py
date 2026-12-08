@@ -37,6 +37,7 @@ class Principal(BaseModel):
     role: str
     kind: Literal["session", "run", "stream"] = "stream"
     email: str = ""
+    image: str | None = None
     must_change_password: bool = False
     session_expires_at: datetime | None = None
     session_id: str | None = None
