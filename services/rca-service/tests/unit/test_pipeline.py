@@ -1,8 +1,7 @@
 import random
 
 import pytest
-from tests.fixtures.derived_rows import unstamped
-from tests.fixtures.stacker_events import (
+from tests.fixtures.builders import (
     STATE,
     TENSION,
     alarm,
@@ -13,6 +12,7 @@ from tests.fixtures.stacker_events import (
     point,
     scripted_fault,
 )
+from tests.fixtures.derived_rows import unstamped
 
 from rca.core.clock import SourceClock
 from rca.core.models import Anomaly, BusEvent, Incident, Stop, incident_id, stop_id

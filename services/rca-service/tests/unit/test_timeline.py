@@ -1,7 +1,7 @@
 from datetime import timedelta
 
-from tests.fixtures.events import T0 as START
-from tests.fixtures.events import alarm, anomaly, incident, point
+from tests.fixtures.builders import T0 as START
+from tests.fixtures.builders import alarm, anomaly, incident, point
 
 from rca.core.models import AlarmEvent, ModeEvent, Stop, stop_id
 from rca.detect.timeline import build_timeline
@@ -83,7 +83,7 @@ def test_an_open_incident_runs_to_now_plus_two_minutes(template):
 
 def test_timeline_packml_transitions_only(template):
     packml = [
-        point(7, "M", STATE, value, START + timedelta(seconds=s))
+        point(STATE, value, START + timedelta(seconds=s))
         for value, s in [(6, -30), (6, -20), (2, 0), (2, 10), (6, 45)]
     ]
 
@@ -139,10 +139,7 @@ def test_a_mode_on_the_stacker_path_itself_belongs_to_the_machine_station(templa
 
 
 def _packml(*changes: tuple[int, float]):
-    return [
-        point(7, "M", STATE, value, START + timedelta(seconds=seconds))
-        for value, seconds in changes
-    ]
+    return [point(STATE, value, START + timedelta(seconds=seconds)) for value, seconds in changes]
 
 
 def _packml_timeline(template, points, before=None):
@@ -219,9 +216,7 @@ MODE = "machine_packml_mode"
 
 
 def _mode_points(*changes: tuple[int, float]):
-    return [
-        point(7, "M", MODE, value, START + timedelta(seconds=seconds)) for value, seconds in changes
-    ]
+    return [point(MODE, value, START + timedelta(seconds=seconds)) for value, seconds in changes]
 
 
 def _status_timeline(template, state_points, mode_points=(), before=None, mode_before=None):
@@ -303,7 +298,7 @@ def test_a_mode_point_at_the_window_start_does_not_leave_an_empty_opening_item(t
         incident(ended_at=END),
         [],
         [],
-        [point(7, "M", MODE, 3, start)],
+        [point(MODE, 3, start)],
         [],
         [],
         template,

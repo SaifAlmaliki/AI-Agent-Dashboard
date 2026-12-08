@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 from sqlalchemy import text
-from tests.fixtures.stacker_events import at, batch, point, scripted_fault
+from tests.fixtures.builders import at, batch, point, scripted_fault
 
 from rca.core.clock import SourceClock
 from rca.core.lock import DETECT_LOCK_KEY, LockLost, WriterLock

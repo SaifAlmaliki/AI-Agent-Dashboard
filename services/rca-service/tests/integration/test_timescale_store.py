@@ -3,8 +3,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import event, text
 from sqlalchemy.exc import DBAPIError, ProgrammingError
+from tests.fixtures.builders import T0, alarm, batch, point_on
 from tests.unit.test_store_contract import *  # noqa: F403  (reuse the contract tests)
-from tests.unit.test_store_contract import BASE, E7, alarm, collect, point, tags
+from tests.unit.test_store_contract import E7, collect
 
 from rca.core.db import create_engine
 from rca.ingest.timescale import TimescaleStore
@@ -75,7 +76,7 @@ async def test_twin_app_can_drop_old_chunks(engine):
 
 async def test_drop_raw_chunks_refuses_a_future_cutoff(store):
     old = datetime.now(UTC) - timedelta(days=3)
-    await store.write([tags(point(E7, "x", 1, old))])
+    await store.write([batch(point_on(E7, "x", 1, old))])
     with pytest.raises(DBAPIError, match="in the future"):
         await store.drop_raw_before(datetime.now(UTC) + timedelta(days=1))
     window = (old - timedelta(days=1), old + timedelta(days=1))
@@ -93,9 +94,9 @@ async def test_blyzk_app_cannot_call_drop_raw_chunks(database):
 
 
 async def test_iter_events_over_a_sparse_range_makes_few_queries(store, engine):
-    first, last = BASE, BASE + timedelta(days=30)
+    first, last = T0, T0 + timedelta(days=30)
     await store.write(
-        [tags(point(E7, "x", 1, first)), alarm(5, last), tags(point(E7, "x", 2, last))]
+        [batch(point_on(E7, "x", 1, first)), alarm(5, last), batch(point_on(E7, "x", 2, last))]
     )
     statements: list[str] = []
 
@@ -106,7 +107,7 @@ async def test_iter_events_over_a_sparse_range_makes_few_queries(store, engine):
     try:
         events = await collect(
             TimescaleStore(engine).iter_events(
-                [7], BASE - timedelta(days=1), BASE + timedelta(days=200)
+                [7], T0 - timedelta(days=1), T0 + timedelta(days=200)
             )
         )
     finally:

@@ -2,7 +2,7 @@ import random
 from datetime import datetime
 
 import pytest
-from tests.fixtures.stacker_events import at, point
+from tests.fixtures.builders import at, point
 
 from rca.core.models import Anomaly, DetectorName, TagPoint, anomaly_id
 from rca.core.template import (

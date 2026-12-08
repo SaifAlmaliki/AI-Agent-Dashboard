@@ -3,7 +3,7 @@ from uuid import UUID
 
 import pytest
 from structlog.testing import capture_logs
-from tests.fixtures.stacker_events import at
+from tests.fixtures.builders import at
 
 from rca.core.models import DerivedSource, Incident, Stop, incident_id, stop_id
 from rca.core.template import StackerTemplate

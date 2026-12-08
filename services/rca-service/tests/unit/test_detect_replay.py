@@ -1,5 +1,15 @@
 import pytest
 from structlog.testing import capture_logs
+from tests.fixtures.builders import (
+    STATE,
+    TENSION,
+    alarm,
+    at,
+    batch,
+    packml,
+    point,
+    scripted_fault,
+)
 from tests.fixtures.derived_rows import (
     LATER,
     all_incidents,
@@ -10,16 +20,6 @@ from tests.fixtures.derived_rows import (
     snapshot,
     stop_events,
     unstamped,
-)
-from tests.fixtures.stacker_events import (
-    STATE,
-    TENSION,
-    alarm,
-    at,
-    batch,
-    packml,
-    point,
-    scripted_fault,
 )
 
 from rca.core.lock import InMemoryWriterLock

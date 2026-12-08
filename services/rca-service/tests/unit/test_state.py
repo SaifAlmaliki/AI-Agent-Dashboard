@@ -1,4 +1,4 @@
-from tests.fixtures.stacker_events import alarm, at, batch, mode, point
+from tests.fixtures.builders import alarm, at, batch, mode, point
 
 from rca.core.clock import SourceClock
 from rca.core.models import StackerState

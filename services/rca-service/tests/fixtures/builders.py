@@ -1,35 +1,63 @@
-"""Builders for the state tracker and stop detector tests: PackML/counter points, alarms, modes."""
+"""The one set of event and row builders the tests share, on one epoch.
+
+`T0` is a moment of the replayed plant day (19 Nov 2026), far enough before any test run's
+wall clock to behave like replay data. `at(seconds)` is `T0` plus an offset. Tag points and alarms
+default to stacker 7, station M.
+"""
 
 import random
 from datetime import UTC, datetime, timedelta
 
-from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
+from rca.core.models import (
+    AlarmEvent,
+    Anomaly,
+    BusEvent,
+    Incident,
+    ModeEvent,
+    TagBatch,
+    TagPoint,
+    anomaly_id,
+    incident_id,
+)
 
-T0 = datetime(2026, 5, 4, 8, 0, 0, tzinfo=UTC)
+T0 = datetime(2026, 11, 19, 12, 0, 0, tzinfo=UTC)
 STATE = "machine_packml_state"
 TENSION = "e_stacking_separator_tension"
-
-
-def asset(stacker: int = 7) -> str:
-    return f"de.sz/cp/stacking/{stacker}/M"
 
 
 def at(seconds: float) -> datetime:
     return T0 + timedelta(seconds=seconds)
 
 
-def point(tag: str, value: float | str, ts: datetime, stacker: int = 7) -> TagPoint:
+def asset(stacker: int = 7, station: str = "M", sub: str = "") -> str:
+    return f"de.sz/cp/stacking/{stacker}/{station}" + (f"/{sub}" if sub else "")
+
+
+def point_on(
+    asset_path: str, tag: str, value: float | str, ts: datetime, unit: str | None = None
+) -> TagPoint:
     return TagPoint(
-        asset_path=asset(stacker),
+        asset_path=asset_path,
         tag=tag,
         value=value,
-        unit=None,
+        unit=unit,
         quality="good",
         timestamp=ts,
         gateway_ts=ts,
         source="replay",
         raw_key=tag,
     )
+
+
+def point(
+    tag: str,
+    value: float | str,
+    ts: datetime,
+    stacker: int = 7,
+    station: str = "M",
+    sub: str = "",
+) -> TagPoint:
+    return point_on(asset(stacker, station, sub), tag, value, ts)
 
 
 def batch(*points: TagPoint) -> TagBatch:
@@ -44,11 +72,12 @@ def alarm(
     text: str | None = None,
     stacker: int = 7,
     event_id: str | None = None,
+    station: str = "M",
 ) -> AlarmEvent:
     return AlarmEvent(
-        asset_path=asset(stacker),
+        asset_path=asset(stacker, station),
         stacker=stacker,
-        station="M",
+        station=station,
         alert_number=number,
         alert_type=alert_type,
         text=text or f"alarm {number}",
@@ -72,6 +101,37 @@ def mode(name: str, ts: datetime, state: str = "activated", stacker: int = 7) ->
 
 def packml(state: int, seconds: float, stacker: int = 7) -> TagBatch:
     return batch(point(STATE, state, at(seconds), stacker))
+
+
+def incident(**over) -> Incident:
+    fields = {
+        "id": incident_id(7, T0),
+        "stacker": 7,
+        "title": "Stop on stacker 7",
+        "started_at": T0,
+        "ended_at": None,
+        "downtime_s": 0.0,
+        "stop_count": 1,
+        "manual": False,
+        "status": "open",
+        "source": "replay",
+    }
+    return Incident(**{**fields, **over})
+
+
+def anomaly() -> Anomaly:
+    return Anomaly(
+        id=anomaly_id(7, "c_stacking_separator_tension", "zscore", T0),
+        stacker=7,
+        asset_path="de.sz/cp/stacking/7/C",
+        tag="c_stacking_separator_tension",
+        detector="zscore",
+        started_at=T0,
+        peak=18.5,
+        score=5.2,
+        direction="high",
+        source="live",
+    )
 
 
 def scripted_fault() -> list[BusEvent]:

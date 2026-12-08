@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from tests.fixtures.builders import T0
 
 from rca.core.models import Anomaly, Incident, Stop, anomaly_id, incident_id, stop_id
 from rca.ingest.derived import (
@@ -12,7 +13,6 @@ from rca.ingest.derived import (
 )
 from rca.ingest.derived_memory import InMemoryDerivedStore
 
-T0 = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
 DAY = timedelta(days=1)
 EVERYTHING = (T0 - 60 * DAY, T0 + 60 * DAY)
 

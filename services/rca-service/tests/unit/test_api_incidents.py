@@ -2,7 +2,7 @@ import asyncio
 from datetime import timedelta
 
 import pytest
-from tests.fixtures.events import T0, alarm, anomaly, incident, point, tags
+from tests.fixtures.builders import T0, alarm, anomaly, batch, incident, point
 
 from rca.core.models import Anomaly, Incident, ModeEvent, Stop, incident_id, stop_id
 from rca.ingest.hub import IncidentMessage, StreamFilter
@@ -45,7 +45,7 @@ def closed(a: Anomaly, started_at=None) -> Anomaly:
 @pytest.fixture
 async def api(running_client, replay_settings, store):
     """Replay-mode API whose source clock reads NOW (set by the stored PackML point)."""
-    await store.write([tags(point(7, "M", STATE, 6, NOW))])
+    await store.write([batch(point(STATE, 6, NOW))])
     async with running_client(replay_settings) as (c, app):
         yield c, app
 
@@ -57,10 +57,10 @@ async def seeded(derived, store):
     await derived.upsert_anomaly(anomaly())
     await store.write(
         [
-            tags(point(7, "M", STATE, 6, T0 - timedelta(seconds=60))),
-            tags(point(7, "M", STATE, 6, T0 - timedelta(seconds=30))),
-            tags(point(7, "M", STATE, 2, T0)),
-            tags(point(7, "M", STATE, 6, T0 + timedelta(seconds=45))),
+            batch(point(STATE, 6, T0 - timedelta(seconds=60))),
+            batch(point(STATE, 6, T0 - timedelta(seconds=30))),
+            batch(point(STATE, 2, T0)),
+            batch(point(STATE, 6, T0 + timedelta(seconds=45))),
             alarm(51176, T0 - timedelta(seconds=5)),
             alarm(60000, T0 - timedelta(seconds=4), alert_type="info"),
             alarm(60001, T0 - timedelta(seconds=3)).model_copy(
@@ -176,6 +176,11 @@ async def test_incident_detail_404(client, auth):
     assert r.status_code == 404
 
 
+async def alarm_codes(c, auth, **params) -> list[int]:
+    r = await c.get(f"/v1/incidents/{INCIDENT.id}", params=params, headers=auth)
+    return [i["code"] for i in r.json()["timeline"] if i["kind"] == "alarm"]
+
+
 async def test_incident_detail_collects_the_stops_anomalies_and_timeline(api, auth, seeded):
     c, _ = api
 
@@ -203,7 +208,7 @@ async def test_incident_detail_starts_the_packml_lane_with_the_state_from_before
     api, auth, seeded, store
 ):
     c, _ = api
-    await store.write([tags(point(7, "M", STATE, 6, T0 - timedelta(hours=5)))])
+    await store.write([batch(point(STATE, 6, T0 - timedelta(hours=5)))])
 
     body = (await c.get(f"/v1/incidents/{INCIDENT.id}", headers=auth)).json()
 
@@ -220,13 +225,9 @@ async def test_incident_detail_starts_the_packml_lane_with_the_state_from_before
 async def test_incident_detail_shows_ignored_and_info_alarms_on_request(api, auth, seeded):
     c, _ = api
 
-    async def alarm_codes(**params) -> list[int]:
-        r = await c.get(f"/v1/incidents/{INCIDENT.id}", params=params, headers=auth)
-        return [i["code"] for i in r.json()["timeline"] if i["kind"] == "alarm"]
-
-    assert await alarm_codes() == [51176, 51176]
-    assert await alarm_codes(show_info=True) == [51176, 60000, 51176]
-    ignored = await alarm_codes(show_ignored=True)
+    assert await alarm_codes(c, auth) == [51176, 51176]
+    assert await alarm_codes(c, auth, show_info=True) == [51176, 60000, 51176]
+    ignored = await alarm_codes(c, auth, show_ignored=True)
     assert ignored == [51176, 60001, 51176]
 
 
@@ -242,13 +243,9 @@ async def test_incident_detail_show_ignored_alone_includes_ignored_info_alarms(
         ]
     )
 
-    async def alarm_codes(**params) -> list[int]:
-        r = await c.get(f"/v1/incidents/{INCIDENT.id}", params=params, headers=auth)
-        return [i["code"] for i in r.json()["timeline"] if i["kind"] == "alarm"]
-
-    assert 60002 not in await alarm_codes()
-    assert 60002 in await alarm_codes(show_ignored=True)
-    assert 60002 not in await alarm_codes(show_info=True)
+    assert 60002 not in await alarm_codes(c, auth)
+    assert 60002 in await alarm_codes(c, auth, show_ignored=True)
+    assert 60002 not in await alarm_codes(c, auth, show_info=True)
 
 
 async def test_incident_detail_packml_items_carry_the_status_in_the_mode_in_effect(
@@ -258,8 +255,8 @@ async def test_incident_detail_packml_items_carry_the_status_in_the_mode_in_effe
     mode = "machine_packml_mode"
     await store.write(
         [
-            tags(point(7, "M", mode, 1, T0 - timedelta(hours=5))),
-            tags(point(7, "M", mode, 3, T0 - timedelta(seconds=40))),
+            batch(point(mode, 1, T0 - timedelta(hours=5))),
+            batch(point(mode, 3, T0 - timedelta(seconds=40))),
         ]
     )
 

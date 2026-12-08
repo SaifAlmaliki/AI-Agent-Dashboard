@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from tests.conftest import ROOT, make_token
-from tests.fixtures.events import T0, alarm, point, tags
+from tests.fixtures.builders import T0, alarm, batch, point
 
 from rca.core.models import HeartbeatEvent
 from rca.ingest.memory import InMemoryStore
@@ -150,11 +150,11 @@ async def test_assets_lists_32_with_7_clickable(client, auth):
 async def test_stacker_detail_lists_stations_with_tags_in_template_order(client, auth, store):
     await store.write(
         [
-            tags(
-                point(7, "M", "machine_packml_state", 6, T0),
-                point(7, "E", "e_stacking_x", 1.5, T0, sub="Cut"),
-                point(7, "E", "e_stacking_y", 2.5, T0),
-                point(8, "A", "anode_x", 9, T0),
+            batch(
+                point("machine_packml_state", 6, T0),
+                point("e_stacking_x", 1.5, T0, 7, "E", "Cut"),
+                point("e_stacking_y", 2.5, T0, 7, "E"),
+                point("anode_x", 9, T0, 8, "A"),
             )
         ]
     )
@@ -177,7 +177,7 @@ async def test_stacker_detail_404_outside_scope(client, auth):
 async def test_assets_state_is_warmed_from_the_store_on_startup(
     running_client, replay_settings, store
 ):
-    await store.write([tags(point(7, "M", "machine_packml_state", 6, T0))])
+    await store.write([batch(point("machine_packml_state", 6, T0))])
     async with running_client(replay_settings) as (c, _):
         body = (await c.get("/v1/assets", headers=_auth(replay_settings))).json()
     seven = body["stackers"][6]["state"]
@@ -189,7 +189,7 @@ async def test_assets_state_is_warmed_from_the_store_on_startup(
 
 async def test_tags_lists_under_the_asset_prefix(client, auth, store):
     await store.write(
-        [tags(point(7, "E", "a", 1.0, T0), point(7, "M", "b", 2.0, T0), point(8, "E", "c", 3, T0))]
+        [batch(point("a", 1.0, T0, 7, "E"), point("b", 2.0, T0), point("c", 3, T0, 8, "E"))]
     )
     r = await client.get("/v1/tags", params={"asset": "de.sz/cp/stacking/7"}, headers=auth)
     assert r.status_code == 200 and [t["tag"] for t in r.json()] == ["a", "b"]
@@ -226,7 +226,7 @@ ASSET = "de.sz/cp/stacking/7/E"
 
 async def test_series_returns_bucketed_points(running_client, spy, test_settings):
     await spy.write(
-        [tags(*(point(7, "E", "t", float(i), T0 + timedelta(seconds=i)) for i in range(30)))]
+        [batch(*(point("t", float(i), T0 + timedelta(seconds=i), 7, "E") for i in range(30)))]
     )
     params = {
         "asset": ASSET,
@@ -286,7 +286,7 @@ async def test_series_raises_the_step_to_cap_buckets_at_5000(running_client, spy
 async def test_series_defaults_to_the_last_hour_of_the_source_clock(
     running_client, spy, replay_settings
 ):
-    await spy.write([tags(point(7, "E", "t", 1.0, T0))])
+    await spy.write([batch(point("t", 1.0, T0, 7, "E"))])
     params = {"asset": ASSET, "tags": "t"}
     async with running_client(replay_settings, store=spy) as (c, _):
         r = await c.get(SERIES, params=params, headers=_auth(replay_settings))
@@ -396,7 +396,7 @@ async def test_live_mode_windows_use_the_wall_clock(alarm_store, running_client,
 
 async def test_bus_events_update_the_state_served_by_assets(running_client, bus, replay_settings):
     async with running_client(replay_settings) as (c, app):
-        await bus.push(tags(point(7, "M", "machine_packml_state", 6, T0)))
+        await bus.push(batch(point("machine_packml_state", 6, T0)))
         await eventually(lambda: app.state.runtime.tracker.snapshot()[6].status == "running")
         body = (await c.get("/v1/assets", headers=_auth(replay_settings))).json()
     assert body["stackers"][6]["state"]["status"] == "running"
@@ -427,7 +427,7 @@ async def test_a_failed_startup_warm_recovers_once_the_store_answers(
     running_client, replay_settings, store, monkeypatch
 ):
     monkeypatch.setattr("rca.workers.bus_consumer.WARM_RETRY_S", 0.01)
-    await store.write([tags(point(7, "M", "machine_packml_state", 6, T0))])
+    await store.write([batch(point("machine_packml_state", 6, T0))])
     real, calls = store.latest_state_inputs, []
 
     async def flaky(stacker):

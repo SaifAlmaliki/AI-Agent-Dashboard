@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from tests.fixtures.stacker_events import at, packml
+from tests.fixtures.builders import at, packml
 
 from rca.core.clock import SourceClock
 from rca.core.models import BusEvent, Incident

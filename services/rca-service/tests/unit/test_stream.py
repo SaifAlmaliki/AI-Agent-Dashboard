@@ -6,7 +6,7 @@ import pytest
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from tests.conftest import make_token
-from tests.fixtures.events import T0, alarm, anomaly, incident, point, tags
+from tests.fixtures.builders import T0, alarm, anomaly, batch, incident, point
 
 from rca.core.models import AnomalyEvent, HeartbeatEvent, IncidentEvent
 
@@ -58,10 +58,10 @@ def test_stream_forwards_only_the_requested_assets(ws_client, bus, replay_settin
         push(
             ws_client,
             bus,
-            tags(
-                point(7, "E", "kept", 1.0, T0),
-                point(7, "A", "dropped", 2.0, T0),
-                point(9, "M", "also_kept", 3.0, T0),
+            batch(
+                point("kept", 1.0, T0, 7, "E"),
+                point("dropped", 2.0, T0, 7, "A"),
+                point("also_kept", 3.0, T0, 9, "M"),
             ),
         )
         push(ws_client, bus, alarm(10, T0 + timedelta(seconds=1)))
@@ -74,7 +74,7 @@ def test_stream_forwards_only_the_requested_assets(ws_client, bus, replay_settin
 def test_stream_without_assets_skips_tag_messages(ws_client, bus, replay_settings):
     with ws_client.websocket_connect(url(replay_settings)) as ws:
         receive(ws)
-        push(ws_client, bus, tags(point(7, "E", "x", 1.0, T0)))
+        push(ws_client, bus, batch(point("x", 1.0, T0, 7, "E")))
         push(ws_client, bus, alarm(10, T0))
         assert receive(ws)["type"] == "alarm"
 
@@ -103,7 +103,7 @@ def test_stream_does_not_forward_heartbeats(ws_client, bus, replay_settings):
 def test_stream_sends_state_when_packml_changes(ws_client, bus, replay_settings):
     with ws_client.websocket_connect(url(replay_settings)) as ws:
         receive(ws)
-        push(ws_client, bus, tags(point(7, "M", "machine_packml_state", 6, T0)))
+        push(ws_client, bus, batch(point("machine_packml_state", 6, T0)))
         state = receive(ws)
         assert state["type"] == "state"
         assert state["item"]["status"] == "running" and state["item"]["packml_state"] == 6

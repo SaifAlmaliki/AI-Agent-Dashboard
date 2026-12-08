@@ -5,15 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from structlog.testing import capture_logs
-from tests.fixtures.derived_rows import (
-    all_incidents,
-    fail_once,
-    row_counts,
-    run_catch_up,
-    snapshot,
-)
-from tests.fixtures.gap_bus import GapBus
-from tests.fixtures.stacker_events import (
+from tests.fixtures.builders import (
     STATE,
     T0,
     alarm,
@@ -23,6 +15,14 @@ from tests.fixtures.stacker_events import (
     point,
     scripted_fault,
 )
+from tests.fixtures.derived_rows import (
+    all_incidents,
+    fail_once,
+    row_counts,
+    run_catch_up,
+    snapshot,
+)
+from tests.fixtures.gap_bus import GapBus
 
 from rca.core.clock import MAX_SKEW, SourceClock
 from rca.core.lock import InMemoryWriterLock

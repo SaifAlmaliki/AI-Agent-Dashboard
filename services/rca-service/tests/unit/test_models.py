@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
-from tests.fixtures.events import anomaly, incident
+from tests.fixtures.builders import anomaly, incident
 
 from rca.core.models import (
     AlarmEvent,

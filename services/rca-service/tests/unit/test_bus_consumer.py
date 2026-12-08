@@ -2,7 +2,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.fixtures.events import T0, alarm, anomaly, incident, point, tags
+from tests.fixtures.builders import T0, alarm, anomaly, batch, incident, point
 
 from rca.core.clock import SourceClock
 from rca.core.models import AnomalyEvent, HeartbeatEvent, IncidentEvent
@@ -47,7 +47,7 @@ async def test_events_reach_the_tracker_and_the_hub(bus, parts):
     consumer = consumer_for(bus, parts)
     consumer.start()
     try:
-        await bus.push(tags(point(7, "E", "x", 1.0, T0)))
+        await bus.push(batch(point("x", 1.0, T0, 7, "E")))
         await bus.push(alarm(10, T0 + timedelta(seconds=1)))
         kinds = [type(await asyncio.wait_for(queue.get(), 2)) for _ in range(3)]
     finally:
@@ -145,7 +145,7 @@ async def test_a_heartbeat_that_is_not_live_neither_sets_nor_advances_detect_see
 
 async def test_tick_broadcasts_staleness_changes(bus, parts):
     clock, tracker, _, queue = parts
-    tracker.apply(tags(point(7, "M", "machine_packml_state", 6, T0)))
+    tracker.apply(batch(point("machine_packml_state", 6, T0)))
     assert tracker.snapshot()[6].status == "running"
     consumer = consumer_for(bus, parts)
     consumer.start()
@@ -192,7 +192,7 @@ async def test_a_crash_is_logged_and_the_consumer_restarts(parts):
 
 async def test_a_crash_in_the_ticker_restarts_it(parts, monkeypatch, bus):
     clock, tracker, hub, queue = parts
-    tracker.apply(tags(point(7, "M", "machine_packml_state", 6, T0)))
+    tracker.apply(batch(point("machine_packml_state", 6, T0)))
     real_tick, calls = tracker.tick, []
 
     def flaky_tick():

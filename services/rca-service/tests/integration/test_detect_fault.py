@@ -5,7 +5,7 @@ from contextlib import suppress
 import httpx
 import pytest
 from tests.conftest import FakeBus, make_token
-from tests.fixtures.stacker_events import at, scripted_fault
+from tests.fixtures.builders import at, scripted_fault
 
 from rca.api.app import create_app
 from rca.core.clock import SourceClock

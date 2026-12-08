@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from structlog.testing import capture_logs
-from tests.fixtures.events import T0, alarm
+from tests.fixtures.builders import T0, alarm
 
 from rca.api.routers import alarms as alarms_router
 

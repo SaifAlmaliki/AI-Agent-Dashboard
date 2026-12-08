@@ -1,7 +1,7 @@
 import dataclasses
 
 import pytest
-from tests.fixtures.stacker_events import alarm, at, batch, point
+from tests.fixtures.builders import alarm, at, batch, point
 
 from rca.core.clock import SourceClock
 from rca.core.models import AlarmEvent, DerivedSource, Stop, stop_id
