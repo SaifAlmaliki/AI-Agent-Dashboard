@@ -42,8 +42,7 @@ into the core.
 **Non-goals**
 - Moving the agent runtime to Python. The OpenAI Agents SDK, Stagehand/Browserbase, Composio MCP, OpenRouter clients,
   file and webpage readers and NDJSON streaming stay in Node.
-- Migrating CloudHike data. Deploying to Azure now. Changing the role model (admin/member → admin/engineer/operator is
-  Phase 5).
+- Migrating CloudHike data. Deploying to Azure now.
 - Changing the plant (twin) API's behaviour. Plant routes keep their paths and payloads.
 
 **Anti-goals (would make this a failure even if it works)**
@@ -60,12 +59,15 @@ into the core.
   its banned identifiers).
 - One database `blyzk`, Alembic the only migration tool, hand-written SQL migrations (no autogenerate at migration
   time).
-- **One database, one connection for the API (owner decision).** The database is `blyzk` with two schemas: `twin`
-  (plant) and `public` (app). FastAPI (`rca-api`, and the `rca-jobs` worker) uses **one** database URL, one engine and
-  one pool, with one login `blyzk_api` that may read/write both schemas (DML only, no DDL). The plant workers
-  (`ingest-mqtt`, `rca-detect`, the collector) keep their `twin_app` login (schema `twin` only), so a bug there can't
-  touch app data. `blyzk_owner` still runs migrations. The interim `blyzk_app` login (used by Next.js today) is removed;
-  `infra/db/roles.sql`, `grants.sql`, `10-init.sh`, the env files and `test_schemas.py` change accordingly.
+- **One database, one technical credential (owner decision).** The database is `blyzk` with two schemas: `twin`
+  (plant) and `public` (app). Every backend program (`rca-api`, `rca-jobs`, `ingest-mqtt`, `rca-detect`, the
+  collector) connects with the **same** database URL and login `blyzk_api` (read/write both schemas, DML only, no
+  DDL); one engine and one pool per process. `blyzk_owner` still runs migrations. The `twin_app` and `blyzk_app` logins
+  are removed; `infra/db/roles.sql`, `grants.sql`, `10-init.sh`, the env files, the compose entrypoints and
+  `test_schemas.py` change accordingly (the test then checks that `blyzk_api` can do DML on both schemas but no DDL and
+  can't touch `alembic_version`).
+- **People sign in once, through FastAPI**, and what they may do is set by their role (see §6.3a). Database
+  credentials are never used by people.
 - No secrets in git. Next 16 conventions (read `node_modules/next/dist/docs/` for route handlers, cookies, `after()`).
 - Existing conventions: Python 3.11+, uv, FastAPI, Pydantic v2, SQLAlchemy async + asyncpg, structlog, pytest, ruff;
   Next.js shadcn base-nova UI unchanged.
@@ -170,6 +172,28 @@ Plant code (`api/routers/*`, `ingest/*`, `detect/*`) stays where it is; a later 
   for `writeWidgetData`/lease calls, to that agent). No general impersonation header exists.
 - `proxy.ts` stays optimistic (cookie present → continue); the real check is the FastAPI call in `getSession`. The
   "configured" gate changes from "`DATABASE_URL` set" to "`RCA_API_URL` set".
+
+### 6.3a Roles and permissions (owner decision; moved here from Phase 5)
+
+Roles: **operator**, **engineer**, **admin** (platform admin). `member` is removed (CHECK constraint in migration
+0005, Python and TS role types, rca-api's accepted roles). `create-admin` creates an admin; admins create other users
+with a role.
+
+| Permission | Operator | Engineer | Admin |
+|---|---|---|---|
+| Plant overview, stackers, trends, alarm journal | ✓ | ✓ | ✓ |
+| Incidents and timelines | ✓ | ✓ | ✓ |
+| Dismiss an incident (name and user id stored as today: `dismissed_by`, `dismissed_by_sub`, `dismissed_at`, reason) | ✓ | ✓ | ✓ |
+| AI agents, dashboards, widgets, schedules (own) | ✓ | ✓ | ✓ |
+| Change plant rules (ignore list, anomaly settings), run recompute | – | ✓ | ✓ |
+| Approve RCA findings (Phase 4, permission defined now) | – | ✓ | ✓ |
+| Manage users and roles; usage report for everyone | – | – | ✓ |
+
+Permissions are named (e.g. `plant.read`, `incidents.dismiss`, `agents.use`, `plant.configure`, `rca.approve`,
+`users.manage`, `usage.read_all`) and mapped to roles in **one** table in `core/permissions.py`. Every endpoint
+declares the permission it needs through one dependency (`require(Permission.X)`); no role checks anywhere else.
+Next.js reads the principal's permissions from `auth/session` to show or hide UI (display only; FastAPI enforces).
+A test asserts every route declares a permission (or is explicitly public: health, sign-in).
 
 ### 6.4 API conventions
 
