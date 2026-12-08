@@ -236,6 +236,29 @@ async def test_catch_up_starts_at_the_start_of_a_stored_stop_that_spans_the_pre_
     assert store.ranges == [at(600)]
 
 
+async def test_recompute_whose_pre_roll_starts_inside_a_2_hour_stop_leaves_no_dangling_link(
+    template, store, derived, replay_settings
+):
+    """The pre-roll start (8000 - 2 h = 800) falls inside the stored stop 700..7950; a stop at 8010
+    (after the recomputed range) belongs to its incident. A truncated copy of the long stop must not
+    take that stop into a group that is never written."""
+    events = [packml(6, -100), packml(2, 700)]
+    events += [packml(2, t) for t in range(760, 7950, 60)]
+    events += [packml(6, 7950), packml(2, 8010), packml(2, 8040), packml(6, 8070)]
+    events.append(batch(point("x", 1.0, at(10_000))))
+    await store.write(events)
+    lock = InMemoryWriterLock()
+    await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(20_000))
+    full = await snapshot(derived)
+    [incident] = full["incidents"]
+    assert incident["stop_count"] == 2
+    assert [s["incident_id"] for s in full["stops"]] == [incident["id"]] * 2
+
+    await recompute(replay_settings, template, store, derived, lock, 7, at(8000), at(20_000))
+
+    assert await snapshot(derived) == full
+
+
 async def test_a_stop_that_happened_while_down_joins_a_long_incident_the_replay_starts_inside_of(
     template, store, derived, replay_settings
 ):

@@ -1,6 +1,11 @@
 """CPython's selector socket transport (the Windows loop aiomqtt needs, which has no sendmsg) pops a
 buffer before it knows send() took it. `use_windows_selector_loop` installs a fix; these tests drive
-the transport with a socket whose send() blocks or sends part of a buffer."""
+the transport with a socket whose send() blocks or sends part of a buffer.
+
+They run only where the fix is installed: Windows on a CPython whose `_write_send` is the source it
+was checked against (3.13.1, 3.14.6). On another Windows Python (unknown source, or one that fixed
+the bug, 3.15) they are skipped with that reason, so on the verified versions they are a tripwire
+for the fix itself and an upgrade to another version shows up as skips, not as failures."""
 
 import asyncio
 import socket
@@ -13,7 +18,11 @@ from structlog.testing import capture_logs
 from rca.workers import runtime
 
 windows_only = pytest.mark.skipif(
-    sys.platform != "win32", reason="the buggy path is the one without sendmsg (Windows)"
+    sys.platform != "win32" or runtime.STOCK_WRITE_SEND is None,
+    reason=(
+        "needs Windows (the transport has no sendmsg there) on a CPython whose _write_send is "
+        "the source the fix was checked against; this one is unknown or already fixed"
+    ),
 )
 BUFFERS = [b"AAAA", b"BBBB", b"CCCC"]
 

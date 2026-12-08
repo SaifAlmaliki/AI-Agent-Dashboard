@@ -289,8 +289,10 @@ async def recompute(
     """Deletes the stacker's derived rows that started in [start, end) and rebuilds them from the
     stored events (also those after `end`, so nothing is left half-open). Dismissed incidents are
     seeded with their stored stops (read before the delete), so they come back with the same id,
-    dismissal and stops; one the new run no longer produces is dropped. Nothing is published on
-    the bus.
+    dismissal and stops; one the new run no longer produces is dropped. The replay starts
+    `PRE_ROLL` before `start`, or at the start of the stored stop that spans that instant (as in
+    `catch_up`: a truncated copy of that stop would form a group that is never written and take
+    a later stop into it). Nothing is published on the bus.
 
     Dismissals are read and the rows deleted in separate transactions, and a transaction cannot
     span the replay (the store protocol commits each call), so recompute assumes no dismissals
@@ -301,7 +303,7 @@ async def recompute(
     if not await lock.acquire():
         raise WriterLockBusy(LOCK_BUSY_MESSAGE)
     try:
-        replay_start = start - PRE_ROLL
+        replay_start = await _replay_start(derived, [stacker], start - PRE_ROLL)
         dismissed = await derived.dismissed(stacker, start, end)
         seeds = await _load_seeds(
             derived, stacker, replay_start, start, end, keep_stops_before=start
