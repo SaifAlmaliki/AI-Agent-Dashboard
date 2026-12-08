@@ -132,6 +132,11 @@ async def create_admin(
     )
 
 
+async def email_exists(engine: AsyncEngine, email: str) -> bool:
+    async with engine.connect() as conn:
+        return await auth_repository.find_user_by_email(conn, normalize_email(email)) is not None
+
+
 async def promote_to_admin(engine: AsyncEngine, *, email: str, password: str) -> None:
     """An existing account becomes an enabled admin with this password, signed out everywhere."""
     password_hash = await _hashed(password)

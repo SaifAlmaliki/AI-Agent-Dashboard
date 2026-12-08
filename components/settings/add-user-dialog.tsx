@@ -20,15 +20,18 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { UNREACHABLE_MESSAGE } from "@/lib/api/messages";
 import { ROLES, ROLE_LABELS, type Role } from "@/lib/api/roles";
 
 function PasswordField({
   value,
   onChange,
+  onError,
   disabled,
 }: {
   value: string;
   onChange: (value: string) => void;
+  onError: (message: string | null) => void;
   disabled: boolean;
 }) {
   const [generating, startGenerating] = useTransition();
@@ -54,6 +57,7 @@ function PasswordField({
           onClick={() =>
             startGenerating(async () => {
               const generated = await generatePasswordAction();
+              onError(generated ? null : UNREACHABLE_MESSAGE);
               if (generated) onChange(generated);
             })
           }
@@ -182,7 +186,7 @@ export function AddUserDialog() {
                 ))}
               </NativeSelect>
             </div>
-            <PasswordField value={password} onChange={setPassword} disabled={pending} />
+            <PasswordField value={password} onChange={setPassword} onError={setError} disabled={pending} />
             {error && <ErrorMessage message={error} />}
             <DialogFooter>
               <Button type="submit" disabled={pending}>
@@ -245,7 +249,7 @@ export function ResetPasswordDialog({
               <DialogTitle>Reset password{user ? ` for ${user.name}` : ""}</DialogTitle>
               <DialogDescription>This signs them out everywhere.</DialogDescription>
             </DialogHeader>
-            <PasswordField value={password} onChange={setPassword} disabled={pending} />
+            <PasswordField value={password} onChange={setPassword} onError={setError} disabled={pending} />
             {error && <ErrorMessage message={error} />}
             <DialogFooter>
               <Button type="submit" disabled={pending}>

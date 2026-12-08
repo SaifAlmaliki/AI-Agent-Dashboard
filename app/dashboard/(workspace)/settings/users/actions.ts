@@ -8,8 +8,10 @@ import {
   disableUser,
   enableUser,
   generatedPassword,
+  createUserProblem,
   resetPassword,
   setRole,
+  userIdProblem,
 } from "@/lib/api/users";
 import { deleteUser } from "@/lib/auth/delete-user";
 import { requireAdmin, requireApiAuth } from "@/lib/session";
@@ -27,6 +29,12 @@ const adminAuth = async () => {
 };
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** A refusal for an id that can't be a user, before rca-api is asked. */
+const badId = (id: unknown): UserActionResult | null => {
+  const problem = userIdProblem(id);
+  return problem ? { ok: false, error: problem } : null;
+};
 
 function fail(err: unknown): UserActionResult {
   if (err instanceof ApiError) return { ok: false, error: userMessage(err) };
@@ -55,36 +63,43 @@ export async function addUserAction(input: {
 }): Promise<UserActionResult> {
   const auth = await adminAuth();
   const password = text(input?.password);
-  const result = await createUser(auth, {
-    name: text(input?.name),
-    email: text(input?.email),
-    role: input?.role,
-    password,
-  });
+  const name = text(input?.name);
+  const email = text(input?.email);
+  const problem = createUserProblem({ name, email });
+  if (problem) return { ok: false, error: problem };
+  const result = await createUser(auth, { name, email, role: input?.role, password });
   return done(result, { password });
 }
 
 export async function resetPasswordAction(userId: string, password: string): Promise<UserActionResult> {
   const auth = await adminAuth();
+  const refused = badId(userId);
+  if (refused) return refused;
   const next = text(password);
-  return done(await resetPassword(auth, text(userId), next), { password: next });
+  return done(await resetPassword(auth, userId, next), { password: next });
 }
 
 export async function setRoleAction(userId: string, role: Role): Promise<UserActionResult> {
   const auth = await adminAuth();
-  return done(await setRole(auth, text(userId), role));
+  const refused = badId(userId);
+  if (refused) return refused;
+  return done(await setRole(auth, userId, role));
 }
 
 export async function setDisabledAction(userId: string, disabled: boolean): Promise<UserActionResult> {
   const auth = await adminAuth();
+  const refused = badId(userId);
+  if (refused) return refused;
   if (typeof disabled !== "boolean") return { ok: false, error: GENERIC_ERROR };
-  return done(disabled ? await disableUser(auth, text(userId), "disable") : await enableUser(auth, text(userId)));
+  return done(disabled ? await disableUser(auth, userId, "disable") : await enableUser(auth, userId));
 }
 
 export async function deleteUserAction(userId: string): Promise<UserActionResult> {
   const auth = await adminAuth();
+  const refused = badId(userId);
+  if (refused) return refused;
   try {
-    const { warnings } = await deleteUser(auth, text(userId));
+    const { warnings } = await deleteUser(auth, userId);
     revalidatePath(PATH);
     return { ok: true, warnings };
   } catch (err) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { KeyRound, MoreHorizontal, ShieldCheck, ShieldOff, UserCheck, UserX, Trash2 } from "lucide-react";
+import { KeyRound, MoreHorizontal, ShieldCheck, ShieldOff, Trash2, UserCheck, UserX, Wrench } from "lucide-react";
 import {
   deleteUserAction,
   setDisabledAction,
@@ -40,6 +40,11 @@ export type UserRow = {
   mustChangePassword: boolean;
   lastSignIn: string;
 };
+
+function RoleIcon({ role }: { role: Role }) {
+  if (role === "admin") return <ShieldCheck />;
+  return role === "engineer" ? <Wrench /> : <ShieldOff />;
+}
 
 function StatusBadge({ user }: { user: UserRow }) {
   if (user.disabled) return <Badge variant="destructive">Disabled</Badge>;
@@ -113,7 +118,7 @@ export function UsersTable({ users, currentUserId }: { users: UserRow[]; current
                             key={role}
                             onClick={() => run(() => setRoleAction(user.id, role), `${user.name} is now an ${role}.`)}
                           >
-                            {role === "admin" ? <ShieldCheck /> : <ShieldOff />}
+                            <RoleIcon role={role} />
                             Make {ROLE_LABELS[role].toLowerCase()}
                           </DropdownMenuItem>
                         ))}

@@ -1,7 +1,7 @@
 import pytest
 
 from rca import cli
-from rca.core.errors import Conflict, Validation
+from rca.core.errors import Validation
 from rca.core.security import MIN_LENGTH, PASSWORD_ALPHABET
 
 
@@ -21,9 +21,12 @@ class FakeService:
         self.created: list[dict] = []
         self.promoted: list[dict] = []
 
+    async def email_exists(self, _engine, email):
+        return self.existing
+
     async def create_admin(self, _engine, **fields):
-        if self.existing:
-            raise Conflict("An account with this email already exists.", code="email_taken")
+        # The CLI looks the email up first, so an existing account is never hashed for nothing
+        assert not self.existing, "create_admin called for an existing email"
         if len(fields["password"]) < MIN_LENGTH:
             raise Validation("Use at least 8 characters.", code="weak_password")
         self.created.append(fields)

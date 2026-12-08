@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import { ApiError } from "./client.ts";
-import { disableUser, getSetupStatus, resetPassword, setRole } from "./users.ts";
+import {
+  MAX_EMAIL_LENGTH,
+  MAX_NAME_LENGTH,
+  MISSING_USER,
+  createUserProblem,
+  disableUser,
+  getSetupStatus,
+  resetPassword,
+  setRole,
+  userIdProblem,
+} from "./users.ts";
 
 let calls: { url: string; init: RequestInit }[] = [];
 
@@ -48,4 +59,26 @@ test("getSetupStatus is public and throws an ApiError when rca-api is down", asy
     throw new TypeError("fetch failed");
   });
   await assert.rejects(getSetupStatus(), (error: unknown) => error instanceof ApiError && error.status === 503);
+});
+
+test("the length limits are the ones rca-api enforces", () => {
+  const spec = JSON.parse(readFileSync("services/rca-service/openapi.json", "utf8"));
+  const properties = spec.components.schemas.CreateUserIn.properties;
+  assert.equal(properties.name.maxLength, MAX_NAME_LENGTH);
+  assert.equal(properties.email.maxLength, MAX_EMAIL_LENGTH);
+});
+
+test("createUserProblem gives a user-facing message for input rca-api would refuse as invalid", () => {
+  assert.equal(createUserProblem({ name: "Ada", email: "ada@example.com" }), null);
+  assert.equal(createUserProblem({ name: "a".repeat(MAX_NAME_LENGTH), email: "a@b.co" }), null);
+  assert.equal(createUserProblem({ name: "x".repeat(MAX_NAME_LENGTH + 1), email: "a@b.co" }), "Use a shorter name.");
+  assert.equal(
+    createUserProblem({ name: "Ada", email: `${"a".repeat(MAX_EMAIL_LENGTH)}@b.co` }),
+    "Enter a valid email address.",
+  );
+});
+
+test("userIdProblem is today's missing-user message for an empty or non-string id", () => {
+  assert.equal(userIdProblem("u1"), null);
+  for (const id of ["", undefined, null, 5]) assert.equal(userIdProblem(id), MISSING_USER);
 });

@@ -22,7 +22,11 @@ function getPublicAppUrl(): string | undefined {
   }
 }
 
-export const areJobsAvailable = () => !!process.env.JOBS_API_URL && !!process.env.JOBS_API_KEY && !!getPublicAppUrl();
+/**
+ * Always false: CloudHike Jobs is retired (data-access Task 5 removed the signed /api/jobs routes it called).
+ * Every caller takes its in-process after() path. The local rca-jobs worker arrives in Task 12; this file goes in Task 16.
+ */
+export const areJobsAvailable = () => false;
 
 function jobsFetch(path: string, init?: RequestInit) {
   return fetch(`${process.env.JOBS_API_URL}${path}`, {

@@ -133,8 +133,8 @@ def main(argv: list[str] | None = None) -> None:
     dev.add_argument("--name", default="dev")
     dev.add_argument("--sub", default="dev")
     args = parser.parse_args(argv)
-    # Only the shared secret matters here. `docker compose exec` skips the entrypoint that builds
-    # RCA_DATABASE_URL, so don't require it.
+    # Only the shared secret matters here. On the host (`uv run python -m rca.core.auth dev-token`)
+    # there is no database password, so Settings must not insist on one.
     os.environ.setdefault("RCA_DATABASE_URL", "postgresql+asyncpg://unused@localhost/unused")
     secret = get_settings().RCA_SHARED_SECRET.get_secret_value()
     print(sign_token(Principal(sub=args.sub, name=args.name, role=args.role), secret))

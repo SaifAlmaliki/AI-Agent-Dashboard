@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 from datetime import datetime
 
 import pytest
@@ -6,11 +7,12 @@ from sqlalchemy import insert, text
 from sqlalchemy.exc import IntegrityError
 from tests.helpers import assert_not_found_for_bad_ids
 
+from rca import cli
 from rca.core.auth import Principal
 from rca.core.errors import DomainError
 from rca.core.security import PASSWORD_ALPHABET, hash_token, verify_password
 from rca.db.app_tables import agent_browsers, agents
-from rca.domains.users import service
+from rca.domains.users import repository, service
 
 pytestmark = pytest.mark.integration
 
@@ -254,6 +256,29 @@ async def test_self_protection_messages(api_client, api_engine, admin, other_adm
     assert (deleting.status_code, deleting.json()["code"]) == (400, "self_change")
 
 
+@pytest.fixture
+def interleave(monkeypatch):
+    """Makes two requests meet right after they have counted the active admins, so a change that
+    doesn't hold the admins locked (FOR UPDATE) lets both decide on the same stale count. With the
+    lock the second request is stuck in the database and never arrives: the first gives up
+    waiting."""
+    arrived = 0
+    both = asyncio.Event()
+    locked = repository.lock_active_admin_ids
+
+    async def lock_then_wait(conn):
+        nonlocal arrived
+        ids = await locked(conn)
+        arrived += 1
+        if arrived == 2:
+            both.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(both.wait(), timeout=1.5)
+        return ids
+
+    monkeypatch.setattr(repository, "lock_active_admin_ids", lock_then_wait)
+
+
 def stale_admin() -> Principal:
     """Someone whose admin session was valid when the request started: not the target."""
     return Principal(sub="someone-else", name="Gone", role="admin", kind="session")
@@ -300,7 +325,9 @@ async def test_a_second_admin_makes_the_change_possible(api_client, api_engine, 
     assert again.status_code == 200
 
 
-async def test_concurrent_demotions_keep_one_admin(api_client, api_engine, make_user, login):
+async def test_concurrent_demotions_keep_one_admin(
+    api_client, api_engine, make_user, login, interleave
+):
     first, second = await make_user(role="admin"), await make_user(role="admin")
     headers = {"first": await login(first), "second": await login(second)}
 
@@ -315,7 +342,9 @@ async def test_concurrent_demotions_keep_one_admin(api_client, api_engine, make_
     assert (await scalar(api_engine, "SELECT count(*) FROM users WHERE role = 'admin'")) == 1
 
 
-async def test_concurrent_disables_keep_one_active_admin(api_client, api_engine, make_user, login):
+async def test_concurrent_disables_keep_one_active_admin(
+    api_client, api_engine, make_user, login, interleave
+):
     first, second = await make_user(role="admin"), await make_user(role="admin")
     headers = {"first": await login(first), "second": await login(second)}
 
@@ -514,3 +543,24 @@ def test_check_user_change_is_the_port_of_the_ts_rules():
     assert check("a", off, "delete", 1) is None
     member = service.Target(id="m", role="operator", disabled=False)
     assert check("a", member, "disable", 1) is None
+
+
+async def test_the_cli_hashes_the_password_once_for_either_path(api_engine, make_user, monkeypatch):
+    monkeypatch.setattr(cli, "_engine", lambda: api_engine)
+    hashed: list[str] = []
+    real = service.hash_password
+    monkeypatch.setattr(service, "hash_password", lambda p: hashed.append(p) or real(p))
+    existing = await make_user(role="operator")
+
+    created = await cli._create_admin(
+        "Ada", "ada@x.dev", "a long enough one", yes=False, ask=lambda _q: pytest.fail("asked")
+    )
+    assert created == "Created admin ada@x.dev." and len(hashed) == 1
+
+    hashed.clear()
+    promoted = await cli._create_admin(
+        "Ada", existing["email"], "another long one", yes=True, ask=lambda _q: pytest.fail("asked")
+    )
+    assert promoted.startswith("Promoted") and len(hashed) == 1
+    role = await scalar(api_engine, "SELECT role FROM users WHERE id = :i", i=existing["id"])
+    assert role == "admin"

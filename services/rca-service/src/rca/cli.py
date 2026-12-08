@@ -32,15 +32,13 @@ async def _create_admin(
     Returns what happened, in words."""
     engine = _engine()
     try:
-        try:
-            await service.create_admin(engine, name=name, email=email, password=password)
-        except DomainError as exc:
-            if exc.code != "email_taken":
-                raise
+        # Look first: the password is only hashed (slowly) for the path that is taken
+        if await service.email_exists(engine, email):
             if not yes and ask(PROMOTE_QUESTION).strip().lower() != "y":
                 return NOTHING_CHANGED
             await service.promote_to_admin(engine, email=email, password=password)
             return f"Promoted {email} to admin."
+        await service.create_admin(engine, name=name, email=email, password=password)
         return f"Created admin {email}."
     finally:
         await engine.dispose()

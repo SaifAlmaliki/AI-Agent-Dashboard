@@ -26,7 +26,7 @@
   `undici` (connection-time address checks), `parse5` (webpage text)
 - **Browserbase** cloud browser: `@browserbasehq/sdk` + `@browserbasehq/stagehand` pinned to 3.7.3 (v4 needs Node 22.18+ and an uploaded extension).
 - **Composio** (`@composio/core`): users' connections to 26 apps (incl. social: LinkedIn, Reddit, Instagram, Facebook, YouTube, Pinterest); agents reach them over Composio's hosted MCP (session per run). Connection state lives in Composio, not our DB.
-- **CloudHike Jobs** (`lib/jobs.ts`): the signed Jobs routes are gone; Jobs only worked with a public https URL and nothing calls them on the pilot. Background runs return in the Node-runtime tasks.
+- **CloudHike Jobs** (`lib/jobs.ts`): retired in data-access Task 5: the signed `/api/jobs/*` routes are gone and `areJobsAvailable()` is always false, so background work takes the in-process `after()` path. The local rca-jobs worker arrives in Task 12; `lib/jobs.ts` is deleted in Task 16.
 - **react-grid-layout 2.x**: the dashboard's drag/resize grid (12 cols, corner handles, collision + compaction). Its CSS isn't imported; the look is in globals.css.
 - Others: `recharts` (charts), `shiki` (syntax highlight), `next-themes`, `date-fns`, `cmdk`,
   `embla-carousel-react`, `react-day-picker`, `react-resizable-panels`, `input-otp`
@@ -97,7 +97,7 @@ app/
   dashboard/create/actions.ts        createDashboardAction({name,icon,color,template}) → insert, make active, redirect
 proxy.ts                             Next 16 proxy: not configured (no RCA_API_URL) → / (<NotConfigured>); /dashboard/* and /change-password without session cookie → /sign-in (optimistic); refreshes the cookie's 7-day maxAge
 db/
-  index.ts                           `db` = drizzle(postgres-js, schema), created on first use ; re-exports schema
+  index.ts                           `db` = drizzle(postgres-js, schema), created on first use; re-exports schema
   schema.ts                          public.users(id text = generated uuid, name, email unique (lowercased), image, passwordHash (scrypt), role operator|engineer|admin,
                                      mustChangePassword, disabledAt, failedSignIns, lockedUntil, createdAt, updatedAt, lastSignInAt),
                                      sessions(id = SHA-256 of the cookie token, userId→users.id cascade, createdAt, expiresAt),
@@ -133,7 +133,7 @@ lib/
   agent-tasks.ts                     startAgentTask, claimTask, finishTask (also adds the result to the chat), getAgentTasks (background tasks on CloudHike Jobs)
   agent-messages.ts                  Saved conversation: saveUserMessage, saveAgentReply, saveTaskMessage, getMessagePage (10 at a time; strips tokens and work logs),
                                      getModelHistory (latest 50 messages / 200k chars), claimApproval, recordApprovalResult, clearConversation
-  jobs.ts                            CloudHike Jobs client: areJobsAvailable, startJobRun, getJobRun, createJobSchedule, setJobScheduleEnabled, deleteJobSchedule, verifyJobSignature
+  jobs.ts (+test)                    CloudHike Jobs client (retired; `areJobsAvailable` is always false, deleted in Task 16): areJobsAvailable, startJobRun, getJobRun, createJobSchedule, setJobScheduleEnabled, deleteJobSchedule, verifyJobSignature
   schedules/rule.ts                  Client-safe: ScheduleRule (once, interval, daily, weekly, monthly), scheduleRuleSchema, cronsFor, nextRunAfter, ruleProblem, describeRule, defaultWidgetRule (twice a day around 8 and 18), view types
   schedules/input.ts                 scheduleEditsSchema (what the form sends; never the brief's privacy)
   schedules/permissions.ts           Client-safe: what a run may send or change without asking. narrowPermissions (the form can't add), checkScheduledAction (enforced in app_run_action: confirmed action only, destination forced, stray recipients refused, no repeats, cap per run), cleanFixedArguments

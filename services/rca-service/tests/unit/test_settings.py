@@ -33,7 +33,10 @@ def test_database_url_is_built_from_the_api_password(monkeypatch):
     monkeypatch.delenv("DB_HOST", raising=False)
     monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)
     monkeypatch.setenv("BLYZK_API_PASSWORD", "pw")
-    assert Settings(_env_file=None).RCA_DATABASE_URL == "postgresql+asyncpg://blyzk_api:pw@db:5432/blyzk"
+    assert (
+        Settings(_env_file=None).RCA_DATABASE_URL
+        == "postgresql+asyncpg://blyzk_api:pw@db:5432/blyzk"
+    )
     monkeypatch.setenv("DB_HOST", "127.0.0.1")
     assert (
         Settings(_env_file=None).RCA_DATABASE_URL
