@@ -217,7 +217,7 @@ class DetectWorker:
             log.info("detect_stopped", **self.stats)
 
     async def _catch_up(self) -> None:
-        self._caught_up = await catch_up(
+        replayed = await catch_up(
             self._pipeline,
             self._store,
             self._derived,
@@ -225,6 +225,8 @@ class DetectWorker:
             datetime.now(UTC),
             self._write_changes,
         )
+        self._caught_up = replayed.events
+        self._event_errors += replayed.errors
         if self._clock.mode == "replay" and self._catch_up_clock.observed:
             self._clock.observe(self._catch_up_clock.now())
         self._pipeline.use_clock(self._clock)
@@ -349,7 +351,7 @@ async def recompute_command(
         f"stacker {stacker} {start.isoformat()} .. {end.isoformat()}: "
         f"stops={report.stops} short={report.short} incidents={report.incidents} "
         f"anomalies={report.anomalies} dismissals_kept={report.dismissals_kept} "
-        f"dismissals_dropped={report.dismissals_dropped}"
+        f"dismissals_dropped={report.dismissals_dropped} event_errors={report.event_errors}"
     )
     return 0
 

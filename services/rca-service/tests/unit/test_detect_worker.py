@@ -7,6 +7,7 @@ import pytest
 from structlog.testing import capture_logs
 from tests.fixtures.derived_rows import (
     all_incidents,
+    fail_once,
     row_counts,
     run_catch_up,
 )
@@ -367,3 +368,17 @@ async def test_events_buffered_during_catch_up_are_dropped_oldest_first(make_wor
 
     assert worker.stats["buffer_dropped"] == 3
     assert [e.items[0].timestamp for e in worker._buffer] == [at(3), at(4)]
+
+
+async def test_a_poison_event_in_the_store_is_counted_and_catch_up_goes_on(
+    make_worker, store, derived, monkeypatch
+):
+    await store.write(scripted_fault())
+    worker = make_worker()
+    fail_once(monkeypatch, worker._pipeline, "feed")
+
+    async with running(worker):
+        await eventually(lambda: worker.stats["caught_up"] == len(scripted_fault()))
+        await eventually(lambda: all_incidents(derived))
+
+    assert worker.stats["event_errors"] == 1

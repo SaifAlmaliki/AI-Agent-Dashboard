@@ -1,6 +1,10 @@
 import pytest
+from structlog.testing import capture_logs
 from tests.fixtures.derived_rows import (
+    LATER,
     all_incidents,
+    fail_once,
+    new_pipeline,
     row_counts,
     run_catch_up,
     snapshot,
@@ -10,9 +14,9 @@ from tests.fixtures.derived_rows import (
 from tests.fixtures.stacker_events import at, batch, packml, point, scripted_fault
 
 from rca.core.lock import InMemoryWriterLock
-from rca.detect.pipeline import DerivedChanges
+from rca.detect.pipeline import DerivedChanges, DetectPipeline
 from rca.ingest.derived_memory import InMemoryDerivedStore
-from rca.workers.detect_replay import RecomputeReport, recompute
+from rca.workers.detect_replay import RecomputeReport, catch_up, recompute, store_changes
 
 # A stop 0..45 with an alarm and an anomaly, a second stop 1000..1060, data until 3000.
 EVENTS = [*scripted_fault(), packml(2, 1000), packml(6, 1060), batch(point("x", 1.0, at(3000)))]
@@ -175,3 +179,35 @@ async def test_recompute_only_touches_its_range(template, store, derived, replay
 
     assert report.incidents == 1
     assert unstamped(await all_incidents(derived)) == unstamped(before)
+
+
+async def test_a_failing_event_is_counted_and_skipped_while_catching_up(
+    template, store, derived, monkeypatch
+):
+    await store.write(scripted_fault())
+    pipeline = new_pipeline(template)
+    fail_once(monkeypatch, pipeline, "feed")
+
+    async def write(changes: DerivedChanges) -> None:
+        await store_changes(derived, changes)
+
+    with capture_logs() as logs:
+        result = await catch_up(pipeline, store, derived, pipeline.stackers, LATER, write)
+
+    assert (result.events, result.errors) == (len(scripted_fault()), 1)
+    assert len(await all_incidents(derived)) == 1
+    [failed] = [e for e in logs if e["event"] == "detect_event_failed"]
+    assert failed["at"] and "bad event" in failed["error"]
+
+
+async def test_recompute_reports_the_events_it_had_to_skip(
+    template, store, derived, replay_settings, monkeypatch
+):
+    await store.write(scripted_fault())
+    fail_once(monkeypatch, DetectPipeline, "feed", on_call=3)
+
+    report = await recompute(
+        replay_settings, template, store, derived, InMemoryWriterLock(), 7, at(-200), at(300)
+    )
+
+    assert report.event_errors == 1 and report.incidents == 1

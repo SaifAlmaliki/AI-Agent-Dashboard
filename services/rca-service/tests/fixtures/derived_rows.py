@@ -64,4 +64,20 @@ async def run_catch_up(template, store, derived, write=None, now=LATER) -> int:
         await store_changes(derived, changes)
 
     pipeline = new_pipeline(template)
-    return await catch_up(pipeline, store, derived, pipeline.stackers, now, write or default_write)
+    result = await catch_up(
+        pipeline, store, derived, pipeline.stackers, now, write or default_write
+    )
+    return result.events
+
+
+def fail_once(monkeypatch, target, name: str, on_call: int = 3):
+    real = getattr(target, name)
+    calls = []
+
+    def flaky(*args):
+        calls.append(args)
+        if len(calls) == on_call:
+            raise ValueError("bad event")
+        return real(*args)
+
+    monkeypatch.setattr(target, name, flaky)

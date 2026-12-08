@@ -5,8 +5,10 @@ exactly as the live ticker does, so replayed results match what operators saw.""
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
+
+import structlog
 
 from rca.core.clock import SourceClock
 from rca.core.lock import LOCK_BUSY_MESSAGE, Lock, WriterLockBusy
@@ -24,6 +26,8 @@ REPLAY_TICK = timedelta(seconds=5)
 STORED_STOPS_LIMIT = 100_000
 _MICROSECOND = timedelta(microseconds=1)
 
+log = structlog.get_logger()
+
 WriteChanges = Callable[[DerivedChanges], Awaitable[Any]]
 Guard = Callable[[Callable[[], Awaitable[Any]], str], Awaitable[bool]]
 Seeds = list[tuple[Incident, list[Stop]]]
@@ -37,6 +41,12 @@ class RecomputeReport:
     anomalies: int
     dismissals_kept: int
     dismissals_dropped: int
+    event_errors: int = 0
+
+
+class ReplayResult(NamedTuple):
+    events: int
+    errors: int
 
 
 async def _direct(op: Callable[[], Awaitable[Any]], _what: str) -> bool:
@@ -80,16 +90,30 @@ async def _replay(
     write: WriteChanges,
     *,
     until: datetime | None = None,
-) -> int:
+) -> ReplayResult:
     """Feeds stored events in order and ticks the pipeline every 5 s of event time (before the
-    event that crosses the tick), up to `until` once the events run out."""
+    event that crosses the tick), up to `until` once the events run out. An event the pipeline
+    cannot take is logged, counted and skipped, so one bad stored event cannot keep rca-detect
+    from starting; a failing `write` is not caught."""
     clock = pipeline.clock
     if clock.mode != "replay":
         raise ValueError("replaying stored events needs an event-driven (replay-mode) clock")
     next_tick: datetime | None = None
-    count = 0
+    count = errors = 0
 
-    async def emit(changes: DerivedChanges) -> None:
+    async def run(step: Callable[[], DerivedChanges], at: datetime | None) -> None:
+        nonlocal errors
+        try:
+            changes = step()
+        except Exception as exc:
+            errors += 1
+            log.error(
+                "detect_event_failed",
+                at=None if at is None else at.isoformat(),
+                error=repr(exc),
+                exc_info=exc,
+            )
+            return
         if not changes.empty:
             await write(changes)
 
@@ -97,7 +121,7 @@ async def _replay(
         nonlocal next_tick
         while next_tick is not None and next_tick <= limit:
             clock.observe(next_tick)
-            await emit(pipeline.tick())
+            await run(pipeline.tick, next_tick)
             next_tick += REPLAY_TICK
 
     async for event in events:
@@ -106,11 +130,11 @@ async def _replay(
             if next_tick is None:
                 next_tick = at + REPLAY_TICK
             await tick_to(at)
-        await emit(pipeline.feed(event))
+        await run(lambda event=event: pipeline.feed(event), at)
         count += 1
     if until is not None:
         await tick_to(until)
-    return count
+    return ReplayResult(count, errors)
 
 
 async def _load_seeds(
@@ -181,18 +205,18 @@ async def catch_up(
     stackers: list[int],
     now: datetime,
     write: WriteChanges,
-) -> int:
+) -> ReplayResult:
     """Replays what the stored events say happened since each stacker's latest stored stop (10 min
     before it; an hour before its last event when it has none) and `write`s every change. Returns
-    the number of events replayed. The pipeline needs an event-driven clock; its emit window is
-    reopened afterwards."""
+    the number of events replayed and of those skipped as failing. The pipeline needs an
+    event-driven clock; its emit window is reopened afterwards."""
     starts: dict[int, datetime] = {}
     for stacker in stackers:
         start = await _emit_start(store, derived, stacker)
         if start is not None:
             starts[stacker] = start
     if not starts:
-        return 0
+        return ReplayResult(0, 0)
     replay_start = min(starts.values()) - PRE_ROLL
     upto = now + _MICROSECOND
     for stacker, emit_from in starts.items():
@@ -228,9 +252,10 @@ async def recompute(
     end: datetime,
 ) -> RecomputeReport:
     """Deletes the stacker's derived rows that started in [start, end) and rebuilds them from the
-    stored events (also those after `end`, so nothing is left half-open). Dismissed incidents are seeded with their stored stops (read before the delete),
-    so they come back with the same id, dismissal and stops; one the new run no longer produces is
-    dropped. Nothing is published on the bus."""
+    stored events (also those after `end`, so nothing is left half-open). Dismissed incidents are
+    seeded with their stored stops (read before the delete), so they come back with the same id,
+    dismissal and stops; one the new run no longer produces is dropped. Nothing is published on
+    the bus."""
     if not await lock.acquire():
         raise WriterLockBusy(LOCK_BUSY_MESSAGE)
     try:
@@ -259,7 +284,7 @@ async def recompute(
         last_seen = (await store.latest_state_inputs(stacker)).last_seen
         horizon = end if last_seen is None else max(end, last_seen + _MICROSECOND)
         events = store.iter_events([stacker], replay_start, horizon)
-        await _replay(pipeline, events, write, until=last_seen)
+        replayed = await _replay(pipeline, events, write, until=last_seen)
         kept = 0
         for incident in dismissed:
             stored = await derived.get_incident(incident.id)
@@ -272,6 +297,7 @@ async def recompute(
             anomalies=sum(start <= a.started_at < end for a in rebuilt.anomalies.values()),
             dismissals_kept=kept,
             dismissals_dropped=len(dismissed) - kept,
+            event_errors=replayed.errors,
         )
     finally:
         await lock.release()
