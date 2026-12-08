@@ -81,6 +81,11 @@ class IgnoreSpec(BaseModel):
     patterns: tuple[str, ...] = ()
     numbers: tuple[int, ...] = ()
 
+    def matches(self, alert_number: int, text: str) -> bool:
+        return alert_number in self.numbers or any(
+            re.search(p, text, re.IGNORECASE) for p in self.patterns
+        )
+
 
 class ZScoreParams(BaseModel):
     model_config = ConfigDict(frozen=True)

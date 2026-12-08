@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import datetime
 
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
-from rca.core.template import StackerTemplate
+from rca.core.template import IgnoreSpec, StackerTemplate
 from rca.ingest.store import (
     EPOCH,
     Series,
@@ -91,8 +91,15 @@ class InMemoryStore:
             for tag in dict.fromkeys(tags)
         ]
 
-    def _alarms_between(self, start: datetime, end: datetime) -> list[AlarmEvent]:
-        return [a for a in self._alarms.values() if start <= a.timestamp < end]
+    def _alarms_between(
+        self, start: datetime, end: datetime, exclude: IgnoreSpec | None = None
+    ) -> list[AlarmEvent]:
+        return [
+            a
+            for a in self._alarms.values()
+            if start <= a.timestamp < end
+            and (exclude is None or not exclude.matches(a.alert_number, a.text))
+        ]
 
     async def alarms(
         self,
@@ -101,30 +108,46 @@ class InMemoryStore:
         end: datetime,
         alert_type: str | None,
         limit: int,
+        *,
+        station: str | None = None,
+        text: str | None = None,
+        exclude: IgnoreSpec | None = None,
     ) -> list[AlarmEvent]:
+        needle = None if text is None else text.lower()
         rows = [
             a
-            for a in self._alarms_between(start, end)
+            for a in self._alarms_between(start, end, exclude)
             if (stacker is None or a.stacker == stacker)
             and (alert_type is None or a.alert_type == alert_type)
+            and (station is None or a.station == station)
+            and (needle is None or needle in a.text.lower())
         ]
         rows.sort(key=lambda a: (a.alert_number, a.event_id, a.state))
         rows.sort(key=lambda a: a.timestamp, reverse=True)
         return rows[:limit]
 
-    async def alarm_counts_per_stacker(self, start: datetime, end: datetime) -> dict[int, int]:
+    async def alarm_counts_per_stacker(
+        self, start: datetime, end: datetime, *, exclude: IgnoreSpec | None = None
+    ) -> dict[int, int]:
         counts: dict[int, int] = defaultdict(int)
-        for alarm in self._alarms_between(start, end):
+        for alarm in self._alarms_between(start, end, exclude):
             if alarm.state == "active":
                 counts[alarm.stacker] += 1
         return dict(sorted(counts.items()))
 
     async def top_alarms(
-        self, stacker: int, start: datetime, end: datetime, limit: int, buckets: int
+        self,
+        stacker: int,
+        start: datetime,
+        end: datetime,
+        limit: int,
+        buckets: int,
+        *,
+        exclude: IgnoreSpec | None = None,
     ) -> list[TopAlarm]:
         start_us, span_us = epoch_us(start), epoch_us(end) - epoch_us(start)
         activations: dict[int, list[AlarmEvent]] = defaultdict(list)
-        for alarm in self._alarms_between(start, end):
+        for alarm in self._alarms_between(start, end, exclude):
             if alarm.stacker == stacker and alarm.state == "active":
                 activations[alarm.alert_number].append(alarm)
         ranked = sorted(activations.items(), key=lambda item: (-len(item[1]), item[0]))

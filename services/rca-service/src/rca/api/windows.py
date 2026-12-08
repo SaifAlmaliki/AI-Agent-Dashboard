@@ -30,3 +30,11 @@ def resolve_window(
     if end - start > MAX_FIXED_WINDOW:
         raise HTTPException(422, detail="the window may be at most 30 days")
     return start, end
+
+
+def window_before(
+    runtime: Runtime, hours: int, before: datetime | None = None
+) -> tuple[datetime, datetime]:
+    """The last `hours` up to the source clock now, ended earlier at the paging cursor `before`."""
+    start, end = runtime.window(hours)
+    return start, end if before is None else min(before, end)

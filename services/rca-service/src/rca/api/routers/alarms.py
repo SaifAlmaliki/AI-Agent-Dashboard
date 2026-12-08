@@ -1,16 +1,20 @@
+from datetime import timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import AwareDatetime
 
 from rca.api.deps import RuntimeDep
-from rca.api.schemas import StackerAlarmCount
-from rca.api.windows import StackerFilter
-from rca.core.models import AlarmEvent
+from rca.api.schemas import JournalAlarm, StackerAlarmCount
+from rca.api.windows import StackerFilter, window_before
 from rca.ingest.store import TopAlarm
 
 router = APIRouter()
 
 Hours = Annotated[int, Query(ge=1, le=168, description="Window ending at the source clock now")]
+
+MICROSECOND = timedelta(microseconds=1)
+MAX_TIED_ROWS = 10_000
 
 
 @router.get("/alarms")
@@ -19,17 +23,54 @@ async def list_alarms(
     stacker: StackerFilter = None,
     hours: Hours = 24,
     type: Literal["alarm", "warning", "info"] | None = None,
+    station: Annotated[str | None, Query(min_length=1, max_length=20)] = None,
+    q: Annotated[
+        str | None,
+        Query(
+            min_length=1, max_length=200, description="Case-insensitive text contained in the alarm"
+        ),
+    ] = None,
+    include_ignored: Annotated[
+        bool, Query(description="Also alarms on the ignore list, flagged `ignored`")
+    ] = True,
+    before: Annotated[
+        AwareDatetime | None, Query(description="Paging cursor: only alarms older than this")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
-) -> list[AlarmEvent]:
-    start, end = runtime.window(hours)
-    return await runtime.store.alarms(stacker, start, end, type, limit)
+) -> list[JournalAlarm]:
+    """Newest first. A full page also carries every further alarm stamped like its last row, so
+    asking again with `before` = that timestamp loses none."""
+    start, end = window_before(runtime, hours, before)
+    template = runtime.template
+    filters = {
+        "station": station,
+        "text": q,
+        "exclude": None if include_ignored else template.ignore_spec,
+    }
+    page = await runtime.store.alarms(stacker, start, end, type, limit, **filters)
+    if len(page) == limit:
+        last = page[-1].timestamp
+        tied = await runtime.store.alarms(
+            stacker, last, last + MICROSECOND, type, MAX_TIED_ROWS, **filters
+        )
+        page = [a for a in page if a.timestamp > last] + tied
+    journal = []
+    for alarm in page:
+        reason = template.ignore_reason(alarm.alert_number, alarm.text)
+        journal.append(
+            JournalAlarm(**alarm.model_dump(), ignored=reason is not None, ignore_reason=reason)
+        )
+    return journal
 
 
 @router.get("/alarms/per-stacker")
 async def alarms_per_stacker(runtime: RuntimeDep, hours: Hours = 24) -> list[StackerAlarmCount]:
-    """Activations in the window, one entry per overview stacker (0 when it had none)."""
+    """Activations in the window, one entry per overview stacker (0 when it had none).
+    Alarms on the ignore list are not counted."""
     start, end = runtime.window(hours)
-    counts = await runtime.store.alarm_counts_per_stacker(start, end)
+    counts = await runtime.store.alarm_counts_per_stacker(
+        start, end, exclude=runtime.template.ignore_spec
+    )
     return [
         StackerAlarmCount(stacker=n, count=counts.get(n, 0))
         for n in runtime.stackers_in(runtime.overview_scope)
@@ -46,10 +87,13 @@ async def top_alarms(
     limit: Annotated[int, Query(ge=1, le=20)] = 5,
     buckets: Annotated[int, Query(ge=1, le=96)] = 24,
 ) -> list[TopAlarm]:
+    """The most frequent alarms; those on the ignore list are left out."""
     if stacker is None:
         rca_stackers = runtime.stackers_in(runtime.rca_scope)
         if not rca_stackers:
             raise HTTPException(422, detail="no stacker is in the RCA scope")
         stacker = rca_stackers[0]
     start, end = runtime.window(hours)
-    return await runtime.store.top_alarms(stacker, start, end, limit, buckets)
+    return await runtime.store.top_alarms(
+        stacker, start, end, limit, buckets, exclude=runtime.template.ignore_spec
+    )

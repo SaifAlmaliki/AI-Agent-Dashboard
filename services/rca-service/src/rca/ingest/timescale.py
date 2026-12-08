@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
-from rca.core.template import StackerTemplate
+from rca.core.template import IgnoreSpec, StackerTemplate
 from rca.ingest.store import (
     EPOCH,
     Series,
@@ -20,6 +20,8 @@ from rca.ingest.store import (
     ordered_events,
     split_value,
 )
+
+_sql = text  # `alarms()` has a `text` parameter that shadows the function
 
 PING_TIMEOUT_S = 2
 EVENT_CHUNK = timedelta(minutes=10)
@@ -123,6 +125,18 @@ def _point(row: Mapping[str, Any]) -> TagPoint:
         source=row["source"],
         raw_key=row["raw_key"],
         clock_skew=row["clock_skew"],
+    )
+
+
+def _not_ignored(exclude: IgnoreSpec | None) -> tuple[str, dict[str, Any]]:
+    """SQL condition and bind parameters that drop alarms the ignore list matches; the patterns
+    are the same ones Python `re` uses in the memory store (see `AlarmIgnoreRule`)."""
+    if exclude is None or not (exclude.patterns or exclude.numbers):
+        return "TRUE", {}
+    return (
+        "NOT (alert_number = ANY(CAST(:ignore_numbers AS int[]))"
+        " OR text ~* ANY(CAST(:ignore_patterns AS text[])))",
+        {"ignore_numbers": list(exclude.numbers), "ignore_patterns": list(exclude.patterns)},
     )
 
 
@@ -289,16 +303,25 @@ class TimescaleStore:
         end: datetime,
         alert_type: str | None,
         limit: int,
+        *,
+        station: str | None = None,
+        text: str | None = None,
+        exclude: IgnoreSpec | None = None,
     ) -> list[AlarmEvent]:
+        not_ignored, ignore_params = _not_ignored(exclude)
         async with self._engine.connect() as conn:
             rows = await conn.execute(
-                text(
+                _sql(
                     f"""
                     SELECT {_ALARM_COLUMNS}
                     FROM {ALARM_EVENTS}
                     WHERE time >= :start AND time < :end
                       AND (CAST(:stacker AS int) IS NULL OR stacker = :stacker)
                       AND (CAST(:alert_type AS text) IS NULL OR alert_type = :alert_type)
+                      AND (CAST(:station AS text) IS NULL OR station = :station)
+                      AND (CAST(:q AS text) IS NULL
+                           OR position(lower(CAST(:q AS text)) in lower(text)) > 0)
+                      AND {not_ignored}
                     ORDER BY time DESC, alert_number, event_id COLLATE "C", state
                     LIMIT :limit
                     """
@@ -308,32 +331,49 @@ class TimescaleStore:
                     "end": end,
                     "stacker": stacker,
                     "alert_type": alert_type,
+                    "station": station,
+                    "q": text,
                     "limit": limit,
+                    **ignore_params,
                 },
             )
             return [_alarm(r._mapping) for r in rows]
 
-    async def alarm_counts_per_stacker(self, start: datetime, end: datetime) -> dict[int, int]:
+    async def alarm_counts_per_stacker(
+        self, start: datetime, end: datetime, *, exclude: IgnoreSpec | None = None
+    ) -> dict[int, int]:
+        not_ignored, ignore_params = _not_ignored(exclude)
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 text(
                     f"""
                     SELECT stacker, count(*) AS n
                     FROM {ALARM_EVENTS}
-                    WHERE state = 'active' AND time >= :start AND time < :end
+                    WHERE state = 'active' AND time >= :start AND time < :end AND {not_ignored}
                     GROUP BY stacker
                     ORDER BY stacker
                     """
                 ),
-                {"start": start, "end": end},
+                {"start": start, "end": end, **ignore_params},
             )
             return {r.stacker: r.n for r in rows}
 
     async def top_alarms(
-        self, stacker: int, start: datetime, end: datetime, limit: int, buckets: int
+        self,
+        stacker: int,
+        start: datetime,
+        end: datetime,
+        limit: int,
+        buckets: int,
+        *,
+        exclude: IgnoreSpec | None = None,
     ) -> list[TopAlarm]:
-        window = {"stacker": stacker, "start": start, "end": end}
-        where = "stacker = :stacker AND state = 'active' AND time >= :start AND time < :end"
+        not_ignored, ignore_params = _not_ignored(exclude)
+        window = {"stacker": stacker, "start": start, "end": end, **ignore_params}
+        where = (
+            "stacker = :stacker AND state = 'active' AND time >= :start AND time < :end"
+            f" AND {not_ignored}"
+        )
         async with self._engine.connect() as conn:
             ranked = (
                 await conn.execute(

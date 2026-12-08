@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
-from rca.core.models import Anomaly, Incident, StackerState, Stop
+from rca.core.models import AlarmEvent, Anomaly, Incident, StackerState, Stop
 from rca.detect.timeline import TimelineItem
 from rca.ingest.store import TagInfo
 
@@ -56,6 +56,11 @@ class StackerDetail(_Out):
 class StackerAlarmCount(_Out):
     stacker: int
     count: int
+
+
+class JournalAlarm(AlarmEvent):
+    ignored: bool
+    ignore_reason: str | None
 
 
 class IncidentDetail(_Out):

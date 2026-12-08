@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from rca.core.models import AlarmEvent, ModeEvent, TagBatch, TagPoint
+from rca.core.template import IgnoreSpec
 from rca.ingest.memory import InMemoryStore
 from rca.ingest.store import TimeSeriesStore
 
@@ -213,6 +214,98 @@ async def test_alarms_newest_first_with_filters(store):
     assert everything[0] == alarm(
         2, BASE + timedelta(minutes=5), alert_type="warning", event_id="b"
     )
+
+
+# The shipped ignore list against texts both regex engines must classify the same way (Python
+# `re.I` in the memory store, PostgreSQL `~*` in Timescale).
+IGNORED_TEXTS = [
+    "Duplex detection not enabled",
+    "DUPLEX DETECTION NOT ENABLED on station E",
+    "Double-sheet detection not enabled",
+    "Double sheet detection not active",
+    "Camera not on",
+    "Camera is not turned on/check cabling",
+    "Camera not running automatically",
+    "Machine not in auto operation",
+    "Machine is not in automatic operation",
+]
+KEPT_TEXTS = [
+    "Duplex detection enabled",
+    "Doublesheet detection not enabled",
+    "Camera not online",
+    "Camera not on.",
+    "Camera is on",
+    "Machine not in manual operation",
+    "Separator tension too high",
+]
+
+
+async def test_alarms_exclude_patterns_and_numbers(store, template):
+    end = BASE + timedelta(hours=2)
+    texts = [*IGNORED_TEXTS, *KEPT_TEXTS]
+    await store.write(
+        [
+            alarm(1000 + i, BASE + timedelta(minutes=i + 1), text=t, event_id=f"t{i}")
+            for i, t in enumerate(texts)
+        ]
+        + [
+            alarm(51176, BASE + timedelta(minutes=50), text="Cutter jam", event_id="n1"),
+            alarm(60000, BASE + timedelta(minutes=51), text="Cutter jam", event_id="n2"),
+        ]
+    )
+    spec = template.ignore_spec
+    kept = {1000 + i for i, t in enumerate(texts) if t in KEPT_TEXTS}
+
+    left = await store.alarms(None, BASE, end, None, 100, exclude=spec)
+    assert {a.alert_number for a in left} == kept | {51176, 60000}
+    assert len(await store.alarms(None, BASE, end, None, 100)) == len(texts) + 2
+
+    numbered = spec.model_copy(update={"numbers": (60000,)})
+    left = await store.alarms(None, BASE, end, None, 100, exclude=numbered)
+    assert {a.alert_number for a in left} == kept | {51176}
+    unfiltered = await store.alarms(None, BASE, end, None, 100)
+    assert await store.alarms(None, BASE, end, None, 100, exclude=IgnoreSpec()) == unfiltered
+
+    counts = await store.alarm_counts_per_stacker(BASE, end, exclude=spec)
+    assert counts == {7: len(kept) + 2}
+    top = await store.top_alarms(7, BASE, end, 100, 4, exclude=spec)
+    assert {t.alert_number for t in top} == kept | {51176, 60000}
+
+
+async def test_alarms_text_is_literal(store):
+    end = BASE + timedelta(hours=2)
+    await store.write(
+        [
+            alarm(1, BASE + timedelta(minutes=1), text="Tank level 50% low", event_id="a"),
+            alarm(2, BASE + timedelta(minutes=2), text="Tank level 500 low", event_id="b"),
+            alarm(3, BASE + timedelta(minutes=3), text="Valve a_b stuck", event_id="c"),
+            alarm(4, BASE + timedelta(minutes=4), text="Valve axb stuck", event_id="d"),
+            alarm(5, BASE + timedelta(minutes=5), text=r"Path C:\temp (x)", event_id="e"),
+        ]
+    )
+
+    async def numbers(q: str) -> list[int]:
+        found = await store.alarms(None, BASE, end, None, 10, text=q)
+        return sorted(a.alert_number for a in found)
+
+    assert await numbers("50%") == [1]
+    assert await numbers("a_b") == [3]
+    assert await numbers("LEVEL") == [1, 2]
+    assert await numbers("c:\\temp (x)") == [5]
+    assert await numbers("nothing like it") == []
+
+
+async def test_alarms_filter_by_station_and_compose(store):
+    end = BASE + timedelta(hours=2)
+    await store.write(
+        [
+            alarm(1, BASE + timedelta(minutes=1), station="E", text="Jam", event_id="a"),
+            alarm(2, BASE + timedelta(minutes=2), station="C", text="Jam again", event_id="b"),
+            alarm(3, BASE + timedelta(minutes=3), station="C", text="Other", event_id="c"),
+        ]
+    )
+    found = await store.alarms(None, BASE, end, None, 10, station="C", text="jam")
+    assert [a.alert_number for a in found] == [2]
 
 
 async def test_list_tags_has_last_value(store):

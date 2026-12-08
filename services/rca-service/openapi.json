@@ -502,6 +502,102 @@
         "title": "IncidentMessage",
         "type": "object"
       },
+      "JournalAlarm": {
+        "properties": {
+          "alert_number": {
+            "title": "Alert Number",
+            "type": "integer"
+          },
+          "alert_type": {
+            "enum": [
+              "alarm",
+              "warning",
+              "info"
+            ],
+            "title": "Alert Type",
+            "type": "string"
+          },
+          "asset_path": {
+            "title": "Asset Path",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "ignore_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ignore Reason"
+          },
+          "ignored": {
+            "title": "Ignored",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "alarm",
+            "default": "alarm",
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "mqtt",
+              "opcua",
+              "replay"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stacker": {
+            "title": "Stacker",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "reset"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "station": {
+            "title": "Station",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_path",
+          "stacker",
+          "station",
+          "alert_number",
+          "alert_type",
+          "text",
+          "state",
+          "timestamp",
+          "event_id",
+          "source",
+          "ignored",
+          "ignore_reason"
+        ],
+        "title": "JournalAlarm",
+        "type": "object"
+      },
       "LaggedMessage": {
         "properties": {
           "dropped": {
@@ -1481,6 +1577,7 @@
   "paths": {
     "/v1/alarms": {
       "get": {
+        "description": "Newest first. A full page also carries every further alarm stamped like its last row, so\nasking again with `before` = that timestamp loses none.",
         "operationId": "list_alarms_v1_alarms_get",
         "parameters": [
           {
@@ -1539,6 +1636,75 @@
           },
           {
             "in": "query",
+            "name": "station",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Station"
+            }
+          },
+          {
+            "description": "Case-insensitive text contained in the alarm",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive text contained in the alarm",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Also alarms on the ignore list, flagged `ignored`",
+            "in": "query",
+            "name": "include_ignored",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Also alarms on the ignore list, flagged `ignored`",
+              "title": "Include Ignored",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Paging cursor: only alarms older than this",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Paging cursor: only alarms older than this",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -1556,7 +1722,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/AlarmEvent"
+                    "$ref": "#/components/schemas/JournalAlarm"
                   },
                   "title": "Response List Alarms V1 Alarms Get",
                   "type": "array"
@@ -1586,7 +1752,7 @@
     },
     "/v1/alarms/per-stacker": {
       "get": {
-        "description": "Activations in the window, one entry per overview stacker (0 when it had none).",
+        "description": "Activations in the window, one entry per overview stacker (0 when it had none).\nAlarms on the ignore list are not counted.",
         "operationId": "alarms_per_stacker_v1_alarms_per_stacker_get",
         "parameters": [
           {
@@ -1640,6 +1806,7 @@
     },
     "/v1/alarms/top": {
       "get": {
+        "description": "The most frequent alarms; those on the ignore list are left out.",
         "operationId": "top_alarms_v1_alarms_top_get",
         "parameters": [
           {

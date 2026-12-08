@@ -5,7 +5,7 @@ from typing import Protocol, runtime_checkable
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
-from rca.core.template import StackerTemplate
+from rca.core.template import IgnoreSpec, StackerTemplate
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MICROSECOND = timedelta(microseconds=1)
@@ -84,12 +84,28 @@ class TimeSeriesStore(Protocol):
         end: datetime,
         alert_type: str | None,
         limit: int,
-    ) -> list[AlarmEvent]: ...
+        *,
+        station: str | None = None,
+        text: str | None = None,
+        exclude: IgnoreSpec | None = None,
+    ) -> list[AlarmEvent]:
+        """Newest first. `text` is a case-insensitive literal substring; `exclude` drops alarms
+        whose number or text the ignore list matches."""
+        ...
 
-    async def alarm_counts_per_stacker(self, start: datetime, end: datetime) -> dict[int, int]: ...
+    async def alarm_counts_per_stacker(
+        self, start: datetime, end: datetime, *, exclude: IgnoreSpec | None = None
+    ) -> dict[int, int]: ...
 
     async def top_alarms(
-        self, stacker: int, start: datetime, end: datetime, limit: int, buckets: int
+        self,
+        stacker: int,
+        start: datetime,
+        end: datetime,
+        limit: int,
+        buckets: int,
+        *,
+        exclude: IgnoreSpec | None = None,
     ) -> list[TopAlarm]: ...
 
     async def latest_state_inputs(self, stacker: int) -> StateInputs: ...

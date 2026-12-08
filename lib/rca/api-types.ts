@@ -11,7 +11,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Alarms */
+        /**
+         * List Alarms
+         * @description Newest first. A full page also carries every further alarm stamped like its last row, so
+         *     asking again with `before` = that timestamp loses none.
+         */
         get: operations["list_alarms_v1_alarms_get"];
         put?: never;
         post?: never;
@@ -31,6 +35,7 @@ export interface paths {
         /**
          * Alarms Per Stacker
          * @description Activations in the window, one entry per overview stacker (0 when it had none).
+         *     Alarms on the ignore list are not counted.
          */
         get: operations["alarms_per_stacker_v1_alarms_per_stacker_get"];
         put?: never;
@@ -48,7 +53,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Top Alarms */
+        /**
+         * Top Alarms
+         * @description The most frequent alarms; those on the ignore list are left out.
+         */
         get: operations["top_alarms_v1_alarms_top_get"];
         put?: never;
         post?: never;
@@ -478,6 +486,51 @@ export interface components {
              */
             type: "incident";
         };
+        /** JournalAlarm */
+        JournalAlarm: {
+            /** Alert Number */
+            alert_number: number;
+            /**
+             * Alert Type
+             * @enum {string}
+             */
+            alert_type: "alarm" | "warning" | "info";
+            /** Asset Path */
+            asset_path: string;
+            /** Event Id */
+            event_id: string;
+            /** Ignore Reason */
+            ignore_reason: string | null;
+            /** Ignored */
+            ignored: boolean;
+            /**
+             * Kind
+             * @default alarm
+             * @constant
+             */
+            kind: "alarm";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "mqtt" | "opcua" | "replay";
+            /** Stacker */
+            stacker: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "reset";
+            /** Station */
+            station: string;
+            /** Text */
+            text: string;
+            /**
+             * Timestamp
+             * Format: date-time
+             */
+            timestamp: string;
+        };
         /** LaggedMessage */
         LaggedMessage: {
             /** Dropped */
@@ -829,6 +882,13 @@ export interface operations {
                 /** @description Window ending at the source clock now */
                 hours?: number;
                 type?: ("alarm" | "warning" | "info") | null;
+                station?: string | null;
+                /** @description Case-insensitive text contained in the alarm */
+                q?: string | null;
+                /** @description Also alarms on the ignore list, flagged `ignored` */
+                include_ignored?: boolean;
+                /** @description Paging cursor: only alarms older than this */
+                before?: string | null;
                 limit?: number;
             };
             header?: never;
@@ -843,7 +903,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AlarmEvent"][];
+                    "application/json": components["schemas"]["JournalAlarm"][];
                 };
             };
             /** @description Validation Error */
