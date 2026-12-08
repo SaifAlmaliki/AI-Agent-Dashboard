@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 DETECT_LOCK_KEY = 0x52434144
+LOCK_BUSY_MESSAGE = "stop rca-detect first (docker compose stop rca-detect)"
 
 log = structlog.get_logger()
 

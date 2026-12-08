@@ -1,0 +1,274 @@
+"""Replaying stored events through a `DetectPipeline`: catch-up after a start and `recompute` of a
+past range. Replays run on an event-driven clock and tick the pipeline every 5 s of event time,
+exactly as the live ticker does, so replayed results match what operators saw."""
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+from rca.core.clock import SourceClock
+from rca.core.lock import LOCK_BUSY_MESSAGE, Lock, WriterLockBusy
+from rca.core.models import Anomaly, BusEvent, Incident, Stop, TagBatch
+from rca.core.settings import Settings
+from rca.core.template import Scope, StackerTemplate
+from rca.detect.pipeline import DerivedChanges, DetectPipeline
+from rca.ingest.derived import DerivedStore
+from rca.ingest.store import TimeSeriesStore
+
+PRE_ROLL = timedelta(minutes=30)
+EMIT_LEAD = timedelta(minutes=10)
+STATE_LOOKBACK = timedelta(hours=1)
+REPLAY_TICK = timedelta(seconds=5)
+STORED_STOPS_LIMIT = 100_000
+_MICROSECOND = timedelta(microseconds=1)
+
+WriteChanges = Callable[[DerivedChanges], Awaitable[Any]]
+Guard = Callable[[Callable[[], Awaitable[Any]], str], Awaitable[bool]]
+Seeds = list[tuple[Incident, list[Stop]]]
+
+
+@dataclass(frozen=True)
+class RecomputeReport:
+    stops: int
+    short: int
+    incidents: int
+    anomalies: int
+    dismissals_kept: int
+    dismissals_dropped: int
+
+
+async def _direct(op: Callable[[], Awaitable[Any]], _what: str) -> bool:
+    await op()
+    return True
+
+
+async def store_changes(
+    derived: DerivedStore, changes: DerivedChanges, guard: Guard = _direct
+) -> DerivedChanges:
+    """Upserts stops, then incidents, then anomalies. `guard` runs each upsert (the worker's retries
+    it) and says whether it went through. Returns what was stored, incidents as the store returned
+    them."""
+    stops = [s for s in changes.stops if await guard(lambda s=s: derived.upsert_stop(s), "stop")]
+    incidents: list[Incident] = []
+    for incident in changes.incidents:
+        stored: list[Incident] = []
+
+        async def put(incident: Incident = incident, stored: list[Incident] = stored) -> None:
+            stored.append(await derived.upsert_incident(incident))
+
+        if await guard(put, "incident"):
+            incidents.append(stored[-1])
+    anomalies = [
+        a
+        for a in changes.anomalies
+        if await guard(lambda a=a: derived.upsert_anomaly(a), "anomaly")
+    ]
+    return DerivedChanges(tuple(stops), tuple(incidents), tuple(anomalies))
+
+
+def _event_time(event: BusEvent) -> datetime | None:
+    if isinstance(event, TagBatch):
+        return max((p.timestamp for p in event.items), default=None)
+    return event.timestamp
+
+
+async def _replay(
+    pipeline: DetectPipeline,
+    events: AsyncIterator[BusEvent],
+    write: WriteChanges,
+    *,
+    until: datetime | None = None,
+) -> int:
+    """Feeds stored events in order and ticks the pipeline every 5 s of event time (before the
+    event that crosses the tick), up to `until` once the events run out."""
+    clock = pipeline.clock
+    if clock.mode != "replay":
+        raise ValueError("replaying stored events needs an event-driven (replay-mode) clock")
+    next_tick: datetime | None = None
+    count = 0
+
+    async def emit(changes: DerivedChanges) -> None:
+        if not changes.empty:
+            await write(changes)
+
+    async def tick_to(limit: datetime) -> None:
+        nonlocal next_tick
+        while next_tick is not None and next_tick <= limit:
+            clock.observe(next_tick)
+            await emit(pipeline.tick())
+            next_tick += REPLAY_TICK
+
+    async for event in events:
+        at = _event_time(event)
+        if at is not None:
+            if next_tick is None:
+                next_tick = at + REPLAY_TICK
+            await tick_to(at)
+        await emit(pipeline.feed(event))
+        count += 1
+    if until is not None:
+        await tick_to(until)
+    return count
+
+
+async def _load_seeds(
+    derived: DerivedStore,
+    stacker: int,
+    replay_start: datetime,
+    emit_from: datetime,
+    upto: datetime,
+    *,
+    keep_stops_before: datetime | None = None,
+) -> Seeds:
+    """The stored incidents (with their stored stops) the replay must know about: every dismissed
+    one in range, and the non-dismissed ones that started before `emit_from` and that the replayed
+    stops may extend: the stacker's latest, and any that a stored stop in range belongs to. Later
+    ones are re-derived, and seeding them would let them absorb earlier stops. With
+    `keep_stops_before`, a non-dismissed incident keeps only the stops that started before it (the
+    rest are about to be deleted and re-derived)."""
+    found: dict[UUID, Incident] = {}
+    latest = await derived.latest_incident(stacker, emit_from)
+    if latest is not None:
+        found[latest.id] = latest
+    for stop in await derived.stops(stacker, replay_start, upto, True, STORED_STOPS_LIMIT):
+        if stop.incident_id is None or stop.incident_id in found:
+            continue
+        incident = await derived.get_incident(stop.incident_id)
+        if incident is not None and (
+            incident.status == "dismissed" or incident.started_at < emit_from
+        ):
+            found[incident.id] = incident
+    for incident in await derived.dismissed(stacker, replay_start, upto):
+        found[incident.id] = incident
+    seeds: Seeds = []
+    for incident in sorted(found.values(), key=lambda i: i.started_at):
+        stops = await derived.stops_for_incident(incident.id)
+        if keep_stops_before is not None and incident.status != "dismissed":
+            stops = [s for s in stops if s.started_at < keep_stops_before]
+        seeds.append((incident, stops))
+    return seeds
+
+
+def _apply_seeds(
+    pipeline: DetectPipeline, seeds: Seeds, *, rewrite_dismissed: bool = False
+) -> None:
+    for incident, stops in seeds:
+        dismissed = incident.status == "dismissed"
+        if stops:
+            pipeline.seed(incident, stops, rewrite=rewrite_dismissed and dismissed)
+        elif dismissed:
+            pipeline.seed_dismissed([incident])
+
+
+async def _emit_start(
+    store: TimeSeriesStore, derived: DerivedStore, stacker: int
+) -> datetime | None:
+    latest_stop = await derived.latest_stop_start(stacker)
+    if latest_stop is None:
+        last_seen = (await store.latest_state_inputs(stacker)).last_seen
+        if last_seen is None:
+            return None
+        latest_stop = last_seen - STATE_LOOKBACK
+    return latest_stop - EMIT_LEAD
+
+
+async def catch_up(
+    pipeline: DetectPipeline,
+    store: TimeSeriesStore,
+    derived: DerivedStore,
+    stackers: list[int],
+    now: datetime,
+    write: WriteChanges,
+) -> int:
+    """Replays what the stored events say happened since each stacker's latest stored stop (10 min
+    before it; an hour before its last event when it has none) and `write`s every change. Returns
+    the number of events replayed. The pipeline needs an event-driven clock; its emit window is
+    reopened afterwards."""
+    starts: dict[int, datetime] = {}
+    for stacker in stackers:
+        start = await _emit_start(store, derived, stacker)
+        if start is not None:
+            starts[stacker] = start
+    if not starts:
+        return 0
+    replay_start = min(starts.values()) - PRE_ROLL
+    upto = now + _MICROSECOND
+    for stacker, emit_from in starts.items():
+        _apply_seeds(pipeline, await _load_seeds(derived, stacker, replay_start, emit_from, upto))
+    pipeline.set_emit_window(starts)
+    try:
+        events = store.iter_events(list(starts), replay_start, upto)
+        return await _replay(pipeline, events, write)
+    finally:
+        pipeline.set_emit_window()
+
+
+@dataclass
+class _Rebuilt:
+    stops: dict[UUID, Stop] = field(default_factory=dict)
+    incidents: dict[UUID, Incident] = field(default_factory=dict)
+    anomalies: dict[UUID, Anomaly] = field(default_factory=dict)
+
+    def add(self, stored: DerivedChanges) -> None:
+        self.stops |= {s.id: s for s in stored.stops}
+        self.incidents |= {i.id: i for i in stored.incidents}
+        self.anomalies |= {a.id: a for a in stored.anomalies}
+
+
+async def recompute(
+    settings: Settings,
+    template: StackerTemplate,
+    store: TimeSeriesStore,
+    derived: DerivedStore,
+    lock: Lock,
+    stacker: int,
+    start: datetime,
+    end: datetime,
+) -> RecomputeReport:
+    """Deletes the stacker's derived rows that started in [start, end) and rebuilds them from the
+    stored events. Dismissed incidents are seeded with their stored stops (read before the delete),
+    so they come back with the same id, dismissal and stops; one the new run no longer produces is
+    dropped. Nothing is published on the bus."""
+    if not await lock.acquire():
+        raise WriterLockBusy(LOCK_BUSY_MESSAGE)
+    try:
+        replay_start = start - PRE_ROLL
+        dismissed = await derived.dismissed(stacker, start, end)
+        seeds = await _load_seeds(
+            derived, stacker, replay_start, start, end, keep_stops_before=start
+        )
+        await derived.delete_derived(stacker, start, end)
+        pipeline = DetectPipeline(
+            template,
+            SourceClock("replay"),
+            settings.FRESHNESS_S,
+            Scope.parse(f"stacking:{stacker}"),
+            emit_from={stacker: start},
+            emit_until=end,
+        )
+        _apply_seeds(pipeline, seeds, rewrite_dismissed=True)
+        rebuilt = _Rebuilt()
+
+        async def write(changes: DerivedChanges) -> None:
+            rebuilt.add(await store_changes(derived, changes))
+
+        last_seen = (await store.latest_state_inputs(stacker)).last_seen
+        until = None if last_seen is None else min(end, last_seen)
+        await _replay(pipeline, store.iter_events([stacker], replay_start, end), write, until=until)
+        kept = 0
+        for incident in dismissed:
+            stored = await derived.get_incident(incident.id)
+            kept += stored is not None and stored.status == "dismissed"
+        stops = [s for s in rebuilt.stops.values() if start <= s.started_at < end]
+        return RecomputeReport(
+            stops=len(stops),
+            short=sum(s.short for s in stops),
+            incidents=sum(start <= i.started_at < end for i in rebuilt.incidents.values()),
+            anomalies=sum(start <= a.started_at < end for a in rebuilt.anomalies.values()),
+            dismissals_kept=kept,
+            dismissals_dropped=len(dismissed) - kept,
+        )
+    finally:
+        await lock.release()

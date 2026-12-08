@@ -23,14 +23,11 @@ from rca.ingest.derived_memory import InMemoryDerivedStore
 from rca.workers.detect import (
     DetectTaskDied,
     DetectWorker,
-    RecomputeReport,
     WriterLockBusy,
-    catch_up,
-    recompute,
     recompute_command,
     run_retention,
-    store_changes,
 )
+from rca.workers.detect_replay import RecomputeReport, catch_up, recompute, store_changes
 
 LOCK_MESSAGE = "stop rca-detect first (docker compose stop rca-detect)"
 FAR = timedelta(days=100)

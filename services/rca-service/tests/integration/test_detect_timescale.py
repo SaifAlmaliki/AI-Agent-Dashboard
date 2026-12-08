@@ -9,7 +9,8 @@ from rca.core.db import create_engine
 from rca.core.lock import DETECT_LOCK_KEY, LockLost, WriterLock
 from rca.ingest.derived_timescale import TimescaleDerivedStore
 from rca.ingest.timescale import TimescaleStore
-from rca.workers.detect import recompute, run_retention
+from rca.workers.detect import run_retention
+from rca.workers.detect_replay import recompute
 
 pytestmark = pytest.mark.integration
 
