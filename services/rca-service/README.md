@@ -150,13 +150,13 @@ instance, or a recompute, cannot write at the same time. If it loses the lock co
   `stop rca-detect first (docker compose stop rca-detect)` and exits with code 2. Nothing is published on the bus, so
   restart rca-api afterwards if the UI should show the new rows at once.
 - **Live and recompute give the same rows.** Recompute reads the stored events in event-time order, the live path in
-  arrival order, and both decide on the same data: each stacker's own tag-point clock (not another stacker's), one order for
-  points with the same timestamp, and alarms attached to stops by their own timestamp (an alarm keeps its time when it is at
-  most 20 min older than its gateway time; `alarm_count` counts distinct activations). On the 19 Nov replay the live run and
-  a recompute gave byte-identical rows (52 stops, 33 long stops, 10 incidents, 96 anomalies), and two recomputes agree. A
-  restart's catch-up warms from a 30-minute pre-roll, so the scores of the last anomalies can differ slightly (same ids).
-  Edges: a quiet stacker's incident is created once it has been silent for 300 s; a gap of 250 to 300 s in its data can set
-  `data_gap` on one path only. See the Phase 2 report.
+  arrival order, and both decide on the same data: each stacker's own clock (its newest tag-point time, kept moving
+  while it is quiet; another stacker's PLC offset never enters), one order for points with the same timestamp, and
+  alarms attached to stops by their own timestamp (an alarm keeps its time when it is at most 20 min older than its
+  gateway time; `alarm_count` counts distinct activations). On the 19 Nov replay the live run, a recompute and a
+  restart's catch-up (it replays from 2 h before its first emitted item) gave identical rows (52 stops, 33 long
+  stops, 10 incidents, 96 anomalies). A stacker that goes quiet in a stop gets its incident about 60 s after its last
+  point, not 30 s. See the Phase 2 report.
 
 ### Check a replay
 

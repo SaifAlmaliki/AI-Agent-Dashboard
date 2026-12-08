@@ -81,29 +81,38 @@ Anti-goals
   time**, or at most 300 s ahead of it (`trusted_alarm_time`, applied by the MAA parser, so the stored time is the one
   both the live and the recompute path read). Anything older, or further ahead, gets the gateway time. Tag points,
   counters and modes keep the 300-s rule both ways (their timestamps drive the state, so a wrong one is worse).
-- **`alarm_count` counts distinct activations**: one per `(alert_number, state, alarm timestamp)` per stop. A re-report
-  with a new `event_id` is the same activation and counts once (the journal still lists every stored message). The
-  pipeline's duplicate key and the stop detector's buffer both use that triple.
+- **`alarm_count` counts distinct activations**: one per `(alert_number, alarm timestamp)` of an active `alarm`-class
+  alarm, per stop. A re-report with a new `event_id` is the same activation and counts once (the journal still lists
+  every stored message). The pipeline's duplicate key is (stacker, number, state, time, text); the stop detector's
+  buffer holds one entry per (time, number) and, when one activation arrives with two texts, keeps the smaller text,
+  so `first_alarm` does not depend on which arrived first.
 - **A late alarm belongs to a stop by its own timestamp**, on both paths: the stop's window is 120 s before the start to the
-  end. Every stop stays open to alarms for `ALARM_LATE_MAX_S + 120 s` (22 min) of its stacker's data time after it ended,
-  and the buffer of alarms that came before a stop keeps activations for as long, so an alarm stamped 30 s before a
-  stop's start that arrives ten minutes after it still becomes its `first_alarm`. Such a late alarm revises the stop
-  (`updated`, also an ended stop) and its incident (title from the first stop's `first_alarm`), also when the incident is
-  already `resolved`; rca-detect writes and publishes the revised rows. Memory is bounded by pruning on data time.
-  (The 120 s of margin assumes the stacker's PLC clock is less than 120 s ahead of the gateway.)
+  end. Every stop stays open to alarms for `LATE_ALARM_WINDOW` = `ALARM_LATE_MAX_S` + 300 s skew + 120 s lookback
+  (1 620 s, 27 min) of its stacker's data time after it ended: an alarm stamped at the stop's end arrives up to 20 min
+  later, by when the stacker's newest point may be stamped 300 s ahead of the gateway, and the window must still
+  reach back to the stop's lookback. The buffer of alarms that came before a stop keeps activations for as long, so an
+  alarm stamped 30 s before a stop's start that arrives ten minutes after it still becomes its `first_alarm`. Such a
+  late alarm revises the stop (`updated`, also an ended stop) and its incident (title from the first stop's
+  `first_alarm`), also when the incident is already `resolved`; rca-detect writes and publishes the revised rows.
+  Memory is bounded by pruning on data time.
 
 ### 4.2 Incidents
 - An incident is **created when a stop reaches `stop_min_s` (30 s)** while still running (checked on every event and
   on the 5-s tick), so it is `open` during the stop. Short stops never create an incident.
-- **Every time-driven decision uses the stacker's own data clock**: its newest trusted *tag-point* time (not its alarms or
-  modes, not another stacker's data). That covers the 30-s creation, the 120-s resolution, the downtime of an open
-  incident and the merge window. The shared source clock (wall clock live, newest event in replay) still ages the
-  dedupe memory, the staleness flag, heartbeat and retention, and out-of-scope stackers still move it, but they never
-  decide another stacker's incident. (Stacker 8's PLC clock runs 49 s ahead of the gateway on the 19 Nov file:
-  deciding on the shared clock promoted an 8-s stop of stacker 7 to an incident live that the recompute never saw.)
-  Only a stacker with no tag point for `FRESHNESS_S` (300 s) of source-clock time is decided on the source clock, so an
-  incident of a stacker that went quiet in a stop is still created and resolved, 300 s after its last point instead of
-  after 30 s of its own time. Live, catch-up and recompute use the same rule, so they decide on the same data.
+- **Every time-driven decision of a stacker uses the stacker's own clock**, not the shared source clock. That covers the
+  30-s creation, the 120-s resolution, the downtime of an open incident, the merge window and the stale / `data_gap`
+  decision. The clock is the stacker's newest trusted *tag-point* time (not its alarms or modes, not another stacker's
+  data), plus, while it is quiet, the time that has passed since that point arrived less a 30-s jitter allowance
+  (`STACKER_JITTER`), and it never goes backwards. "Time that has passed" is counted on the shared source clock as an
+  elapsed counter, not as a position, so another stacker's PLC offset does not enter it; one step of the shared clock
+  counts at most 30 s (`STACKER_STEP_CAP`), so a stacker that shows up for the first time far ahead, or a gap in a
+  replay, cannot age the others. The shared clock (wall clock live, newest event in replay) still ages the dedupe
+  memory, heartbeat and retention, and out-of-scope stackers still move it, but they never decide another stacker's
+  incident. (Stacker 8's PLC clock runs 49 s ahead of the gateway on the 19 Nov file: deciding on the shared clock
+  promoted an 8-s stop of stacker 7 to an incident live that the recompute never saw.) A stacker that goes quiet in a
+  stop gets its incident about 30 s + the allowance (60 s) after its last point, its resolution 120 s + the allowance
+  after the stop ended, and a `data_gap` after 300 s + the allowance. A stacker with no tag point yet is on the source
+  clock. Live, catch-up and recompute use the same rule.
 - **Merging:** any stop (short or not) that starts within `incident_merge_s` (default 120 s) of the end of the stacker's
   latest *non-dismissed* incident joins it and adds its duration to `downtime_s` (restart attempts are one problem). A
   short stop *before* an incident is only logged, not linked. Dismissed incidents never absorb new stops; a new stop
@@ -155,9 +164,13 @@ Anti-goals
   and anomalies (ids and every field), because they decide on the same data: the stacker's own clock (§4.2), one tie
   order (§4.1) and alarms attached by their own timestamps (§4.1, "Alarm timing").
   `test_live_and_recompute_produce_the_same_rows` feeds one sequence both ways (a skewed second stacker, late and
-  re-reported alarms included) and compares every row. Known limits: a gap of 250–300 s in a stacker's data can set
-  `data_gap` on one path only (the shared clock differs), and an alarm that arrives later than 22 min of its stacker's
-  data time is not attached live.
+  re-reported alarms included) and compares every row. A catch-up replays from 2 h before its first emitted item
+  (`PRE_ROLL`): the EWMA baseline stays frozen while a level is flagged (up to 30 min) and only running samples
+  update it, so the replay has to start well before for its anomaly scores to equal the live ones (60 min changed
+  four scores on the 19 Nov replay, 90 min added an anomaly, 120 min reproduced every row). Known limit: in replay mode the live
+  worker's source clock only moves with events, while a recompute also ticks every 5 s through gaps; a gap of more
+  than 30 s in all stackers' data (one jump of the clock counts 30 s) can therefore change when, not what, a quiet
+  stacker's incident decisions are made.
 - **One writer at a time:** the live worker holds a Postgres advisory lock (`pg_try_advisory_lock`, fixed key) for its
   lifetime; `recompute` takes the same lock and exits with "stop rca-detect first (docker compose stop rca-detect)" when it
   can't. Catch-up on start runs inside the worker, under its lock.
