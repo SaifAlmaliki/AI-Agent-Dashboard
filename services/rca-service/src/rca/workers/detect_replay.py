@@ -277,7 +277,14 @@ async def recompute(
     stored events (also those after `end`, so nothing is left half-open). Dismissed incidents are
     seeded with their stored stops (read before the delete), so they come back with the same id,
     dismissal and stops; one the new run no longer produces is dropped. Nothing is published on
-    the bus."""
+    the bus.
+
+    Dismissals are read and the rows deleted in separate transactions, and a transaction cannot
+    span the replay (the store protocol commits each call), so recompute assumes no dismissals
+    while it runs: one made between the read and the delete is lost with the deleted row, and one
+    attempted while the rows are gone gets a 404 (once the replay has re-created a row, a dismissal
+    sticks: the store never overwrites it). The operator runs it with rca-detect stopped, at a
+    quiet time."""
     if not await lock.acquire():
         raise WriterLockBusy(LOCK_BUSY_MESSAGE)
     try:

@@ -435,7 +435,12 @@ class DetectWorker:
 
     async def _refresh_dismissals(self) -> None:
         """Dismissals happen in rca-api's table: tell the builder about the recent ones, so an
-        incident dismissed since it was last written stays dismissed when rca-detect updates it."""
+        incident dismissed since it was last written stays dismissed when rca-detect updates it.
+        Only incidents that started within `DISMISSAL_LOOKBACK` are asked for: the builder updates
+        an incident while it runs and for about half an hour after it ended, and a stop that has
+        been running for more than a day is not expected (the builder also keeps a dismissal that
+        has no group for a day of source time, `ORPHAN_DISMISSAL_KEPT`). The database rule that a
+        dismissal is never overwritten covers anything older."""
         now = self._clock.now()
         try:
             for stacker in self._pipeline.stackers:

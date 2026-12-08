@@ -242,6 +242,23 @@ KEPT_TEXTS = [
 ]
 
 
+async def test_a_dot_in_an_ignore_pattern_also_matches_a_newline_inside_the_text(store):
+    end = BASE + timedelta(hours=2)
+    texts = ["Camera\nnot on", "Camera\r\nnot on", "Camera not on", "Camera not off"]
+    await store.write(
+        [
+            alarm(2000 + i, BASE + timedelta(minutes=i + 1), text=t, event_id=f"d{i}")
+            for i, t in enumerate(texts)
+        ]
+    )
+
+    left = await store.alarms(
+        None, BASE, end, None, 100, exclude=IgnoreSpec(patterns=("camera.+not on",))
+    )
+
+    assert [a.text for a in left] == ["Camera not off"]
+
+
 async def test_alarms_exclude_patterns_and_numbers(store, template):
     end = BASE + timedelta(hours=2)
     texts = [*IGNORED_TEXTS, *KEPT_TEXTS]

@@ -57,7 +57,7 @@ async def test_events_reach_the_tracker_and_the_hub(bus, parts):
     assert clock.now() == T0 + timedelta(seconds=1)
 
 
-async def test_derived_messages_are_skipped_until_the_api_serves_them(bus, parts):
+async def test_a_heartbeat_is_not_broadcast_and_does_not_hold_up_the_events_after_it(bus, parts):
     clock, tracker, _, queue = parts
     consumer = consumer_for(bus, parts)
     consumer.start()
@@ -76,7 +76,7 @@ WALL = datetime(2026, 12, 8, 9, 30, tzinfo=UTC)
 
 
 async def test_incident_event_is_broadcast_and_marks_detect_seen(bus, parts):
-    _, tracker, _, queue = parts
+    clock, tracker, _, queue = parts
     consumer = consumer_for(bus, parts, wall=lambda: WALL)
     assert consumer.detect_last_seen is None
     consumer.start()
@@ -89,10 +89,11 @@ async def test_incident_event_is_broadcast_and_marks_detect_seen(bus, parts):
     assert message.model_dump(mode="json")["type"] == "incident"
     assert consumer.detect_last_seen == WALL
     assert tracker.snapshot()[6].last_seen is None
+    assert clock.observed is False
 
 
 async def test_anomaly_event_is_broadcast_and_marks_detect_seen(bus, parts):
-    _, _, _, queue = parts
+    clock, _, _, queue = parts
     consumer = consumer_for(bus, parts, wall=lambda: WALL)
     consumer.start()
     try:
@@ -102,6 +103,7 @@ async def test_anomaly_event_is_broadcast_and_marks_detect_seen(bus, parts):
         await consumer.stop()
     assert isinstance(message, AnomalyMessage) and message.item.stacker == 7
     assert consumer.detect_last_seen == WALL
+    assert clock.observed is False
 
 
 async def test_heartbeat_only_marks_detect_seen(bus, parts):

@@ -13,7 +13,7 @@ from rca.core.template import Scope, StackerTemplate
 from rca.detect.state import StateTracker
 from rca.ingest.derived import DerivedStore
 from rca.ingest.hub import StreamHub
-from rca.ingest.store import TimeSeriesStore
+from rca.ingest.store import MICROSECOND, TimeSeriesStore
 from rca.workers.bus_consumer import BusConsumer
 
 _bearer = HTTPBearer(auto_error=False, description="HS256 JWT signed by the Next.js app")
@@ -41,7 +41,7 @@ class Runtime:
     def window_end(self) -> datetime:
         """One microsecond past source-clock 'now', so an event stamped exactly 'now'
         (replay mode) is inside the half-open `[start, end)` store window."""
-        return self.clock.now() + timedelta(microseconds=1)
+        return self.clock.now() + MICROSECOND
 
     def window(self, hours: int) -> tuple[datetime, datetime]:
         end = self.window_end()

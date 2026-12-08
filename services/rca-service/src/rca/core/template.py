@@ -53,11 +53,15 @@ class PackmlMap(BaseModel):
         return "stopped" if state in self.stopped else "unconfirmed"
 
 
+_IGNORE_FLAGS = re.IGNORECASE | re.DOTALL
+
+
 def _ignore_pattern_matches(pattern: str, text: str) -> bool:
     """Case-insensitive search on the text without trailing CR/LF. Python `$` matches before a
     final newline and Postgres `$` does not; the Timescale store trims the same characters
-    (`rtrim(text, E'\\r\\n')`), so both engines agree."""
-    return re.search(pattern, text.rstrip("\r\n"), re.IGNORECASE) is not None
+    (`rtrim(text, E'\\r\\n')`), so both engines agree. `.` matches a newline inside the text, as
+    it does in Postgres."""
+    return re.search(pattern, text.rstrip("\r\n"), _IGNORE_FLAGS) is not None
 
 
 class AlarmIgnoreRule(BaseModel):
@@ -80,7 +84,7 @@ class AlarmIgnoreRule(BaseModel):
             return None
         if "(?" in value:
             raise ValueError(f"inline groups and flags are not allowed in {value!r}")
-        return _check_regex(value, re.IGNORECASE)
+        return _check_regex(value, _IGNORE_FLAGS)
 
     @model_validator(mode="after")
     def _one_matcher(self) -> Self:

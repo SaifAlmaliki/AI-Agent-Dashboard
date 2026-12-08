@@ -1,6 +1,6 @@
 import asyncio
 from collections import deque
-from typing import Annotated, Literal
+from typing import Annotated, Literal, assert_never
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -89,7 +89,9 @@ def to_stream_message(event: BusEvent | DerivedEvent) -> StreamMessage:
         return IncidentMessage(item=event.item)
     if isinstance(event, AnomalyEvent):
         return AnomalyMessage(item=event.item)
-    return ModeMessage(item=event)
+    if isinstance(event, ModeEvent):
+        return ModeMessage(item=event)
+    assert_never(event)
 
 
 class StreamFilter(BaseModel):

@@ -1,4 +1,3 @@
-from datetime import timedelta
 from typing import Annotated, Literal
 
 import structlog
@@ -8,14 +7,13 @@ from pydantic import AwareDatetime
 from rca.api.deps import RuntimeDep
 from rca.api.schemas import JournalAlarm, StackerAlarmCount
 from rca.api.windows import StackerFilter, window_before
-from rca.ingest.store import TopAlarm
+from rca.ingest.store import MICROSECOND, TopAlarm
 
 log = structlog.get_logger()
 router = APIRouter()
 
 Hours = Annotated[int, Query(ge=1, le=168, description="Window ending at the source clock now")]
 
-MICROSECOND = timedelta(microseconds=1)
 MAX_TIED_ROWS = 10_000
 
 
