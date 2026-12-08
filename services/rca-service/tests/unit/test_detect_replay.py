@@ -11,9 +11,10 @@ from tests.fixtures.derived_rows import (
     stop_events,
     unstamped,
 )
-from tests.fixtures.stacker_events import at, batch, packml, point, scripted_fault
+from tests.fixtures.stacker_events import STATE, TENSION, at, batch, packml, point, scripted_fault
 
 from rca.core.lock import InMemoryWriterLock
+from rca.core.template import AnomalyConfig, AnomalyRule
 from rca.detect.pipeline import DerivedChanges, DetectPipeline
 from rca.ingest.derived_memory import InMemoryDerivedStore
 from rca.workers import detect_replay
@@ -76,11 +77,53 @@ async def test_catch_up_ticks_every_5_seconds_of_event_time(template, store, der
     await run_catch_up(template, store, derived, write)
 
     created = [i for c in written for i in c.incidents]
-    # the stacker is silent from 0 to 340: its own clock stands still, so the tick that finds it
-    # stale (300 s) creates the incident on the source clock and re-emits it every 30 s, not once
-    # by the event at 340 s
-    assert [i.downtime_s for i in created] == [305, 335]
+    # the stacker is silent from 0 to 340: its own clock keeps going once the 30-s jitter allowance
+    # is used up, so the ticks create the incident at 60 s and re-emit it every 30 s, and the
+    # event at 340 s only adds the last row
+    assert [i.downtime_s for i in created] == [*range(30, 301, 30), 340]
     assert all(i.ended_at is None for i in created)
+
+
+async def test_catch_up_reproduces_the_anomalies_a_full_run_found_after_a_long_flagged_level(
+    template, store, derived, replay_settings
+):
+    """A level shift that is flagged for 30 min leaves the EWMA baseline frozen at the old level. A
+    catch-up that starts inside that period seeds on the shifted level and misses the next
+    anomaly; its pre-roll has to reach back to the calm before the shift."""
+    stop = 8000
+    events = [packml(6, -1)]
+    for second in range(stop):
+        shifted = stop - 2450 <= second < stop - 650
+        spike = stop - 300 <= second < stop - 295
+        value = 30.0 if shifted else 11.0 if spike else 10.0
+        sample = [point(TENSION, value, at(second))]
+        if second % 60 == 0:  # the PLC repeats its state, so a replay window always knows it
+            sample.append(point(STATE, 6, at(second)))
+        events.append(batch(*sample))
+    events += [packml(2, stop), packml(6, stop + 60)]
+    ewma_only = template.model_copy(
+        update={
+            "anomaly": AnomalyConfig(
+                exclude_patterns=template.anomaly.exclude_patterns,
+                rules=[AnomalyRule(tag_pattern=".*", zscore=None)],
+            )
+        }
+    )
+    await store.write(events)
+    full = InMemoryDerivedStore()
+    await recompute(
+        replay_settings, ewma_only, store, full, InMemoryWriterLock(), 7, at(-200), at(9000)
+    )
+    emit_from = at(stop - 600)
+    expected = [a for a in (await snapshot(full))["anomalies"] if a["started_at"] >= emit_from]
+    assert [a["started_at"] for a in expected] == [at(stop - 300)]
+
+    caught_up = InMemoryDerivedStore()
+    for row in await full.stops(7, at(-1000), at(10_000), True, 100):
+        await caught_up.upsert_stop(row)
+    await run_catch_up(ewma_only, store, caught_up)
+
+    assert (await snapshot(caught_up))["anomalies"] == expected
 
 
 async def test_catch_up_keeps_an_incident_that_started_before_the_replay_window(

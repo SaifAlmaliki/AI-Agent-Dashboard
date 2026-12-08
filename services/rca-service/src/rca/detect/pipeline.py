@@ -2,11 +2,12 @@
 stop detector, anomaly engines and incident builder with it. Orchestration only; every status,
 stop, incident and anomaly rule lives in those modules.
 
-Results depend only on the event sequence (data times). Time-driven incident decisions (a running
-stop is old enough, an incident resolves, the downtime of an open one) use the stacker's own data
-clock, never the shared source clock: another stacker's PLC clock running ahead must not decide
-anything for this one. The shared source clock only ages the alarm/mode dedupe memory, and stands
-in for a stacker whose data has gone silent.
+Results depend only on the event sequence (data times). Time-driven decisions of one stacker (a
+running stop is old enough, an incident resolves, the downtime of an open one, whether its data
+has gone stale) use the stacker's own clock, never the shared source clock as it is: another
+stacker's PLC clock running ahead must not decide anything for this one. The shared source clock
+only ages the alarm/mode dedupe memory, and, through the time that has passed on it, keeps the
+clock of a stacker that went quiet moving.
 """
 
 from collections.abc import Sequence
@@ -36,6 +37,16 @@ from rca.detect.state import StackerView, StateTracker
 from rca.detect.stops import StopChange, StopDetector
 from rca.ingest.store import StateTags, stacker_of
 
+# A stacker's own clock (see `DetectPipeline`) is its newest tag-point time plus the time that has
+# passed since that point arrived, minus `STACKER_JITTER`. "Time that has passed" is counted on the
+# shared source clock, but one step of it counts at most `STACKER_STEP_CAP`: a stacker that shows
+# up for the first time far ahead of the others (the skew rule trusts up to 300 s), or a gap in a
+# replay, is one jump of the shared clock and must not age the stackers that did not move.
+# The jitter allowance keeps a stacker that merely sends a little late from being treated as quiet;
+# it is also what absorbs the one cap-sized jump above. 30 s is the stop minimum, so a quiet
+# stacker's incident comes one allowance (30 s) later than an active one's.
+STACKER_STEP_CAP = timedelta(seconds=30)
+STACKER_JITTER = timedelta(seconds=30)
 DEDUPE_WINDOW = timedelta(minutes=15)
 _PRUNE_EVERY = timedelta(minutes=1)
 
@@ -71,10 +82,18 @@ def _latest(earlier: Sequence[Any], later: Sequence[Any]) -> tuple[Any, ...]:
 
 
 def _event_key(event: AlarmEvent | ModeEvent) -> tuple[object, ...]:
-    """An alarm is one activation (number, state, time): a re-report of it, which the PLC sends
-    again and again with a new `event_id`, is the same event."""
+    """An alarm is one activation of one stacker (number, state, time): a re-report of it, which the
+    PLC sends again and again with a new `event_id`, is the same event. The text is part of the key
+    so that two texts for one activation both reach the stop detector, which keeps the smaller."""
     if isinstance(event, AlarmEvent):
-        return ("alarm", event.alert_number, event.state, event.timestamp)
+        return (
+            "alarm",
+            event.stacker,
+            event.alert_number,
+            event.state,
+            event.timestamp,
+            event.text,
+        )
     return ("mode", event.asset_path, event.timestamp, event.mode, event.state)
 
 
@@ -89,21 +108,26 @@ class DetectPipeline:
     of one message are fed in `StateTags.point_key` order, the order the stores replay stored
     points in: PackML mode, PackML state, counters, process values at the same time.
 
-    A stacker's data clock is the newest trusted time of its tag points (not its alarms or modes).
-    The builder decides on it. Only a stacker with no tag point for `freshness_s` of source-clock
-    time (or none yet) is decided on the source clock instead, so an incident of a stacker that went
-    quiet during a stop is still created and resolved.
+    A stacker's clock is its newest trusted tag-point time (not its alarms or modes) plus the time
+    that has passed since that point arrived, less `STACKER_JITTER`, and it never goes backwards.
+    "Time that has passed" is the elapsed time of the shared source clock, which does not depend on
+    any stacker's offset: a step of that clock counts at most `STACKER_STEP_CAP`, so a stacker that
+    shows up far ahead cannot age the others. A stacker that keeps sending is on its own newest
+    point time; one that goes quiet during a stop keeps its clock, and so its 30-s incident, its
+    resolution and its stale (data gap) flag, moving, about the jitter allowance late. A stacker
+    with no tag point yet is on the source clock. The tracker's view of the stacker (status,
+    stale) is taken on the same clock.
 
     Events of stackers outside the RCA scope only advance the source clock (like rca-api's, which
     follows every event; staleness, heartbeat and retention use it) and re-check the builder; they
-    are not de-duplicated, detected on or returned, and never drive another stacker's incidents.
+    are not de-duplicated, detected on or returned, and never decide another stacker's incidents.
 
     Dedupe: a tag point at or before the newest one processed for its (asset_path, tag) is dropped,
     also when it arrives in a later message (Review Focus 1 only covers the points of one message,
     which are sorted first). Alarms and modes are dropped when the same event was seen within the
-    last 15 min of source-clock time; an alarm is the same event when number, state and time match
-    (a re-report with a new `event_id` included). `duplicates` counts both; `skipped` is the
-    anomaly engines' own count.
+    last 15 min of source-clock time; an alarm is the same event when stacker, number, state, time
+    and text match (a re-report with a new `event_id` included; the stop detector merges texts).
+    `duplicates` counts both; `skipped` is the anomaly engines' own count.
 
     An anomaly open on a stacker is closed when its status leaves `running`: at the start of a stop,
     at the data time of the point or event that suspended it, or, when `tick` finds it silent for
@@ -130,7 +154,6 @@ class DetectPipeline:
     ) -> None:
         self._template = template
         self._clock = clock
-        self._freshness = timedelta(seconds=freshness_s)
         self._order = StateTags.from_template(template)
         self._tracker = StateTracker(template, freshness_s, clock)
         self._stops = StopDetector(template)
@@ -142,7 +165,11 @@ class DetectPipeline:
         self._emit_from = dict(emit_from or {})
         self._emit_until = emit_until
         self._last_point: dict[tuple[str, str], datetime] = {}
-        self._data_time: dict[int, datetime] = {}
+        self._elapsed = timedelta(0)  # source-clock time that has passed, steps capped
+        self._shared_seen: datetime | None = None
+        self._newest_point: dict[int, datetime] = {}
+        self._newest_point_at: dict[int, timedelta] = {}  # `_elapsed` when it arrived
+        self._stacker_clock: dict[int, datetime] = {}
         self._seen: dict[tuple[object, ...], datetime] = {}
         self._pruned_at: datetime | None = None
         self._ticked_for: tuple[datetime, ...] | None = None
@@ -166,6 +193,7 @@ class DetectPipeline:
 
     def use_clock(self, clock: SourceClock) -> None:
         self._clock = clock
+        self._shared_seen = None
         self._tracker.use_clock(clock)
 
     def set_emit_window(
@@ -186,12 +214,13 @@ class DetectPipeline:
 
     def tick(self) -> DerivedChanges:
         self._tracker.tick()
+        self._sync_clock()
         shared = self._clock.now()
         changes = DerivedChanges()
         for stacker in self._stackers:
-            view = self._tracker.view(stacker, shared)
-            source = self._sources.get(stacker, self._clock.mode)
             now = self._stacker_now(stacker)
+            view = self._tracker.view(stacker, now)
+            source = self._sources.get(stacker, self._clock.mode)
             changes = changes.merge(self._on_stops(self._stops.update(view, now, source), now))
             changes = changes.merge(self._left_running(view, view.last_seen or shared))
         return self._emit(changes.merge(self._ticked()))
@@ -229,6 +258,7 @@ class DetectPipeline:
         if stacker is None or not self._in_range(stacker):
             return DerivedChanges()
         self._clock.observe(point.timestamp)
+        self._sync_clock()
         if stacker not in self._stackers:
             return self._clock_moved()
         key = (point.asset_path, point.tag)
@@ -237,9 +267,10 @@ class DetectPipeline:
             self.duplicates += 1
             return self._clock_moved()
         self._last_point[key] = point.timestamp
-        self._data_time[stacker] = max(
-            point.timestamp, self._data_time.get(stacker, point.timestamp)
-        )
+        newest = self._newest_point.get(stacker)
+        if newest is None or point.timestamp > newest:
+            self._newest_point[stacker] = point.timestamp
+            self._newest_point_at[stacker] = self._elapsed
         source = derived_source(point.source)
         self._sources[stacker] = source
         self._tracker.apply(TagBatch(items=[point]))
@@ -249,6 +280,7 @@ class DetectPipeline:
         if not self._in_range(event.stacker):
             return DerivedChanges()
         self._clock.observe(event.timestamp)
+        self._sync_clock()
         if event.stacker not in self._stackers:
             return self._clock_moved()
         if self._is_repeat(event):
@@ -260,19 +292,33 @@ class DetectPipeline:
         alarm = event if isinstance(event, AlarmEvent) else None
         return self._advance(event.stacker, source, event.timestamp, alarm=alarm)
 
+    def _sync_clock(self) -> None:
+        """Counts the move of the source clock since the last look into `_elapsed` (a step counts at
+        most `STACKER_STEP_CAP`; a clock that went back, or was replaced, counts nothing). A replay
+        clock that has seen no event reads the wall clock and is not looked at."""
+        clock = self._clock
+        if clock.mode == "replay" and not clock.observed:
+            return
+        shared = clock.now()
+        if self._shared_seen is not None and shared > self._shared_seen:
+            self._elapsed += min(shared - self._shared_seen, STACKER_STEP_CAP)
+        self._shared_seen = shared
+
     def _stacker_now(self, stacker: int) -> datetime:
-        """The time the builder decides this stacker's stops and incidents on: its newest tag-point
-        time, or the source clock when it has none or has been silent for `freshness_s` of it."""
-        shared = self._clock.now()
-        seen = self._data_time.get(stacker)
-        if seen is None or shared - seen > self._freshness:
-            return shared
-        return seen
+        """The time this stacker's stops, incidents and staleness are decided on (see the class)."""
+        self._sync_clock()
+        newest = self._newest_point.get(stacker)
+        if newest is None:
+            return self._clock.now()
+        idle = self._elapsed - self._newest_point_at[stacker] - STACKER_JITTER
+        now = max(newest + max(idle, timedelta(0)), self._stacker_clock.get(stacker, newest))
+        self._stacker_clock[stacker] = now
+        return now
 
     def _clock_moved(self) -> DerivedChanges:
         """An event that is not processed (out of scope, or a duplicate) may still have moved the
-        source clock past a stacker's freshness: only the builder's time-driven changes, and only
-        when some stacker's time moved."""
+        source clock, and with it the clock of a quiet stacker: only the builder's time-driven
+        changes, and only when some stacker's time moved."""
         if self._stacker_times() == self._ticked_for:
             return DerivedChanges()
         return self._emit(self._ticked())
@@ -289,8 +335,8 @@ class DetectPipeline:
         point: TagPoint | None = None,
         alarm: AlarmEvent | None = None,
     ) -> DerivedChanges:
-        view = self._tracker.view(stacker, self._clock.now())
         now = self._stacker_now(stacker)
+        view = self._tracker.view(stacker, now)
         stop_changes = self._stops.alarm(alarm) if alarm is not None else []
         stop_changes += self._stops.update(view, now, source)
         changes = self._on_stops(stop_changes, now)

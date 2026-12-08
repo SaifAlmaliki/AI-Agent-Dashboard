@@ -16,7 +16,7 @@ from tests.fixtures.stacker_events import (
 from rca.core.clock import SourceClock
 from rca.core.models import Anomaly, BusEvent, Incident, Stop, incident_id, stop_id
 from rca.core.template import AnomalyConfig, AnomalyRule, Scope, StackerTemplate
-from rca.detect.pipeline import DerivedChanges, DetectPipeline
+from rca.detect.pipeline import STACKER_JITTER, DerivedChanges, DetectPipeline
 
 
 def make(
@@ -33,6 +33,47 @@ def run(pipeline: DetectPipeline, *events: BusEvent) -> DerivedChanges:
     for event in events:
         changes = changes.merge(pipeline.feed(event))
     return changes
+
+
+JITTER_S = STACKER_JITTER.total_seconds()
+
+
+def clock_steps(clock: SourceClock, to: float, step: float = 5):
+    """The source clock moving to `to` (seconds after T0) in steps of `step`."""
+    seconds = (clock.now() - at(0)).total_seconds()
+    while seconds < to:
+        seconds = min(seconds + step, to)
+        yield seconds
+
+
+def ticks(pipeline: DetectPipeline, clock: SourceClock, to: float, step: float = 5):
+    """What a replay does: observe the next tick time, then tick the pipeline."""
+    for seconds in clock_steps(clock, to, step):
+        clock.observe(at(seconds))
+        yield pipeline.tick()
+
+
+def other_stacker(pipeline: DetectPipeline, to: float, step: float = 5):
+    """What the live feed does: points of stacker 8 (out of scope) move the shared clock, and the
+    worker's own tick runs after them."""
+    for seconds in clock_steps(pipeline.clock, to, step):
+        moved = pipeline.feed(batch(point(TENSION, 1.0, at(seconds), 8)))
+        yield moved.merge(pipeline.tick())
+
+
+def merged(steps) -> DerivedChanges:
+    changes = DerivedChanges()
+    for step in steps:
+        changes = changes.merge(step)
+    return changes
+
+
+def advance(pipeline: DetectPipeline, clock: SourceClock, to: float) -> DerivedChanges:
+    return merged(ticks(pipeline, clock, to))
+
+
+def advance_by_other_stacker(pipeline: DetectPipeline, to: float) -> DerivedChanges:
+    return merged(other_stacker(pipeline, to))
 
 
 @pytest.fixture
@@ -265,8 +306,7 @@ def test_silence_past_freshness_closes_an_open_anomaly_at_last_seen(zscore_templ
     opened = open_anomaly(pipeline)
     assert pipeline.tick().anomalies == ()
 
-    pipeline.feed(batch(point(TENSION, 1.0, at(400), 8)))
-    closed = pipeline.tick()
+    closed = advance(pipeline, clock, 320)
 
     (anomaly,) = closed.anomalies
     assert anomaly.id == opened.id
@@ -390,25 +430,29 @@ def test_stop_that_starts_at_emit_until_is_not_emitted_even_when_seeded(template
 def test_duplicate_point_still_ticks_the_builder_with_the_moved_clock(template, clock):
     pipeline = make(template, clock)
     run(pipeline, packml(2, 0), batch(point(TENSION, 1.0, at(10))))
-    clock.observe(at(311))
+    clock.observe(at(40))
+    assert pipeline.feed(batch(point(TENSION, 1.0, at(10)))).incidents == ()
+    clock.observe(at(70))
 
     out = pipeline.feed(batch(point(TENSION, 1.0, at(10))))
 
     (incident,) = out.incidents
     assert incident.started_at == at(0)
-    assert pipeline.duplicates == 1
+    assert pipeline.duplicates == 2
 
 
 def test_duplicate_alarm_still_ticks_the_builder_with_the_moved_clock(template, clock):
     pipeline = make(template, clock)
     run(pipeline, packml(2, 0), alarm(51176, at(10)))
-    clock.observe(at(311))
+    clock.observe(at(40))
+    assert pipeline.feed(alarm(51176, at(10))).incidents == ()
+    clock.observe(at(70))
 
     out = pipeline.feed(alarm(51176, at(10)))
 
     (incident,) = out.incidents
     assert incident.started_at == at(0)
-    assert pipeline.duplicates == 1
+    assert pipeline.duplicates == 2
 
 
 def test_out_of_scope_stacker_is_ignored_but_moves_the_clock(template, clock):
@@ -442,14 +486,14 @@ def test_stacker_outside_the_template_does_not_move_the_clock(template, clock):
     assert not clock.observed
 
 
-def test_a_quiet_stacker_gets_its_incident_from_the_shared_clock_once_it_is_stale(template, clock):
+def test_a_quiet_stacker_gets_its_incident_after_30_s_plus_the_jitter_allowance(template, clock):
     pipeline = make(template, clock)
     started = run(pipeline, packml(2, 0))
     assert [s.ended_at for s in started.stops] == [None]
     assert started.incidents == ()
 
-    assert pipeline.feed(batch(point(TENSION, 1.0, at(299), 8))).incidents == ()
-    out = pipeline.feed(batch(point(TENSION, 1.0, at(301), 8)))
+    assert advance_by_other_stacker(pipeline, JITTER_S + 29).incidents == ()
+    out = advance_by_other_stacker(pipeline, JITTER_S + 31)
 
     (incident,) = out.incidents
     assert incident.id == incident_id(7, at(0))
@@ -459,15 +503,118 @@ def test_a_quiet_stacker_gets_its_incident_from_the_shared_clock_once_it_is_stal
     assert out.anomalies == ()
 
 
-def test_other_stackers_data_resolves_an_incident_on_a_quiet_stacker(template, clock):
+def test_a_quiet_stacker_is_resolved_after_120_s_plus_the_jitter_allowance(template, clock):
     pipeline = make(template, clock)
-    run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40))
-    assert pipeline.feed(batch(point(TENSION, 1.0, at(161), 8))).incidents == ()
+    run(pipeline, packml(6, -10), packml(2, 0))
+    advance(pipeline, clock, 39)
+    run(pipeline, packml(6, 40))
 
-    out = pipeline.feed(batch(point(TENSION, 1.0, at(341), 8)))
+    assert advance_by_other_stacker(pipeline, 40 + 120 + JITTER_S - 2).incidents == ()
+    out = advance_by_other_stacker(pipeline, 40 + 120 + JITTER_S + 2)
 
     (incident,) = out.incidents
     assert incident.status == "resolved"
+
+
+def test_a_stacker_that_stays_silent_is_flagged_as_a_data_gap_only_after_freshness_plus_jitter(
+    template, clock
+):
+    pipeline = make(template, clock)
+    run(pipeline, packml(2, 0))
+
+    quiet = advance_by_other_stacker(pipeline, 300 + JITTER_S - 2)
+    assert not any(s.data_gap for s in quiet.stops)
+    gap = advance_by_other_stacker(pipeline, 300 + JITTER_S + 3)
+
+    assert [s.data_gap for s in gap.stops] == [True]
+
+
+def test_a_stacker_that_leads_the_gateway_does_not_open_a_data_gap_on_one_path_only(
+    template, clock
+):
+    """Stacker 8 stamps 49 s ahead: the shared clock is 49 s ahead of stacker 7's data, which used
+    to flag a gap on the live path at 252 s of silence while the recompute (stacker 7 only) did
+    not."""
+    live = make(template, clock)
+    run(live, packml(2, 0), packml(6, 49, stacker=8))
+    out = advance_by_other_stacker(live, 49 + 280)
+
+    recompute_clock = SourceClock("replay")
+    recompute = make(template, recompute_clock)
+    run(recompute, packml(2, 0))
+    reference = advance(recompute, recompute_clock, 280)
+
+    assert not any(s.data_gap for s in out.stops)
+    assert not any(s.data_gap for s in reference.stops)
+
+
+def test_a_stacker_that_stays_silent_has_the_same_downtime_on_a_ticking_and_an_event_clock(
+    template, clock
+):
+    live = make(template, clock)
+    run(live, packml(2, 0))
+    seen = advance_by_other_stacker(live, 150).incidents
+
+    other_clock = SourceClock("replay")
+    other = make(template, other_clock)
+    run(other, packml(2, 0))
+    reference = advance(other, other_clock, 150).incidents
+
+    assert [i.downtime_s for i in seen] == [i.downtime_s for i in reference]
+    assert seen and seen[-1].downtime_s == 150 - JITTER_S
+
+
+def test_a_stackers_clock_never_goes_backwards(template, clock):
+    pipeline = make(template, clock)
+    run(pipeline, packml(2, 0))
+    downtimes: list[float] = []
+
+    def collect(changes: DerivedChanges) -> None:
+        downtimes.extend(i.downtime_s for i in changes.incidents)
+
+    for changes in other_stacker(pipeline, 100):
+        collect(changes)
+    collect(pipeline.feed(batch(point(TENSION, 1.0, at(65)))))  # behind the idle-extended clock
+    for changes in other_stacker(pipeline, 200):
+        collect(changes)
+    collect(pipeline.feed(batch(point(TENSION, 1.0, at(66)))))
+
+    assert downtimes == sorted(downtimes)
+    assert len(set(downtimes)) >= 4
+
+
+def test_the_clock_of_a_stacker_that_leads_the_gateway_by_far_is_not_used_for_this_one(
+    template, clock
+):
+    """Stacker 8 appears for the first time 300 s ahead (the most the skew rule trusts)."""
+    out = run(
+        make(template, clock),
+        packml(6, 0),
+        packml(2, 1),
+        packml(6, 300, stacker=8),
+        packml(6, 9),
+    )
+
+    (stop,) = out.stops
+    assert stop.short and stop.incident_id is None
+    assert out.incidents == ()
+
+
+def test_another_stacker_advancing_during_a_short_stop_does_not_promote_it(template, clock):
+    pipeline = make(template, clock)
+    out = run(
+        pipeline,
+        packml(6, 0),
+        packml(2, 1),
+        packml(6, 50, stacker=8),
+        packml(6, 54, stacker=8),
+        packml(6, 58, stacker=8),
+        packml(6, 9),
+    )
+
+    (stop,) = out.stops
+    assert stop.short and stop.incident_id is None
+    assert out.incidents == ()
 
 
 def test_a_stacker_that_keeps_sending_is_not_resolved_by_another_stackers_clock(template, clock):
@@ -500,12 +647,23 @@ def test_tick_alone_creates_the_incident_when_the_clock_moves(template, clock):
     run(pipeline, packml(2, 0))
     assert pipeline.tick().incidents == ()
 
-    clock.observe(at(301))
-    out = pipeline.tick()
+    out = advance(pipeline, clock, 301)
 
     (incident,) = out.incidents
     assert incident.started_at == at(0)
     assert pipeline.tick().incidents == ()
+
+
+def test_a_clock_step_over_30_s_counts_as_30_s(template, clock):
+    """A replay gap, or a stacker that first shows up far ahead, must not age the others."""
+    pipeline = make(template, clock)
+    run(pipeline, packml(2, 0))
+
+    clock.observe(at(1000))
+
+    assert pipeline.tick().incidents == ()
+    assert advance(pipeline, clock, 1000 + 29).incidents == ()
+    assert [i.started_at for i in advance(pipeline, clock, 1000 + 31).incidents] == [at(0)]
 
 
 def test_use_clock_switches_tracker_and_builder(template, clock):
@@ -515,7 +673,8 @@ def test_use_clock_switches_tracker_and_builder(template, clock):
     live_clock.observe(at(310))
 
     pipeline.use_clock(live_clock)
-    out = pipeline.tick()
+    assert pipeline.tick().incidents == ()
+    out = advance(pipeline, live_clock, 310 + 60)
 
     (incident,) = out.incidents
     assert incident.started_at == at(0)
@@ -584,6 +743,30 @@ def test_re_reports_with_a_new_event_id_are_duplicates(template, clock):
     assert pipeline.duplicates == 3
     (stop,) = out.stops
     assert stop.alarm_count == 1
+
+
+def test_the_same_alarm_number_and_time_on_two_stackers_are_two_alarms(template, clock):
+    pipeline = make(template, clock, scope="stacking:7,8")
+    run(pipeline, packml(6, -10), packml(6, -10, 8))
+    reports = [alarm(51176, at(-3), stacker=7), alarm(51176, at(-3), stacker=8)]
+
+    out = run(pipeline, *reports, packml(2, 0), packml(2, 0, 8))
+
+    assert pipeline.duplicates == 0
+    assert sorted((s.stacker, s.alarm_count) for s in out.stops) == [(7, 1), (8, 1)]
+
+
+def test_two_texts_for_one_alarm_number_and_time_give_one_alarm_with_the_smaller_text(
+    template, clock
+):
+    texts = ["b first seen", "a second seen"]
+    for order in (texts, texts[::-1]):
+        pipeline = make(template, SourceClock("replay"))
+        run(pipeline, packml(6, -10))
+        out = run(pipeline, *(alarm(51176, at(-3), text=text) for text in order), packml(2, 0))
+
+        (stop,) = out.stops
+        assert (stop.first_alarm, stop.alarm_count) == ("a second seen", 1)
 
 
 def test_short_stop_is_returned_without_an_incident(template, clock):

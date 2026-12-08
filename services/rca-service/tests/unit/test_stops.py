@@ -7,7 +7,7 @@ from rca.core.clock import SourceClock
 from rca.core.models import AlarmEvent, DerivedSource, Stop, stop_id
 from rca.core.template import StackerTemplate
 from rca.detect.state import StateTracker
-from rca.detect.stops import StopChange, StopDetector
+from rca.detect.stops import LATE_ALARM_WINDOW, StopChange, StopDetector
 from rca.ingest.store import stacker_of
 
 SOURCE: DerivedSource = "replay"
@@ -345,17 +345,34 @@ def test_late_alarm_outside_the_ended_stop_changes_nothing(rig: Rig):
     assert rig.alarm(alarm(7, at(70))) == []
 
 
-def test_late_alarm_window_is_20_min_plus_120_s_after_the_stop_ended(rig: Rig):
+def test_late_alarm_window_is_20_min_plus_the_skew_plus_the_lookback_after_the_stop_ended(rig: Rig):
+    window = 1200 + 300 + 120
+    assert LATE_ALARM_WINDOW.total_seconds() == window
     rig.packml(2, 0)
     rig.packml(6, 55)
-    rig.points(point("machine_speed", 1.0, at(55 + 1320)))
+    rig.points(point("machine_speed", 1.0, at(55 + window)))
     assert [c.kind for c in rig.alarm(alarm(7, at(50)))] == ["updated"]
 
-    rig.points(point("machine_speed", 1.0, at(55 + 1321)))
+    rig.points(point("machine_speed", 1.0, at(55 + window + 1)))
     assert rig.alarm(alarm(8, at(51))) == []
 
     rig.packml(2, 3000)
     assert rig.detector.open_stop(7).alarm_count == 0
+
+
+def test_an_alarm_stamped_at_the_stop_end_still_counts_when_the_stackers_clock_leads_by_300_s(
+    rig: Rig,
+):
+    """The alarm reaches the gateway 20 min after it was stamped, and the stacker's newest point is
+    stamped 300 s ahead of the gateway time (the most the skew rule trusts)."""
+    rig.packml(2, 0)
+    rig.packml(6, 55)
+    gateway = 55 + 1200
+    rig.points(point("machine_speed", 1.0, at(gateway + 300)))
+
+    changes = rig.alarm(alarm(7, at(55), text="at the end"))
+
+    assert [(c.kind, c.stop.alarm_count) for c in changes] == [("updated", 1)]
 
 
 def test_late_window_follows_the_stackers_own_data_time(rig: Rig):
@@ -425,7 +442,7 @@ def test_an_alarm_that_comes_before_the_late_stop_point_still_counts_for_the_sto
 def test_the_alarm_buffer_is_pruned_by_data_time(rig: Rig):
     rig.alarm(alarm(7, at(0), text="old"))
     rig.alarm(alarm(8, at(100), text="newer"))
-    rig.points(point("machine_speed", 1.0, at(1400)))
+    rig.points(point("machine_speed", 1.0, at(1700)))
 
     assert [e.text for e in rig.detector._alarms[7]] == ["newer"]
 
@@ -448,6 +465,31 @@ def test_alarms_with_another_number_or_time_are_distinct_activations(rig: Rig):
     rig.alarm(alarm(7, at(-5), event_id="d"))
 
     assert rig.packml(2, 0)[0].stop.alarm_count == 3
+
+
+def test_one_number_and_time_with_two_texts_keeps_the_smaller_text_in_any_order(
+    template: StackerTemplate,
+):
+    for texts in (["b", "a"], ["a", "b"]):
+        clock = SourceClock("replay")
+        rig = Rig(StateTracker(template, 300, clock), clock, StopDetector(template))
+        revised = [rig.alarm(alarm(7, at(-5), text=text)) for text in texts]
+
+        started = rig.packml(2, 0)
+        assert (started[0].stop.first_alarm, started[0].stop.alarm_count) == ("a", 1)
+        assert [bool(changes) for changes in revised] == [False, False]
+
+
+def test_a_smaller_text_for_the_same_activation_revises_an_open_stop(rig: Rig):
+    rig.packml(2, 0)
+    rig.alarm(alarm(7, at(-5), text="b"))
+
+    changes = rig.alarm(alarm(7, at(-5), text="a"))
+
+    assert [(c.kind, c.stop.first_alarm, c.stop.alarm_count) for c in changes] == [
+        ("updated", "a", 1)
+    ]
+    assert rig.alarm(alarm(7, at(-5), text="c")) == []
 
 
 def test_alarms_with_the_same_time_order_by_number(rig: Rig):

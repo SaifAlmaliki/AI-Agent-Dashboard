@@ -2,14 +2,19 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal, NamedTuple
 
-from rca.core.clock import ALARM_LATE_MAX_S
+from rca.core.clock import ALARM_LATE_MAX_S, MAX_SKEW_MS
 from rca.core.models import AlarmEvent, DerivedSource, Stop, stop_id
 from rca.core.template import StackerTemplate
 from rca.detect.state import StackerView
 
 ALARM_LOOKBACK = timedelta(seconds=120)
 FIRST_ALARM_LEAD = timedelta(seconds=5)
-LATE_ALARM_WINDOW = timedelta(seconds=ALARM_LATE_MAX_S) + ALARM_LOOKBACK
+# An alarm is stamped at most ALARM_LATE_MAX_S before its gateway time and can reach a stop's
+# window up to ALARM_LOOKBACK before the stop's start; the stacker's newest data time, which
+# the window is measured on, may be MAX_SKEW ahead of the gateway time.
+LATE_ALARM_WINDOW = (
+    timedelta(seconds=ALARM_LATE_MAX_S) + timedelta(milliseconds=MAX_SKEW_MS) + ALARM_LOOKBACK
+)
 
 
 @dataclass(frozen=True)
@@ -82,11 +87,17 @@ class StopDetector:
         ):
             return []
         entries = self._alarms.setdefault(stacker, [])
-        if any(
-            (e.timestamp, e.alert_number) == (event.timestamp, event.alert_number) for e in entries
-        ):
+        activation = _Activation(event.timestamp, event.alert_number, event.text)
+        known = next(
+            (i for i, e in enumerate(entries) if e[:2] == activation[:2]),
+            None,
+        )
+        if known is None:
+            entries.append(activation)
+        elif activation.text < entries[known].text:
+            entries[known] = activation
+        else:
             return []
-        entries.append(_Activation(event.timestamp, event.alert_number, event.text))
         changes: list[StopChange] = []
         stop = self._open.get(stacker)
         if stop is not None:

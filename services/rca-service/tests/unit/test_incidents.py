@@ -347,7 +347,7 @@ def test_seed_twice_replaces_the_group(rig: Rig, builder: IncidentBuilder):
     assert len(builder._groups[7]) == 1
     [resolved] = rig.tick(160).incidents
     assert resolved.status == "resolved"
-    assert rig.tick(40 + 1440).incidents == []
+    assert rig.tick(40 + 1740).incidents == []
     assert builder._groups[7] == []
     assert builder._by_incident == {} and builder._by_stop == {}
 
@@ -396,7 +396,7 @@ def test_forgotten_incident_drops_its_dismissal(rig: Rig, builder: IncidentBuild
     builder.mark_dismissed(incident_id(7, at(0)))
     rig.tick(160)
     assert builder._dismissal
-    rig.tick(40 + 1440)
+    rig.tick(40 + 1740)
     assert builder._dismissal == {}
 
 
@@ -515,12 +515,12 @@ def test_a_resolved_incident_stays_revisable_until_the_late_window_has_passed(ri
     rig.run(0, 40)
     rig.tick(160)
     assert rig.last.status == "resolved"
-    rig.tick(40 + 1319)
-    revised = rig.updated(make_stop(0, 40, first_alarm="late/GVL_x", alarm_count=1), now=40 + 1319)
+    rig.tick(40 + 1619)
+    revised = rig.updated(make_stop(0, 40, first_alarm="late/GVL_x", alarm_count=1), now=40 + 1619)
     assert [i.title for i in revised.incidents] == ["late"]
 
-    rig.tick(40 + 1440)
-    gone = rig.updated(make_stop(0, 40, first_alarm="later/GVL_x", alarm_count=2), now=40 + 1440)
+    rig.tick(40 + 1740)
+    gone = rig.updated(make_stop(0, 40, first_alarm="later/GVL_x", alarm_count=2), now=40 + 1740)
 
     assert gone.incidents == []
 
@@ -549,8 +549,8 @@ def test_late_alarm_on_a_stop_that_never_joined_is_ignored(rig: Rig):
 def test_revision_after_the_incident_was_forgotten_is_ignored(rig: Rig):
     rig.run(0, 40)
     rig.tick(160)
-    rig.tick(40 + 1440)
-    result = rig.updated(make_stop(0, 40, first_alarm="late/GVL_x", alarm_count=1), now=1490)
+    rig.tick(40 + 1740)
+    result = rig.updated(make_stop(0, 40, first_alarm="late/GVL_x", alarm_count=1), now=1790)
     assert result.incidents == []
     assert result.stops == []
 
