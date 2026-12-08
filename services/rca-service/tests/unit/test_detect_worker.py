@@ -474,6 +474,64 @@ class GatedStore(InMemoryStore):
             yield event
 
 
+class HeldOpenStore(InMemoryStore):
+    """A store whose event replay hands out its events and then stays open until released, so the
+    test can change the world while the catch-up is still running."""
+
+    def __init__(self, template) -> None:
+        super().__init__(template)
+        self.replayed = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def iter_events(self, *args):
+        async for event in super().iter_events(*args):
+            yield event
+        self.replayed.set()
+        await self.release.wait()
+
+
+async def test_a_reconnect_during_the_catch_up_heals_from_before_the_outage(
+    make_worker, template, derived
+):
+    store = HeldOpenStore(template)
+    await store.write([packml(6, -100)])
+    bus = GapBus()
+    worker = gap_worker(make_worker, bus, store=store)
+    async with running(worker):
+        await asyncio.wait_for(store.replayed.wait(), 3)  # the catch-up has read the store
+
+        bus.disconnect()
+        await store.write([packml(2, 0), packml(6, 45)])  # ingest stored it, the bus lost it
+        bus.connect()
+        late = batch(point("x", 1.0, at(500)))  # the first live event, long after the outage
+        await store.write([late])
+        await bus.push(late)
+        await eventually(lambda: worker.stats["received"] == 1)
+        store.release.set()
+        await eventually(lambda: worker._live)
+
+        after = batch(point("x", 2.0, at(600)))
+        await store.write([after])
+        await bus.push(after)
+        await eventually(lambda: all_incidents(derived))
+
+    [incident] = await all_incidents(derived)
+    assert (incident.started_at, incident.ended_at) == (at(0), at(45))
+    assert worker.stats["reconnects"] == 1 and worker.stats["gap_catch_ups"] == 1
+
+
+async def test_several_reconnects_keep_the_earliest_heal_start(make_worker, store):
+    bus = GapBus()
+    worker = gap_worker(make_worker, bus)
+    async with running(worker):
+        await eventually(lambda: worker._live)
+        worker._last_event_time = at(100)
+        worker._on_status(True)
+        worker._last_event_time = at(300)
+        worker._on_status(True)
+        assert worker._heal_from == at(100)
+
+
 async def test_lock_loss_during_a_long_catch_up_is_fatal(make_worker, template):
     store = GatedStore(template)
     await store.write(scripted_fault())

@@ -174,6 +174,7 @@ class DetectWorker:
         self._catch_up_began = False
         self._gap_pending = False
         self._gap_retry_at = 0.0
+        self._heal_from: datetime | None = None
         self._last_event_time: datetime | None = None
         self._queue: asyncio.Queue[Any] = asyncio.Queue()
         self._received = 0
@@ -256,6 +257,21 @@ class DetectWorker:
         if self._catch_up_began:  # events published while the subscription was down are lost
             self._reconnects += 1
             self._gap_pending = True
+            self._mark_heal_start(self._progress())
+
+    def _progress(self) -> datetime | None:
+        """How far the pipeline has been fed: the newest event it took, or while the catch-up is
+        still running, how far that has got."""
+        if self._last_event_time is not None:
+            return self._last_event_time
+        return self._catch_up_clock.now() if self._catch_up_clock.observed else None
+
+    def _mark_heal_start(self, at: datetime | None) -> None:
+        """Keeps the earliest start of the stored events a heal must feed. It is fixed when the
+        reconnect is seen: by the time the heal runs the newest event fed may be a buffered one
+        from after the outage."""
+        if at is not None and (self._heal_from is None or at < self._heal_from):
+            self._heal_from = at
 
     async def _wait_for_bus(self) -> None:
         try:
@@ -279,6 +295,8 @@ class DetectWorker:
             self._clock.observe(self._catch_up_clock.now())
         if self._catch_up_clock.observed:
             self._last_event_time = self._catch_up_clock.now()
+            if self._gap_pending:  # the connection came back while the catch-up was running
+                self._mark_heal_start(self._last_event_time)
         self._pipeline.use_clock(self._clock)
         log.info("detect_caught_up", events=self._caught_up)
         while self._buffer:
@@ -304,7 +322,7 @@ class DetectWorker:
         raise RuntimeError("the bus subscription ended")
 
     async def _heal_gap(self) -> None:
-        """Feeds the stored events since the last fed one (less a margin) after a reconnect. Runs in
+        """Feeds the stored events since `_heal_from` (less a margin) after a reconnect. Runs in
         the consumer task, so no live message is fed before it is done; the pipeline drops the
         overlap. A failure is counted and retried with the next message after `GAP_RETRY_S`."""
         loop_now = asyncio.get_running_loop().time()
@@ -312,7 +330,7 @@ class DetectWorker:
             return
         self._gap_pending = False
         now = datetime.now(UTC)
-        since = (self._last_event_time or now - STATE_LOOKBACK) - GAP_MARGIN
+        since = (self._heal_from or now - STATE_LOOKBACK) - GAP_MARGIN
         events = 0
         try:
             async for event in self._store.iter_events(
@@ -328,6 +346,7 @@ class DetectWorker:
             self._gap_retry_at = loop_now + GAP_RETRY_S
             log.warning("detect_gap_catch_up_failed", error=repr(exc), since=since.isoformat())
             return
+        self._heal_from = None
         self._gap_catch_ups += 1
         log.info("detect_gap_caught_up", events=events, since=since.isoformat())
 

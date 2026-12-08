@@ -133,8 +133,10 @@ instance, or a recompute, cannot write at the same time. If it loses the lock co
 - **Heartbeat** on the bus every 30 s (not stored). A `detect_stats` line is logged every 60 s.
 - **Retention** runs every hour: raw data, stops, incidents and anomalies older than `RETENTION_DAYS` (30) **of source time**
   are dropped. In replay mode that is the newest replayed event, and nothing is deleted before the first event was seen.
-- **Recompute** rebuilds one stacker's stops, incidents and anomalies that started in a time range from the stored events (it reads on past `--to` up to the newest stored event, so a stop or incident that straddles `--to` is rebuilt with its final state), for example after
-  a change of `config/stacker.yaml`. Stop rca-detect first, so the lock is free:
+- **Recompute** rebuilds one stacker's stops, incidents and anomalies that *started* in a time range from the stored events
+  (it reads on past `--to` up to the newest stored event, so a stop or incident that straddles `--to` is rebuilt with its
+  final state). Stops after `--to` are not touched and keep their stored incident links, so after a change of
+  `config/stacker.yaml` recompute the whole affected period, not a sub-range. Stop rca-detect first, so the lock is free:
 
   ```powershell
   docker compose stop rca-detect
