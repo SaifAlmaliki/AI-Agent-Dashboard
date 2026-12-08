@@ -1,6 +1,6 @@
 # Phase 2 report: stops, incidents, anomalies
 
-Date: 2026-12-08 · Commits: `250c328..b949bd5` (38 commits, Tasks 1 to 16 with their review fixes) plus the docs commit `docs(rca): phase 2 complete`.
+Date: 2026-12-08 · Commits: `250c328..b949bd5` (38 commits, Tasks 1 to 16 with their review fixes), the docs commit `docs(rca): phase 2 complete`, and Task 18 (live/recompute parity and alarm timing, added after the first acceptance run): `a3053d5`, `7848e15` and the docs commit `docs(rca): phase 2 acceptance after parity fixes`. The acceptance and identity sections below are the re-run after Task 18; what the first run found is kept under "Recompute identity".
 Design: [phase-2-design.md](phase-2-design.md). Plan: [phase-2-plan.md](phase-2-plan.md). Parent: [PLAN.md](PLAN.md). Previous phase: [phase-1-report.md](phase-1-report.md).
 
 Phase 2 turns the Phase 1 twin into something an operator can act on. A new worker, `rca-detect`, watches stacker 7, writes a
@@ -34,24 +34,29 @@ local bus publisher. The only write the API gained is the dismissal of an incide
 3. Recompute one stacker: `docker compose stop rca-detect`, `docker compose run --rm -T rca-detect python -m rca.workers.detect recompute --stacker 7 --from 2026-11-19T00:00:00Z --to 2026-11-20T00:00:00Z`, `docker compose start rca-detect` (details in the service README).
 4. Next.js as in Phase 1. Pages: Plant overview, Incidents, Alarm journal, Live trends in the sidebar.
 
-## Test results (2026-12-08, commit `b949bd5`)
+## Test results (2026-12-08)
 
-| Check | Result |
-| --- | --- |
-| `uv run ruff check src tests` | All checks passed |
-| `uv run pytest -q` (unit, test containers configured) | 763 passed, 1 skipped (a simulator test that needs `RCA_TEST_OPCUA_ENDPOINT`), 70 deselected |
-| `uv run pytest -m integration -q` (test DB, test broker, OPC UA simulator) | 74 passed, 763 deselected (32 s). Without the simulator endpoint: 70 passed, 1 skipped |
-| `npm test` | 177 tests, 177 pass, 0 fail |
-| `npx tsc --noEmit` | no errors |
-| `npm run build` | succeeded; `/dashboard/plant`, `incidents`, `incidents/[id]`, `alarms`, `stackers/[stacker]`, `trends` are dynamic |
+At `b949bd5` (Task 17) and at `7848e15` (Task 18, Python only; the Next.js side was not touched, so its numbers are those of `b949bd5`):
+
+| Check | `b949bd5` | `7848e15` |
+| --- | --- | --- |
+| `uv run ruff check src tests` | All checks passed | All checks passed |
+| `uv run pytest -q` (unit, test containers configured) | 763 passed, 1 skipped (a simulator test that needs `RCA_TEST_OPCUA_ENDPOINT`), 70 deselected | 785 passed, 1 skipped, 71 deselected |
+| `uv run pytest -m integration -q` (test DB, test broker) | 74 passed with the OPC UA simulator; without it 70 passed, 1 skipped | 71 passed, 1 skipped (no simulator endpoint set) |
+| `npm test` | 177 tests, 177 pass, 0 fail | not re-run (no change) |
+| `npx tsc --noEmit` | no errors | not re-run (no change) |
+| `npm run build` | succeeded; `/dashboard/plant`, `incidents`, `incidents/[id]`, `alarms`, `stackers/[stacker]`, `trends` are dynamic | not re-run (no change) |
 
 Phase 1 ended at 370 unit and 34 integration Python tests and 75 Node tests.
 
 ## Acceptance on the 19 Nov replay
 
-Reset, then `scripts\dev-replay.ps1 -Speed 10` with `TWIN_SOURCE_MODE=replay` and the default template. The replay sent 720,776
+Run twice: once at `b949bd5` (Task 17) and again at `7848e15` after Task 18, each time: reset (README steps), then
+`scripts\dev-replay.ps1 -Speed 10` with `TWIN_SOURCE_MODE=replay` and the default template. Both replays sent 720,776
 messages and exited (`replay_done`) after 51 minutes. **The recording covers 06:11 to 12:23 UTC on 19 Nov, not a whole
-day**, so the replay is shorter than the 2.4 h I planned for. Nothing was skipped or sped up. No `error` or `warning` line in the `rca-detect` log.
+day**, so the replay is shorter than the 2.4 h I planned for. Nothing was skipped or sped up. The numbers below are from the second run; the first run
+had the same counts. The second run's `rca-detect` log has no `error` line and two `write_retry` warnings (a 10-s database
+timeout of a stop and of an incident write, 2 to 4 minutes into the replay, retried at once, `write_dropped` 0, `event_errors` 0; I did not find the cause, it did not happen in the first run).
 
 | Check (stacker 7) | Target | Result |
 | --- | --- | --- |
@@ -67,7 +72,7 @@ What the numbers look like:
 - 52 stops: 19 shorter than 30 s (all but one are logged inside an incident, within 120 s of it), 33 of 30 s or longer. 38 of the 52 stops are manual (mode 2 or 3), 28 of the 33 long ones. Stop time adds up to 4.26 h of the 6.2 h recording; average long stop 469 s, longest 4,894 s. PackML state at start: 7 (20 stops), 2 (18), 11 (9), 10 (5).
 - 10 incidents is far below the ceiling because stops chain: a stop within 120 s of the end of an incident joins it. The biggest incident (`3cd43d03…`, 08:19 to 10:08) holds 14 stops over 1 h 49 min; the next has 5 stops and 4,517 s of downtime. One long, restarting problem is one incident by design, but a list of 10 hides how many separate stops are inside.
 - The incident that is still open (`a05e3208…`, 12:00:19) was open when the recording ended. The source clock stops at 12:23:44, so it never resolves.
-- 27 of 52 stops (18 of the 33 long ones) have a first alarm; 582 alarm activations are counted over all stops (see open decision 3).
+- **What moved because alarm timing changed** (the counts of stops, incidents and anomalies did not): alarms now keep their own time and `alarm_count` counts distinct activations. 12 of 52 stops (8 of the 33 long ones) have a first alarm, against 27 (18) in the first run; 232 distinct activations are counted over 23 stops, against 582 messages over 31 stops. A check straight on `twin.alarm_events` agrees: 12 stops have an `alarm`-class activation between 120 s before and 5 s after their start (ignore list not applied), and counting distinct (number, time) activations from 120 s before the start to the end gives 252 over the same 23 stops, 232 after the ignore list. I did not audit the old first alarms one by one; the likely reason is that late arrivals and re-reports were stamped with their arrival time, which put them inside a stop. Incident titles follow: 3 of the 10 incidents have an alarm title, the others "Stop on stacker 07". The ten stops whose mode at start changed from 1 to 3 (06:48, 07:59, 08:02, 09:56, 10:26, 10:37:22, 10:37:55, 11:38, 11:53, 12:03) now show the new mode in every path.
 - Anomalies: 91 EWMA (51 high, 40 low) and 5 z-score. They sit on six tags: `e_stacking_separator_tension` 41 (40 EWMA, 1 z-score), `d_stacking_separator_tension` 28 (26, 2), `c_stacking_separator_tension` 22 (22, 0), `anode_main_pipe_air_speed` 2, `anode_traction_pressure` 2, `anode_main_traction_pipe_air_speed` 1. Average duration 9.8 s, longest 118 s. 83 of the 96 are inside an incident window (10 min before to 2 min after).
 - **Product question (one drift, two anomalies):** 4 of the 5 z-score anomalies overlap an EWMA anomaly on the same tag. In this replay that is only 4 duplicates in 96 rows, because EWMA fires far more often than the z-score. Showing both is cheap today; merging per tag in the UI would only matter if the z-score were made more sensitive. Your call.
 
@@ -92,38 +97,55 @@ I did not dismiss an incident in this run (Task 14 tested 200, 409 and the "Dism
 
 ## Recompute identity
 
+### After Task 18: identical
+
+The live run's rows were dumped (`psql -At`, every column of `twin.stops`, `twin.incidents` without row stamps, and `twin.anomalies`, ordered by start), then `docker compose stop rca-detect`, `recompute --stacker 7 --from 2026-11-19T00:00:00Z --to 2026-11-20T00:00:00Z`:
+`stops=52 short=19 incidents=10 anomalies=96 dismissals_kept=0 dismissals_dropped=0 event_errors=0`, and dumped again.
+
+| Table | Rows | Live vs recompute | Recompute #2 vs #1 |
+| --- | --- | --- | --- |
+| `twin.stops` | 52 | byte-identical (same file hash) | byte-identical |
+| `twin.incidents` | 10 | byte-identical, including the open incident's downtime (1,324.0 s) | byte-identical |
+| `twin.anomalies` | 96 | byte-identical (ids, scores, times) | byte-identical |
+
+The 96 anomaly ids are the ids of the first run's live path (the sample at the Execute instant counts as `running`). The incident is `f35d46db…` (07:53:40, 11 stops) in both paths, as in the first run's recompute: the 8-s stop at 07:53:16 is only logged, as the design says. The open incident's downtime (1,324 s) no longer depends on the last tick, because it is measured on the stacker's own clock.
+
+After `docker compose start rca-detect` (catch-up of 20,063 events) stops and incidents are unchanged and four EWMA anomalies near the end (11:58 and 12:03 on `d_` and `c_stacking_separator_tension`) keep their ids but get slightly different scores: three differ by about 1e-6, the C-tension one by 0.14 (5.307 → 5.443). The catch-up warms the EWMA baselines with a 30-minute pre-roll, while the live run and the recompute carry the whole history, and a baseline that stayed frozen during a flagged period starts differently. That is a property of the catch-up pre-roll (design §4.5), not of the parity fixes; I left it.
+
+### The first run (Task 17), before the fixes
+
 `docker compose stop rca-detect`, then `recompute --stacker 7 --from 2026-11-19T00:00:00Z --to 2026-11-20T00:00:00Z`:
 `stops=52 short=19 incidents=10 anomalies=96 dismissals_kept=0 dismissals_dropped=0 event_errors=0`.
 
-**The counts are identical, but the rows are not fully identical.** I compared every row before (live run) and after:
+**The counts were identical, but the rows were not.** (The first version of this report claimed "no field differences" in the stops; that was wrong: `alarm_count` differed on 6 stops and `packml_mode` at the start on 10.) I compared every row before (live run) and after:
 
 | Table | Live run | After recompute | Differences |
 | --- | --- | --- | --- |
-| `twin.stops` | 52 | 52 | none in ids or fields, except `incident_id` of one short stop |
+| `twin.stops` | 52 | 52 | `incident_id` of one short stop, `alarm_count` on 6 stops, `packml_mode` at the start on 10 stops (and `first_alarm` where the alarm counts differed) |
 | `twin.incidents` | 10 | 10 | 9 same ids. One id differs: live `4486c0d8…` (07:53:16, 12 stops), recompute `f35d46db…` (07:53:40, 11 stops) |
 | `twin.anomalies` | 96 | 96 | 94 same ids. Two EWMA anomalies start 0.5 s later in the recompute (10:36:43.098 vs .598 on `d_stacking_separator_tension`; 11:36:37.680 vs 38.183 on `c_stacking_separator_tension`), which changes their ids and scores slightly |
 
 Also, the open incident's downtime depends on the last tick (1,378.8 s live, 1,317.5 s after recompute); that is not a defect.
 
-What happened with the incident: the first stop of the live incident is an 8-s stop (07:53:16 to 07:53:24, state 7). In the live run it ended up
-inside the incident that the next stop (07:53:40, 101 s) created, so the incident's first stop and therefore its id come from
-the short stop. The recompute treats the 8-s stop as a short stop that nothing precedes: it is only logged, and the incident
-starts at 07:53:40. By the written rule ("a short stop before an incident is only logged") the recompute is the correct reading;
-the live run linked the short stop, most likely because the 30-s check fired for it before its end was processed. I did not
-establish why. What I checked and ruled out, from the replay file: the Execute (6) point that ends the stop reaches the gateway only 0.5 s after its data time, and no alarm is stamped ahead of the gateway around that time, so neither late data nor a future timestamp moved the clock. The two anomaly differences are 0.5 s (one sample) and both sit inside incidents (10:26 to 10:39 and 11:34 to 11:41), where the status changes between running and stopped; that points to the order in which a tag point and a PackML point are processed. Both observations suggest an arrival-order effect in the live path (events are flushed once per second, which is ten seconds of data at 10x replay), which would be much smaller at the real rate. That is a hypothesis, not a result.
+The root-cause analysis (the 185,482 parsed events of the file fed through the real pipeline, live-style and recompute-style, changing one thing at a time) found three causes. It was not the 1-s ingest flush or the replay speed: the same result comes out with event-time ticks and no wall clock at all.
 
-I did not change code or config. This is a **genuine finding for you to rule on**, because the design promises that a recompute reproduces what operators saw ("same first stop, same id"). Options: (a) accept it and document that recompute is the reference; (b) make the live path order by data time with a small reorder buffer; (c) add a replay-slice parity test that compares live (10x) and recompute and fix what it finds. A second recompute gave byte-identical rows to the first, so recompute itself is deterministic. The database now holds the recomputed rows (`f35d46db…`, the two later anomaly ids); `rca-detect` was started again and its catch-up changed nothing but the open incident's downtime.
+1. **A skewed stacker moved the shared clock.** Stacker 8's PLC clock runs 48.7 s ahead of the gateway all day. Its points are kept (under the 300-s rule) and, by ruling P10, advance the source clock. The 30-s incident check used that clock, so stacker 7's 8-s stop at 07:53:16 looked 48 s old when it started and became an incident at once. The recompute reads stacker 7 only, so it never saw that. The recompute was right ("short stops never create an incident"). The same skew made every live resolution and open downtime about 49 s early, and in production (wall clock) a stop of 28 to 30 s could be promoted live but not on recompute. Fixed: time-driven decisions use the stacker's own tag-point clock.
+2. **Same timestamp, two orders.** A PackML Execute and a tension sample share one `orig_ts` in one message. Live kept the payload order, the store sorts by station letter, so the sample counted as `running` in one path and `stopped` in the other. That gave the two anomaly ids, about 44 anomaly scores and the mode at the start of 10 stops. Fixed: one order (PackML mode, PackML state, counters, process values) in both paths.
+3. **Late re-reports.** The PLC repeats one activation for minutes. Live, only the open stop and the last ended one (for 120 s) took the re-reports; the recompute counted all of them (`alarm_count` on 6 stops). Fixed with the two decisions below.
+
+## Settled since the first run (Task 18)
+
+- **Live versus recompute ids:** fixed, not accepted as a difference (see "Recompute identity"). `test_live_and_recompute_produce_the_same_rows` now feeds one sequence both ways (a second stacker 49 s ahead, an 8-s stop, a state and a mode in one message, three re-reports of a late alarm, a late alarm before a stop's start) and compares every row of stops, incidents and anomalies.
+- **Late alarms (your decision):** an alarm keeps its own timestamp when it is at most 20 min older than the gateway time (`ALARM_LATE_MAX_S` = 1200); one further ahead than the existing 300 s, or older than 20 min, gets the gateway time. Tag points, modes and counters keep the 300-s rule. A late alarm attaches to every stop by its timestamp for 22 min after the stop ended (`ALARM_LATE_MAX_S` + 120 s) and revises the stop and its incident, also a resolved one (title, `first_alarm`, `alarm_count`); rca-detect writes and publishes the revised rows. On 19 Nov the first sighting of every stacker-7 alarm came within 955 s, and the stored table has the same 1,238 distinct activations as the file, so none fell back to the gateway time. Design §4.1, "Alarm timing".
+- **`alarm_count` (your decision):** distinct activations, `(alert_number, state, alarm timestamp)`; a re-report with a new `event_id` counts once (the journal still shows every stored message). On the recording, 5,796 messages are 1,238 distinct activations; the pipeline's duplicate counter now reads 4,558.
 
 ## Open decisions for you
 
-1. **Live versus recompute ids** (above): choose (a), (b) or (c).
-2. **Ignore-list review.** The `alarm_ignore` list in `config/stacker.yaml` was built from the data (it hides "duplex detection not enabled", camera and similar info prompts). A PowerCo engineer should confirm it, because ignored alarms also leave `first_alarm` and `alarm_count`. "Show ignored" in the journal and on the incident page makes every ignored alarm visible with its reason.
-3. **`alarm_count` definition.** It counts alarm-class messages, not distinct alarms. The recording repeats alarm messages: of 5,796 alarm messages for stacker 7, only 1,238 are distinct (alarm number, alarm time, state); 4,558 are repeats with a new event id, and the de-duplication key includes the event id. Example: the stop at 07:53:16 shows `alarm_count` 4, but those are four re-reports of one alarm activation stamped 07:53:01. Totals over all stops (582) are inflated by the same factor. Counting distinct (alert_number, state, alarm time) would be a small change in `detect/stops.py` and the pipeline's alarm key; I did not make it.
-4. **Alarms that arrive late (the ledger item "check the CSV for alarms arriving > 5 min late").** I checked the replay file. Of the 1,238 distinct alarm events of stacker 7, 559 (45%) reach the gateway more than 300 s after their own timestamp (median lag of the first sighting 268 s, maximum 955 s, about 16 min); other stackers go up to nine days. The 300-s skew rule (Phase 1) then stamps these alarms with the gateway time, so they appear up to 16 minutes later than they happened. Tag points are not affected (none are skewed). This can move `first_alarm` and the alarm timeline, and Phase 4 uses both. Decide before Phase 4 whether the original alarm time should be trusted for alarms (they are re-reports of an older activation, not clock errors).
-5. **Anomaly defaults and the product question** (one drift, two anomalies; see above). Defaults: z-score window 30 min, 60 samples, |z| ≥ 4 for 3 samples; EWMA α 0.05, 4σ for 3 samples, `min_std` 0.01, re-baseline after 30 min flagged. 88 of the 96 anomalies are EWMA flags on the three separator-tension tags, so the thresholds are worth a look with an engineer before they drive RCA in Phase 4.
-6. **Chart palette** (still open from Phase 1): the five theme chart colours are all blue.
-7. **Repo `.env`** (user item): the root `DATABASE_URL` points at CloudHike, not at the local compose database. The plant page checks above overrode it in the process. Confirm that this is intended (one-database requirement).
-8. **Local `services/rca-service/.env`** (not committed): it has `RETENTION_DAYS=14`, the example says 30. The retention log line (`cutoff 2026-11-05`) shows 14 days is what runs here. Change it if 30 is meant.
+1. **Ignore-list review.** The `alarm_ignore` list in `config/stacker.yaml` was built from the data (it hides "duplex detection not enabled", camera and similar info prompts). A PowerCo engineer should confirm it, because ignored alarms also leave `first_alarm` and `alarm_count`. "Show ignored" in the journal and on the incident page makes every ignored alarm visible with its reason.
+2. **Anomaly defaults and the product question** (one drift, two anomalies; see above). Defaults: z-score window 30 min, 60 samples, |z| ≥ 4 for 3 samples; EWMA α 0.05, 4σ for 3 samples, `min_std` 0.01, re-baseline after 30 min flagged. 88 of the 96 anomalies are EWMA flags on the three separator-tension tags, so the thresholds are worth a look with an engineer before they drive RCA in Phase 4.
+3. **Chart palette** (still open from Phase 1): the five theme chart colours are all blue.
+4. **Repo `.env`** (user item): the root `DATABASE_URL` points at CloudHike, not at the local compose database. The plant page checks above overrode it in the process. Confirm that this is intended (one-database requirement).
+5. **Local `services/rca-service/.env`** (not committed): it has `RETENTION_DAYS=14`, the example says 30. The retention log line (`cutoff 2026-11-05`) shows 14 days is what runs here. Change it if 30 is meant.
 
 ## Pending human browser checks (Tasks 12 to 16)
 
@@ -136,6 +158,11 @@ No browser was available; every page was checked as server-rendered HTML and thr
 - **Trends (Task 16):** bands drawn on the right series and time (the C tag around 12:03 in incident `a05e3208…`) with the legend "Anomaly period"; fixed mode (lines don't move, no stream status line, no range buttons, adding a tag loads it for the same window, URL keeps `from`/`to`, "Back to live" keeps the tags); Brush zoom in both modes; switching 15 min, 1 h, 6 h updates the bands; with several tags each band is outlined and labelled in its own series colour; a new anomaly appears without reload and an ended one stops growing; stop and start rca-api and the bands are re-read; screen reader caption lists the anomalies; 390 px header and dark mode of the band and legend swatch.
 
 ## Known limitations
+
+- A stacker that goes quiet during a stop gets its incident, and its resolution, once it has been silent for `FRESHNESS_S` (300 s of source-clock time), no longer after 30 s: incident decisions use the stacker's own data clock, which stands still when it sends nothing (ruling P21 keeps the P10 case, but later). The incident has the same id and the stop its true start time.
+- A catch-up after a restart warms the EWMA baselines with a 30-minute pre-roll, so anomalies of its last 40 minutes can come out with slightly different scores (same ids) than the live run and the recompute had (see "Recompute identity").
+- Live and recompute can still differ at the edges in two rare cases: a gap of 250 to 300 s in a stacker's data can set `data_gap` on one path only (the shared clock, which includes other stackers, differs), and an alarm that arrives more than 22 min of data time after its stop ended is not attached live (the recompute attaches it; the 20-min rule keeps such stamps from existing, unless the PLC clock is more than 120 s ahead of the gateway).
+- Late alarms carry their own, older timestamp, so the journal lists them at their activation time, not at the top when they arrive. The live journal and timeline frames were not checked for that in a browser.
 
 - Headless page checks only (above). Stream frames (`incident`, `anomaly`) and reconnect behaviour of the new pages are covered by unit tests, types and server HTML, not by a browser.
 - Dismiss has no roles until Phase 5: any signed-in user can dismiss, with their name stored. Dismissal races rca-detect: `rca-detect` learns about new dismissals on its 5-s tick. For up to 5 s after a dismissal its builder still treats the incident as open, so the frame it publishes can say `open` or `resolved`, and a stop that starts in that window can still join it. The store never overwrites a dismissal (the upsert keeps who, why and when), and the next tick corrects the builder.

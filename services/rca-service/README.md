@@ -149,10 +149,14 @@ instance, or a recompute, cannot write at the same time. If it loses the lock co
   (same first stop, so same id) or dropped (their events are gone). While rca-detect runs it prints
   `stop rca-detect first (docker compose stop rca-detect)` and exits with code 2. Nothing is published on the bus, so
   restart rca-api afterwards if the UI should show the new rows at once.
-- **Live and recompute can differ at the edges.** Recompute reads the stored events in event-time order; the live path
-  processes them in arrival order. On the 19 Nov replay a recompute gave the same 52 stops, 33 long stops, 10 incidents and
-  96 anomalies as the live run, but one incident id and two anomaly ids differed (see the Phase 2 report). Recompute itself is
-  repeatable: two runs give identical rows.
+- **Live and recompute give the same rows.** Recompute reads the stored events in event-time order, the live path in
+  arrival order, and both decide on the same data: each stacker's own tag-point clock (not another stacker's), one order for
+  points with the same timestamp, and alarms attached to stops by their own timestamp (an alarm keeps its time when it is at
+  most 20 min older than its gateway time; `alarm_count` counts distinct activations). On the 19 Nov replay the live run and
+  a recompute gave byte-identical rows (52 stops, 33 long stops, 10 incidents, 96 anomalies), and two recomputes agree. A
+  restart's catch-up warms from a 30-minute pre-roll, so the scores of the last anomalies can differ slightly (same ids).
+  Edges: a quiet stacker's incident is created once it has been silent for 300 s; a gap of 250 to 300 s in its data can set
+  `data_gap` on one path only. See the Phase 2 report.
 
 ### Check a replay
 
@@ -164,7 +168,7 @@ docker compose exec -T db psql -U postgres -d blyzk -c "SELECT count(*), count(*
 docker compose exec -T db psql -U postgres -d blyzk -c "SELECT detector, count(*) FROM twin.anomalies GROUP BY 1"
 ```
 
-Expected for the 19 Nov recording: 51 stops +-2, 32 long stops +-2, at most 32 incidents (design section 8). The last run gave 52, 33 and 10.
+Expected for the 19 Nov recording: 51 stops +-2, 32 long stops +-2, at most 32 incidents (design section 8). The last run gave 52, 33 and 10 (96 anomalies), and a recompute gave the same rows.
 
 ## Environment variables
 
