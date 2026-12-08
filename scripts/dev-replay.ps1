@@ -25,7 +25,7 @@ $envFiles = @(
     'infra\env\db.env',
     'infra\env\mosquitto.env',
     'infra\env\migrate.env',
-    'infra\env\twin-app.env',
+    'infra\env\api.env',
     'infra\env\ingest.env',
     'infra\env\replay.env',
     'infra\env\collector.env',
@@ -44,7 +44,7 @@ foreach ($rel in $envFiles) {
 if ($created) { Write-Host ('Created from their .example files: ' + ($created -join ', ')) }
 if ($unfinished) {
     Write-Host ('Replace every REPLACE_ME in: ' + ($unfinished -join ', '))
-    Write-Host 'The passwords in infra\env must match across files (BLYZK_OWNER_PASSWORD in db.env and migrate.env, TWIN_APP_PASSWORD in db.env and twin-app.env,'
+    Write-Host 'The passwords in infra\env must match across files (BLYZK_OWNER_PASSWORD in db.env and migrate.env, BLYZK_API_PASSWORD in db.env and api.env,'
     Write-Host 'the broker password in mosquitto.env, MQTT_PASSWORD in ingest.env, REPLAY_BROKER_PASSWORD in replay.env and BUS_PASSWORD in services\rca-service\.env).'
     Write-Host 'Generate a value with: python -c "import secrets; print(secrets.token_urlsafe(32))"'
     Write-Host 'Then run this script again.'

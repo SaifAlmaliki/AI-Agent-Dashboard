@@ -78,7 +78,7 @@ Both files are git-ignored. Never commit them.
 
 > **On a laptop with Docker instead of CloudHike Postgres:** start the local stack
 > (`scripts\dev-replay.ps1`, see [services/rca-service/README.md](services/rca-service/README.md)) and set
-> `DATABASE_URL=postgresql://blyzk_app:<BLYZK_APP_PASSWORD from infra/env/db.env>@127.0.0.1:5432/blyzk`.
+> `DATABASE_URL=postgresql://blyzk_api:<BLYZK_API_PASSWORD from infra/env/api.env>@127.0.0.1:5432/blyzk`.
 > The stack's `migrate` service has then already created the tables.
 
 ### 4.3 Add the AI keys and app secret
@@ -152,7 +152,7 @@ Open http://localhost:3000, sign in and create your first dashboard.
 | Variable | Required | Description |
 |----------|:--------:|-------------|
 | `NEXT_PUBLIC_APP_URL` | ✅ | App's public URL (`http://localhost:3000` in dev). Lives in `.env` |
-| `DATABASE_URL` | ✅ | Postgres URL used by the app. On a laptop it is the `blyzk_app` login of the Docker database |
+| `DATABASE_URL` | ✅ | Postgres URL used by the app. On a laptop it is the `blyzk_api` login of the Docker database |
 | `DIRECT_URL` | — | Optional direct (non-pooled) URL. The setup wizard and `create-admin` prefer it for migrations and admin creation |
 | `AGENT_SECRETS_KEY` | ✅ | 32 bytes, base64. Seals approval-card tokens |
 | `OPENROUTER_API_KEY` | ✅ | Agents, web search and the cloud browser |

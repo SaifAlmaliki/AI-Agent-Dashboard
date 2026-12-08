@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import event, text
-from sqlalchemy.exc import DBAPIError, ProgrammingError
+from sqlalchemy.exc import DBAPIError
 from tests.fixtures.builders import T0, alarm, batch, point_on
 from tests.unit.test_store_contract import *  # noqa: F403  (reuse the contract tests)
 from tests.unit.test_store_contract import E7, collect
@@ -25,12 +25,12 @@ TABLES = (
 
 @pytest.fixture
 async def store(database):
-    # The store runs as twin_app, like the service; only the owner may TRUNCATE.
+    # The store runs as blyzk_api, like the service; only the owner may TRUNCATE.
     owner = create_engine(database.owner_url)
     async with owner.begin() as conn:
         await conn.execute(text(f"TRUNCATE {', '.join(TABLES)}"))
     await owner.dispose()
-    engine = create_engine(database.twin_url)
+    engine = create_engine(database.api_url)
     try:
         yield TimescaleStore(engine)
     finally:
@@ -39,7 +39,7 @@ async def store(database):
 
 @pytest.fixture
 async def engine(database):
-    engine = create_engine(database.twin_url)
+    engine = create_engine(database.api_url)
     try:
         yield engine
     finally:
@@ -69,7 +69,7 @@ async def test_migration_creates_hypertables_and_leaves_no_retention_policy(engi
     assert policies == 0
 
 
-async def test_twin_app_can_drop_old_chunks(engine):
+async def test_blyzk_api_can_drop_old_chunks(engine):
     async with engine.begin() as conn:
         await conn.execute(text("SELECT twin.drop_raw_chunks(now() - interval '30 days')"))
 
@@ -83,14 +83,17 @@ async def test_drop_raw_chunks_refuses_a_future_cutoff(store):
     assert len(await store.points(E7, ["x"], *window)) == 1
 
 
-async def test_blyzk_app_cannot_call_drop_raw_chunks(database):
-    app = create_engine(database.blyzk_url)
-    try:
-        async with app.connect() as conn:
-            with pytest.raises(ProgrammingError, match="permission denied"):
-                await conn.execute(text("SELECT twin.drop_raw_chunks(now() - interval '30 days')"))
-    finally:
-        await app.dispose()
+async def test_public_cannot_call_drop_raw_chunks(engine):
+    async with engine.connect() as conn:
+        granted = (
+            await conn.execute(
+                text(
+                    "SELECT has_function_privilege("
+                    "'public', 'twin.drop_raw_chunks(timestamptz)', 'EXECUTE')"
+                )
+            )
+        ).scalar()
+    assert granted is False
 
 
 async def test_iter_events_over_a_sparse_range_makes_few_queries(store, engine):

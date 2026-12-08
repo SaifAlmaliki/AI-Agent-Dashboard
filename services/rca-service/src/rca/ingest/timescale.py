@@ -24,7 +24,7 @@ from rca.ingest.store import (
 PING_TIMEOUT_S = 2
 EVENT_CHUNK = timedelta(minutes=10)
 
-# The plant tables live in their own schema; the service's role (twin_app) only sees this one.
+# The plant tables live in their own schema, next to the app tables in public.
 SCHEMA = "twin"
 TAG_POINTS = f"{SCHEMA}.tag_points"
 TAG_NAMES = f"{SCHEMA}.tag_names"

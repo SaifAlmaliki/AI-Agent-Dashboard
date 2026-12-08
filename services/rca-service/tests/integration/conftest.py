@@ -25,11 +25,7 @@ TWIN_TABLES = (
     "twin.incidents",
     "twin.anomalies",
 )
-PASSWORDS = {
-    "blyzk_owner": "test-owner",
-    "twin_app": "test-twin-app",
-    "blyzk_app": "test-blyzk-app",
-}
+PASSWORDS = {"blyzk_owner": "test-owner", "blyzk_api": "test-blyzk-api"}
 
 
 @dataclass(frozen=True)
@@ -37,8 +33,7 @@ class TestDatabase:
     __test__ = False  # not a test class, despite the name
 
     owner_url: str
-    twin_url: str
-    blyzk_url: str
+    api_url: str
 
 
 def _asyncpg_dsn(url: URL) -> str:
@@ -70,8 +65,7 @@ async def _provision(admin: URL) -> None:
         await conn.execute(f'DROP DATABASE IF EXISTS "{DB_NAME}" WITH (FORCE)')
         for setting, role in (
             ("blyzk.owner_password", "blyzk_owner"),
-            ("blyzk.twin_app_password", "twin_app"),
-            ("blyzk.blyzk_app_password", "blyzk_app"),
+            ("blyzk.api_password", "blyzk_api"),
         ):
             await conn.fetch("SELECT set_config($1, $2, false)", setting, PASSWORDS[role])
         await conn.execute((INFRA_DB / "roles.sql").read_text(encoding="utf-8"))
@@ -111,11 +105,7 @@ def database() -> TestDatabase:
     asyncio.run(_provision(admin))
     owner_url = _role_url(admin, "blyzk_owner")
     upgrade(owner_url, "heads")
-    return TestDatabase(
-        owner_url=owner_url,
-        twin_url=_role_url(admin, "twin_app"),
-        blyzk_url=_role_url(admin, "blyzk_app"),
-    )
+    return TestDatabase(owner_url=owner_url, api_url=_role_url(admin, "blyzk_api"))
 
 
 @pytest.fixture(scope="session")
@@ -130,18 +120,18 @@ def plain_owner_url(database: TestDatabase) -> str:
 
 @pytest.fixture(scope="session")
 def migrated_url(database: TestDatabase) -> str:
-    """The RCA service's own login (twin_app), on the migrated database."""
-    return database.twin_url
+    """The one backend login (blyzk_api), on the migrated database."""
+    return database.api_url
 
 
 @pytest.fixture
 async def engine(database: TestDatabase):
-    """An engine for twin_app on emptied raw and derived tables (only the owner may TRUNCATE)."""
+    """An engine for blyzk_api on emptied raw and derived tables (only the owner may TRUNCATE)."""
     owner = create_engine(database.owner_url)
     async with owner.begin() as conn:
         await conn.execute(text(f"TRUNCATE {', '.join(TWIN_TABLES)}"))
     await owner.dispose()
-    engine = create_engine(database.twin_url)
+    engine = create_engine(database.api_url)
     try:
         yield engine
     finally:

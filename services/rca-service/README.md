@@ -24,10 +24,10 @@ replace every `REPLACE_ME`:
 
 | File (all git-ignored) | Holds | Seen by |
 | --- | --- | --- |
-| `infra/env/db.env` | `POSTGRES_PASSWORD`, `BLYZK_OWNER_PASSWORD`, `TWIN_APP_PASSWORD`, `BLYZK_APP_PASSWORD` | `db` only |
+| `infra/env/db.env` | `POSTGRES_PASSWORD`, `BLYZK_OWNER_PASSWORD`, `BLYZK_API_PASSWORD` | `db` only |
 | `infra/env/mosquitto.env` | `MOSQUITTO_USERNAME`, `MOSQUITTO_PASSWORD` | `mosquitto` only |
 | `infra/env/migrate.env` | `BLYZK_OWNER_PASSWORD` (`RETENTION_DAYS` only matters for a downgrade) | `migrate` only |
-| `infra/env/twin-app.env` | `TWIN_APP_PASSWORD` | `rca-api`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
+| `infra/env/api.env` | `BLYZK_API_PASSWORD` | `rca-api`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
 | `infra/env/ingest.env` | `MQTT_*`: source broker host, login, TLS files | `ingest-mqtt` only |
 | `infra/env/collector.env` | `OPCUA_*`: security policy, certificates, read-only account | `collector-opcua` only |
 | `infra/env/replay.env` | `REPLAY_BROKER_*`: dev broker login for the replay | `replay` only |
@@ -36,8 +36,8 @@ replace every `REPLACE_ME`:
 The source credentials (plant broker, OPC UA account) are kept out of `services/rca-service/.env` on purpose: `rca-api` is the
 container the browser talks to, and it never needs them.
 
-The same value must appear in these places: `BLYZK_OWNER_PASSWORD` in `db.env` and `migrate.env`; `TWIN_APP_PASSWORD` in
-`db.env` and `twin-app.env`; the dev broker password in `mosquitto.env` and in `MQTT_PASSWORD` (`ingest.env`, dev profile), `REPLAY_BROKER_PASSWORD`
+The same value must appear in these places: `BLYZK_OWNER_PASSWORD` in `db.env` and `migrate.env`; `BLYZK_API_PASSWORD` in
+`db.env` and `api.env`; the dev broker password in `mosquitto.env` and in `MQTT_PASSWORD` (`ingest.env`, dev profile), `REPLAY_BROKER_PASSWORD`
 (`replay.env`) and `BUS_PASSWORD` (`.env`).
 
 Generate a value with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Use URL-safe characters for the
@@ -73,7 +73,7 @@ The Next.js app runs on the host (`npm run dev`) and reads `RCA_API_URL`, `RCA_W
 
 | Service | Profile | Purpose |
 | --- | --- | --- |
-| `db` | | `timescale/timescaledb-ha:pg17`, `127.0.0.1:5432`, volume `blyzk-db`. First start creates the one database `blyzk` and three login roles (`infra/db/roles.sql`, `infra/db/grants.sql`): `blyzk_owner` (owns the database and the schemas, runs the migrations), `twin_app` (read/write on schema `twin`, the plant tables; used by this service) and `blyzk_app` (read/write on schema `public`, the app tables; used by the Next.js app until FastAPI is its only database client). `CONNECT` is revoked from `PUBLIC`, and so is `CREATE` on `public`. The extensions `timescaledb` and `vector` are created by the superuser. |
+| `db` | | `timescale/timescaledb-ha:pg17`, `127.0.0.1:5432`, volume `blyzk-db`. First start (`infra/db/10-init.sh`, which runs `apply-roles.sh`) creates the one database `blyzk` and two login roles (`infra/db/roles.sql`, `infra/db/grants.sql`): `blyzk_owner` (owns the database and the schemas, runs the migrations) and `blyzk_api` (read/write on schemas `twin` and `public`; no DDL, no access to `alembic_version`; used by every backend program, and by the Next.js app until FastAPI is its only database client). `CONNECT` is revoked from `PUBLIC`, and so is `CREATE` on `public`. The extensions `timescaledb` and `vector` are created by the superuser. |
 | `mosquitto` | | Dev broker, `127.0.0.1:1883`, no anonymous access. The password file is generated at start from `MOSQUITTO_USERNAME` / `MOSQUITTO_PASSWORD`. |
 | `migrate` | | One-shot `alembic upgrade heads` as `blyzk_owner`. Two independent branches: `twin` (`0001`, plant tables in schema `twin`, needs TimescaleDB) and `app` (`0002`, app tables in `public`, plain Postgres). The only login that can change the schema. |
 | `rca-api` | | FastAPI on `127.0.0.1:8080`. |
@@ -82,11 +82,30 @@ The Next.js app runs on the host (`npm run dev`) and reads `RCA_API_URL`, `RCA_W
 | `replay` | `replay` | Plays the CSV export into the dev broker. |
 | `opcua-sim`, `collector-opcua` | `opcua` | IndustriAgents mock plant on `127.0.0.1:4840` and the read-only collector pointed at it. |
 
-Passwords are read through `env_file`, never from the compose file. The RCA containers build
-`RCA_DATABASE_URL` (role `twin_app`) from `TWIN_APP_PASSWORD` at start-up, and `migrate` builds `MIGRATION_DATABASE_URL`
+Passwords are read through `env_file`, never from the compose file. The backend containers get `BLYZK_API_PASSWORD`,
+and `Settings` builds `RCA_DATABASE_URL` (role `blyzk_api`, host `DB_HOST`, default `db`) from it, so
+`docker compose exec rca-api python -m ...` sees the same URL as the service. `migrate` builds `MIGRATION_DATABASE_URL`
 (role `blyzk_owner`) from `BLYZK_OWNER_PASSWORD`. For commands you run on the host (`uv run alembic ...`, pytest) set
-these two URLs in your shell, not in a file. The database init script (`infra/db/10-init.sh`) runs only on an empty
-volume. After changing a database password, `ALTER ROLE ... PASSWORD` by hand and change it in the env files.
+the URLs in your shell, not in a file. The database init script (`infra/db/10-init.sh`) runs only on an empty
+volume. After changing a database password, change it in the env files and run
+`docker compose up -d db` and `docker compose exec db sh /opt/blyzk-init/apply-roles.sh`.
+
+### Adopt the new login on an existing volume
+
+Volumes created before the data-access change have the logins `twin_app` and `blyzk_app`. They keep working until you
+do this once (your data stays; never `down -v`):
+
+1. Generate a password (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), put it as `BLYZK_API_PASSWORD` in
+   `infra/env/db.env` (replacing `TWIN_APP_PASSWORD` and `BLYZK_APP_PASSWORD`) and in a new `infra/env/api.env`
+   (copy `api.env.example`; delete `twin-app.env`).
+2. `docker compose up -d db` recreates the container with the new environment and the new `apply-roles.sh` mount.
+3. `docker compose exec db sh /opt/blyzk-init/apply-roles.sh` creates `blyzk_api`, grants it the two schemas, takes
+   `public.alembic_version` away from it and drops `twin_app` and `blyzk_app`. Safe to run again.
+4. `docker compose run --rm --build migrate` rebuilds the image (so `alembic/env.py` re-applies the grants after every
+   upgrade) and checks the migrations.
+5. `docker compose up -d --build` restarts the services with the new login.
+6. The Next.js app (until it stops using the database) connects as `blyzk_api` too: set `DATABASE_URL` in its `.env.local`
+   (or `.env`) to `postgresql://blyzk_api:<BLYZK_API_PASSWORD>@127.0.0.1:5432/blyzk`.
 
 > **Warning: `docker compose down -v` deletes the whole database volume.** `blyzk-db` holds the app data too (users,
 > sessions, dashboards, agents, widgets), not only the plant time series. Do not use `-v` to reset the twin; use
@@ -189,9 +208,10 @@ the file named in the table under "What runs": `MQTT_*` in `infra/env/ingest.env
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `POSTGRES_PASSWORD`, `BLYZK_OWNER_PASSWORD`, `TWIN_APP_PASSWORD`, `BLYZK_APP_PASSWORD` | none | Passwords of the superuser and the three roles (`infra/env/db.env`, compose only). `migrate.env` repeats `BLYZK_OWNER_PASSWORD`, `twin-app.env` repeats `TWIN_APP_PASSWORD`. |
+| `POSTGRES_PASSWORD`, `BLYZK_OWNER_PASSWORD`, `BLYZK_API_PASSWORD` | none | Passwords of the superuser and the two roles (`infra/env/db.env`, compose only). `migrate.env` repeats `BLYZK_OWNER_PASSWORD`, `api.env` repeats `BLYZK_API_PASSWORD`. |
 | `MOSQUITTO_USERNAME`, `MOSQUITTO_PASSWORD` | none | Login created in the dev broker (`infra/env/mosquitto.env`, compose only). |
-| `RCA_DATABASE_URL` | required | Async SQLAlchemy URL, role `twin_app`, database `blyzk`. Compose builds it in the container. On the host, export it in your shell. |
+| `RCA_DATABASE_URL` | built | Async SQLAlchemy URL. When unset, `Settings` builds `postgresql+asyncpg://blyzk_api:<BLYZK_API_PASSWORD>@<DB_HOST>:5432/blyzk`. On the host, export it in your shell. |
+| `BLYZK_API_PASSWORD`, `DB_HOST` | required unless `RCA_DATABASE_URL` is set; `db` | Password of the `blyzk_api` login (`infra/env/api.env`) and the database host the URL is built with. |
 | `MIGRATION_DATABASE_URL` | none | URL of role `blyzk_owner` for Alembic (falls back to `RCA_DATABASE_URL`, which only works on a database you own). Compose builds it in `migrate`. |
 | `RCA_SHARED_SECRET` | required | HS256 secret shared with Next.js, at least 32 characters. |
 | `TWIN_SOURCE_MODE` | `live` in code, `replay` in `.env.example` | `live` or `replay`. |
@@ -301,8 +321,8 @@ There are two independent branches, so `upgrade head` (singular) refuses to run.
 tables only (plain Postgres, no TimescaleDB: this is what the setup wizard runs) or `twin@head` for the plant tables only.
 `uv run alembic current` should list both revisions on the local stack. A new migration extends one branch:
 `uv run alembic revision --head app@head -m "what changed"` (or `twin@head`). Write the SQL by hand with `op.execute`,
-in schema `twin` for plant tables (branch `twin`) and `public` for app tables (branch `app`). New tables get the right grants for `twin_app` and `blyzk_app`
-through the default privileges set in `infra/db/grants.sql`.
+in schema `twin` for plant tables (branch `twin`) and `public` for app tables (branch `app`). New tables get the right grants for `blyzk_api`
+through the default privileges set in `infra/db/grants.sql`; after every upgrade `alembic/env.py` takes `alembic_version` away from it again.
 
 ## Development
 
@@ -337,7 +357,7 @@ The compose stack (Linux containers) is the supported way to run rca. If you sta
 - **`port is already allocated` / `address already in use`** on 5432, 1883, 8080 or 4840: another container or program uses it. Find it with `netstat -ano | findstr :5432` or `docker ps`, stop it, then retry. Other containers (for example test databases on 5433/1884) do not conflict.
 - **`env file ... .env not found`**: copy the `*.example` files (`infra/env/*.env.example`, `services/rca-service/.env.example`) first; `scripts\dev-replay.ps1` does it.
 - **`rca-api` exits with `RCA_SHARED_SECRET ... at least 32 characters`**: the placeholder is still there. Generate a real secret.
-- **`password authentication failed for user "twin_app"` (or `blyzk_owner`)**: the volume was created with an older password, or the password differs between `db.env` and `twin-app.env` / `migrate.env`. See the note under "What runs".
+- **`password authentication failed for user "blyzk_api"` (or `blyzk_owner`)**: the volume was created with another password, or the password differs between `db.env` and `api.env` / `migrate.env`. See the note under "What runs". On a volume from before `blyzk_api` the role does not exist yet: follow "Adopt the new login on an existing volume".
 - **`/v1/assets` shows everything `unconfirmed`**: the replay has not reached those stackers yet, or no PackML message arrived within 300 s of source time. Wait, or raise `REPLAY_SPEED`. Check `docker compose logs ingest-mqtt` for the `ingest_stats` lines (`received`, `skipped`, `written`).
 - **Incidents stay empty or stop growing**: check `docker logs --tail 50 ai-agentic-dashboard-rca-detect-1`. `detect_started` is logged first, then `detect_caught_up`, then `detect_stats` every 60 s (`received`, `fed`, `duplicates`, `skipped`, `written`, `write_dropped`). A `detect_task_died` line means the worker exited and Docker restarts it. A `detect_bus_not_connected` line means the bus never connected: the 5-s tick (and with it every time-driven decision) stays paused until it does, so check `BUS_*` and the broker.
 - **An incident page says the timeline was cut**: the window holds more than 5,000 alarms (ignored and info ones count) or 1,000 anomalies; the newest are left out. Rebuild `rca-api` if the flag is missing from a response (`truncated` in `/v1/incidents/<id>`).

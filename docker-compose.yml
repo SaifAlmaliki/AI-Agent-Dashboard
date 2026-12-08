@@ -13,7 +13,7 @@
 #   mosquitto   infra/env/mosquitto.env   broker login
 #   migrate     infra/env/migrate.env     blyzk_owner password
 #   rca-api, rca-detect, ingest-mqtt, collector-opcua, replay
-#               infra/env/twin-app.env    twin_app password
+#               infra/env/api.env         blyzk_api password (the one backend login; Settings builds the URL from it)
 #               services/rca-service/.env settings, RCA_SHARED_SECRET, BUS_* (no database password, no source credentials)
 #   ingest-mqtt     infra/env/ingest.env      source broker login and TLS (MQTT_*)
 #   collector-opcua infra/env/collector.env   OPC UA security and account (OPCUA_*)
@@ -26,13 +26,7 @@ x-rca-service: &rca-service
   image: blyzk/rca-service:dev
   env_file:
     - services/rca-service/.env
-    - infra/env/twin-app.env
-  # The database URL is built here from TWIN_APP_PASSWORD, so the password lives in one place.
-  entrypoint:
-    - /bin/sh
-    - -c
-    - 'export RCA_DATABASE_URL="postgresql+asyncpg://twin_app:$${TWIN_APP_PASSWORD}@db:5432/blyzk"; exec "$$@"'
-    - --
+    - infra/env/api.env
 
 services:
   db:
@@ -43,6 +37,7 @@ services:
     volumes:
       - blyzk-db:/home/postgres/pgdata
       - ./infra/db/10-init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+      - ./infra/db/apply-roles.sh:/opt/blyzk-init/apply-roles.sh:ro
       - ./infra/db/roles.sql:/opt/blyzk-init/roles.sql:ro
       - ./infra/db/grants.sql:/opt/blyzk-init/grants.sql:ro
     healthcheck:
@@ -115,7 +110,7 @@ services:
     command: ["python", "-m", "rca.workers.ingest_mqtt"]
     env_file:
       - services/rca-service/.env
-      - infra/env/twin-app.env
+      - infra/env/api.env
       - infra/env/ingest.env
     depends_on:
       migrate:
@@ -141,7 +136,7 @@ services:
     profiles: ["replay"]
     env_file:
       - services/rca-service/.env
-      - infra/env/twin-app.env
+      - infra/env/api.env
       - infra/env/replay.env
     command:
       - /bin/sh
@@ -177,7 +172,7 @@ services:
     command: ["python", "-m", "rca.workers.collector_opcua"]
     env_file:
       - services/rca-service/.env
-      - infra/env/twin-app.env
+      - infra/env/api.env
       - infra/env/collector.env
     environment:
       OPCUA_ENABLED: "true"

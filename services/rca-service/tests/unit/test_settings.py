@@ -28,6 +28,34 @@ def test_settings_defaults_and_secret_masking(monkeypatch):
     assert "s" * 32 not in repr(s)
 
 
+def test_database_url_is_built_from_the_api_password(monkeypatch):
+    monkeypatch.delenv("RCA_DATABASE_URL", raising=False)
+    monkeypatch.delenv("DB_HOST", raising=False)
+    monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)
+    monkeypatch.setenv("BLYZK_API_PASSWORD", "pw")
+    assert Settings(_env_file=None).RCA_DATABASE_URL == "postgresql+asyncpg://blyzk_api:pw@db:5432/blyzk"
+    monkeypatch.setenv("DB_HOST", "127.0.0.1")
+    assert (
+        Settings(_env_file=None).RCA_DATABASE_URL
+        == "postgresql+asyncpg://blyzk_api:pw@127.0.0.1:5432/blyzk"
+    )
+
+
+def test_explicit_database_url_wins(monkeypatch):
+    monkeypatch.setenv("RCA_DATABASE_URL", "postgresql+asyncpg://u:p@h/twin")
+    monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)
+    monkeypatch.setenv("BLYZK_API_PASSWORD", "pw")
+    assert Settings(_env_file=None).RCA_DATABASE_URL == "postgresql+asyncpg://u:p@h/twin"
+
+
+def test_missing_url_and_password_fails(monkeypatch):
+    monkeypatch.delenv("RCA_DATABASE_URL", raising=False)
+    monkeypatch.delenv("BLYZK_API_PASSWORD", raising=False)
+    monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)
+    with pytest.raises(ValidationError, match="BLYZK_API_PASSWORD"):
+        Settings(_env_file=None)
+
+
 def test_get_settings_is_cached(monkeypatch):
     monkeypatch.setenv("RCA_DATABASE_URL", "postgresql+asyncpg://u:p@h/twin")
     monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)

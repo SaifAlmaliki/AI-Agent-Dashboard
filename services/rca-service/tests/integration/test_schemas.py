@@ -154,35 +154,38 @@ async def test_app_schema_has_the_drizzle_export_constraints(database, as_role):
     assert partial == 2
 
 
-async def test_twin_app_writes_twin_and_is_shut_out_of_public(database, as_role):
-    engine = as_role(database.twin_url)
+async def test_blyzk_api_writes_both_schemas(database, as_role):
+    engine = as_role(database.api_url)
     async with engine.begin() as conn:
         await conn.execute(INSERT_POINT, {"time": datetime.now(UTC)})
-        await conn.execute(text("DELETE FROM twin.tag_points WHERE tag = 'schema_test'"))
-    async with engine.connect() as conn:
-        with pytest.raises(ProgrammingError, match="permission denied"):
-            await conn.execute(text("SELECT 1 FROM public.users"))
-    async with engine.connect() as conn:
-        with pytest.raises(ProgrammingError, match="permission denied"):
-            await conn.execute(text("CREATE TABLE twin.nope (id int)"))
-
-
-async def test_blyzk_app_writes_public_and_is_shut_out_of_twin(database, as_role):
-    engine = as_role(database.blyzk_url)
-    async with engine.begin() as conn:
         await conn.execute(INSERT_USER)
+        await conn.execute(text("DELETE FROM twin.tag_points WHERE tag = 'schema_test'"))
         await conn.execute(text("DELETE FROM public.users WHERE id = 'schema-test'"))
-    async with engine.connect() as conn:
-        with pytest.raises(ProgrammingError, match="permission denied"):
-            await conn.execute(text("SELECT 1 FROM twin.tag_points"))
-    async with engine.connect() as conn:
-        with pytest.raises(ProgrammingError, match="permission denied"):
-            await conn.execute(text("CREATE TABLE public.nope (id int)"))
 
 
-@pytest.mark.parametrize("role_url", ["twin_url", "blyzk_url"])
-async def test_app_roles_cannot_touch_the_migration_state(database, as_role, role_url):
-    engine = as_role(getattr(database, role_url))
+@pytest.mark.parametrize("schema", ["twin", "public"])
+async def test_blyzk_api_cannot_change_the_schema(database, as_role, schema):
+    engine = as_role(database.api_url)
     async with engine.connect() as conn:
         with pytest.raises(ProgrammingError, match="permission denied"):
-            await conn.execute(text("UPDATE public.alembic_version SET version_num = '0'"))
+            await conn.execute(text(f"CREATE TABLE {schema}.nope (id int)"))
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["UPDATE public.alembic_version SET version_num = '0'", "SELECT * FROM public.alembic_version"],
+)
+async def test_blyzk_api_cannot_touch_the_migration_state(database, as_role, statement):
+    engine = as_role(database.api_url)
+    async with engine.connect() as conn:
+        with pytest.raises(ProgrammingError, match="permission denied"):
+            await conn.execute(text(statement))
+
+
+async def test_retired_logins_do_not_exist(database, as_role):
+    owner = as_role(database.owner_url)
+    async with owner.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT rolname FROM pg_roles WHERE rolname IN ('twin_app', 'blyzk_app')")
+        )
+        assert rows.all() == []

@@ -1,14 +1,17 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    RCA_DATABASE_URL: str
+    # Built from DB_HOST and BLYZK_API_PASSWORD (login blyzk_api) when not set explicitly.
+    RCA_DATABASE_URL: str = ""
+    DB_HOST: str = "db"
+    BLYZK_API_PASSWORD: SecretStr | None = None
     RCA_SHARED_SECRET: SecretStr = Field(min_length=32)
 
     TWIN_SOURCE_MODE: Literal["live", "replay"] = "live"
@@ -53,6 +56,17 @@ class Settings(BaseSettings):
 
     TEMPLATE_PATH: str = "config/stacker.yaml"
     LOG_LEVEL: str = "INFO"
+
+    @model_validator(mode="after")
+    def _build_database_url(self) -> Self:
+        if not self.RCA_DATABASE_URL:
+            if self.BLYZK_API_PASSWORD is None:
+                raise ValueError("set RCA_DATABASE_URL or BLYZK_API_PASSWORD")
+            password = self.BLYZK_API_PASSWORD.get_secret_value()
+            self.RCA_DATABASE_URL = (
+                f"postgresql+asyncpg://blyzk_api:{password}@{self.DB_HOST}:5432/blyzk"
+            )
+        return self
 
     @property
     def allowed_origins(self) -> list[str]:

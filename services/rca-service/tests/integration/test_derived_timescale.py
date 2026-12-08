@@ -17,12 +17,12 @@ def test_timescale_derived_store_satisfies_protocol():
 
 @pytest.fixture
 async def derived(database):
-    # The store runs as twin_app, like the service; only the owner may TRUNCATE.
+    # The store runs as blyzk_api, like the service; only the owner may TRUNCATE.
     owner = create_engine(database.owner_url)
     async with owner.begin() as conn:
         await conn.execute(text(f"TRUNCATE {', '.join(DERIVED_TABLES)}"))
     await owner.dispose()
-    engine = create_engine(database.twin_url)
+    engine = create_engine(database.api_url)
     try:
         yield TimescaleDerivedStore(engine)
     finally:
