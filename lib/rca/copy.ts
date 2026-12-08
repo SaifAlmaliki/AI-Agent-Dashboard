@@ -248,6 +248,11 @@ export const plantCopy = {
     loading: "Loading trend data…",
     loadError: "Couldn't load the trend data.",
     retry: "Try again",
+    fixedWindow: "Fixed window {start} – {end}",
+    chartSummaryFixed: "Line chart of {count} tags in the fixed window {start} to {end}, source time in UTC.",
+    backToLive: "Back to live",
+    anomalyLegend: "Anomaly period",
+    anomaliesError: "Anomalies couldn't be loaded, so the chart shows no anomaly bands.",
   },
   badges: {
     readOnly: "Read-only — no PLC writes",

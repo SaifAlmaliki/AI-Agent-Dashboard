@@ -1,28 +1,38 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { usePathname } from "next/navigation"
 
 import { StreamStatus } from "@/components/plant/stream-status"
 import { TagPicker } from "@/components/plant/tag-picker"
 import { TrendChart, type TrendSeries } from "@/components/plant/trend-chart"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useRcaStream } from "@/hooks/use-rca-stream"
 import type { components } from "@/lib/rca/api-types"
 import { plantCopy } from "@/lib/rca/copy"
+import type { Anomaly } from "@/lib/rca/incidents"
+import { formatUtcTime } from "@/lib/rca/status"
 import { streamHealth } from "@/lib/rca/stream"
 import {
   RANGE_MS,
+  TRENDS_PATH,
+  anomalyBandsFor,
+  anomalyParams,
+  anomalyQuery,
   applyLive,
   groupByAsset,
+  liveWindowEnd,
   livePoints,
   normalizeSeries,
   selectionKey,
   seriesLabel,
+  stackerOf,
   trendsQuery,
   windowBounds,
   type Points,
+  type TimeWindow,
   type TrendRange,
 } from "@/lib/rca/trends"
 
@@ -41,19 +51,31 @@ async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
   return (await res.json()) as T
 }
 
-/** History for `keys` over `range`, read from the source clock through the BFF: one series request per asset path. */
-async function fetchSeries(keys: string[], range: TrendRange, signal: AbortSignal): Promise<Store> {
-  const meta = await getJson<{ now: string }>("/api/rca/meta", signal)
-  const bounds = windowBounds(meta.now, range)
-  if (!bounds) throw new LoadError("clock")
+/**
+ * History for `keys` through the BFF, one series request per asset path: over the fixed window, or over `range` ending at
+ * the source clock. `end` is the window's end in epoch ms.
+ */
+async function fetchSeries(
+  keys: string[],
+  range: TrendRange,
+  fixed: TimeWindow | null,
+  signal: AbortSignal,
+): Promise<{ store: Store; end: number }> {
+  let bounds = fixed
+  if (!bounds) {
+    const meta = await getJson<{ now: string }>("/api/rca/meta", signal)
+    bounds = windowBounds(meta.now, range)
+    if (!bounds) throw new LoadError("clock")
+  }
+  const window = bounds
   const parts = await Promise.all(
     groupByAsset(keys).map(async ({ asset, tags }) => {
-      const params = new URLSearchParams({ asset, tags: tags.join(","), start: bounds.start, end: bounds.end })
+      const params = new URLSearchParams({ asset, tags: tags.join(","), start: window.start, end: window.end })
       const list = await getJson<{ tag: string; points: [number, number | null][] }[]>(`/api/rca/series?${params}`, signal)
       return normalizeSeries(asset, list)
     }),
   )
-  return Object.assign({}, ...parts)
+  return { store: Object.assign({}, ...parts), end: Date.parse(window.end) }
 }
 
 function pick(store: Store, keys: string[]): Store {
@@ -81,6 +103,11 @@ function LiveFeed({ asset, onTags }: { asset: string; onTags: (items: TagPoint[]
  * The trends page's interactive part. It owns the selection, the range, the series and the URL; the chart and the picker only
  * draw what they are given. Changes load through the BFF, live points go into the series every 250 ms, and the tag list's last
  * values refresh every 2 s, so the page doesn't re-render for every point.
+ *
+ * With `fixedWindow` (an incident's window) the series stay on that window: no stream, no live points, no range buttons,
+ * a "Back to live" link instead. Anomaly bands come from the server render and, live, are re-read through the BFF when the
+ * range changes (the answer covers every tag of the stacker, so selecting tags only filters it). `initialAnomalies` is null
+ * when that read failed: the chart is drawn without bands and a note says so.
  */
 export function TrendsView({
   asset,
@@ -88,21 +115,33 @@ export function TrendsView({
   initialKeys,
   initialRange,
   initialSeries,
+  fixedWindow,
+  initialAnomalies,
+  initialWindowEnd,
 }: {
   asset: string
   tags: TagInfo[]
   initialKeys: string[]
   initialRange: TrendRange
   initialSeries: Store
+  fixedWindow: TimeWindow | null
+  initialAnomalies: Anomaly[] | null
+  /** End of the initial series window on the source clock, epoch ms. */
+  initialWindowEnd: number
 }) {
   const pathname = usePathname()
+  const stacker = stackerOf(asset)
   const [keys, setKeys] = React.useState(initialKeys)
   const [range, setRange] = React.useState(initialRange)
   const [store, setStore] = React.useState<Store>(initialSeries)
   const [status, setStatus] = React.useState<"idle" | "loading" | "error">("idle")
   const [attempt, setAttempt] = React.useState(0)
   const [tagInfos, setTagInfos] = React.useState(tags)
+  const [anomalies, setAnomalies] = React.useState(initialAnomalies)
+  const [fetchedEnd, setFetchedEnd] = React.useState(initialWindowEnd)
+  const windowMs = fixedWindow ? Date.parse(fixedWindow.end) - Date.parse(fixedWindow.start) : RANGE_MS[range]
 
+  const bandsRange = React.useRef<TrendRange | null>(initialAnomalies === null ? null : initialRange)
   const loaded = React.useRef({ range: initialRange, keys: new Set(initialKeys) })
   const selectedRef = React.useRef(new Set(initialKeys))
   const rangeRef = React.useRef(initialRange)
@@ -139,6 +178,7 @@ export function TrendsView({
   )
 
   React.useEffect(() => {
+    if (fixedWindow) return
     const timer = setInterval(() => {
       if (!lastDirty.current) return
       lastDirty.current = false
@@ -154,7 +194,7 @@ export function TrendsView({
       clearInterval(timer)
       clearTimeout(flushTimer.current)
     }
-  }, [])
+  }, [fixedWindow])
 
   React.useEffect(() => {
     const done = loaded.current
@@ -167,25 +207,44 @@ export function TrendsView({
     }
     const controller = new AbortController()
     setStatus("loading")
-    fetchSeries(needed, range, controller.signal)
+    fetchSeries(needed, range, fixedWindow, controller.signal)
       .then((fetched) => {
         if (controller.signal.aborted) return
         const kept = rangeChanged ? [] : keys.filter((key) => done.keys.has(key))
         loaded.current = { range, keys: new Set([...kept, ...needed]) }
-        setStore((previous) => applyLive(pick(previous, keys), fetched, RANGE_MS[range]))
+        setStore((previous) => applyLive(pick(previous, keys), fetched.store, windowMs))
+        setFetchedEnd(fetched.end)
         setStatus("idle")
       })
       .catch(() => {
         if (!controller.signal.aborted) setStatus("error")
       })
     return () => controller.abort()
-  }, [keys, range, attempt])
+  }, [keys, range, attempt, fixedWindow, windowMs])
+
+  React.useEffect(() => {
+    if (fixedWindow || bandsRange.current === range) return
+    const controller = new AbortController()
+    getJson<Anomaly[]>(`/api/rca/anomalies?${anomalyQuery(anomalyParams({ stacker, range }))}`, controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return
+        bandsRange.current = range
+        setAnomalies(list)
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return
+        bandsRange.current = null
+        setAnomalies(null)
+      })
+    return () => controller.abort()
+  }, [fixedWindow, range, stacker])
 
   const syncUrl = React.useCallback(
     (nextKeys: string[], nextRange: TrendRange) => {
-      window.history.replaceState(null, "", `${pathname}?${trendsQuery({ asset, keys: nextKeys, range: nextRange })}`)
+      const when = fixedWindow ? { from: fixedWindow.start, to: fixedWindow.end } : { range: nextRange }
+      window.history.replaceState(null, "", `${pathname}?${trendsQuery({ asset, keys: nextKeys, ...when })}`)
     },
-    [asset, pathname],
+    [asset, pathname, fixedWindow],
   )
 
   const changeKeys = React.useCallback(
@@ -206,28 +265,57 @@ export function TrendsView({
     () => keys.map((key) => ({ key, label: seriesLabel(key), points: store[key] ?? [] })),
     [keys, store],
   )
-  const rangeLabel = plantCopy.trends.ranges.find((item) => item.value === range)?.label ?? range
+
+  const endMs = fixedWindow ? Date.parse(fixedWindow.end) : liveWindowEnd(store, fetchedEnd)
+  const startMs = fixedWindow ? Date.parse(fixedWindow.start) : endMs - RANGE_MS[range]
+  const bands = React.useMemo(
+    () => (anomalies ? anomalyBandsFor(anomalies, keys, startMs, endMs) : []),
+    [anomalies, keys, startMs, endMs],
+  )
+
+  const copy = plantCopy.trends
+  const windowStart = fixedWindow ? formatUtcTime(fixedWindow.start, { seconds: true }) : ""
+  const windowEnd = fixedWindow ? formatUtcTime(fixedWindow.end, { seconds: true }) : ""
+  const summary = (fixedWindow ? copy.chartSummaryFixed : copy.chartSummary)
+    .replace("{count}", String(keys.length))
+    .replace("{range}", copy.ranges.find((item) => item.value === range)?.label ?? range)
+    .replace("{start}", windowStart)
+    .replace("{end}", windowEnd)
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <Card>
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
-          <CardTitle>{plantCopy.trends.title}</CardTitle>
-          <div role="group" aria-label={plantCopy.trends.rangeLabel} className="flex gap-1">
-            {plantCopy.trends.ranges.map((item) => (
-              <Button
-                key={item.value}
-                type="button"
-                size="sm"
-                variant={item.value === range ? "default" : "outline"}
-                aria-pressed={item.value === range}
-                className="min-h-9"
-                onClick={() => changeRange(item.value)}
+          <CardTitle>{copy.title}</CardTitle>
+          {fixedWindow ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-sm tabular-nums text-muted-foreground">
+                {copy.fixedWindow.replace("{start}", windowStart).replace("{end}", windowEnd)}
+              </p>
+              <Link
+                href={`${TRENDS_PATH}?${trendsQuery({ asset, keys })}`}
+                className={buttonVariants({ variant: "outline", size: "sm", className: "min-h-9" })}
               >
-                {item.label}
-              </Button>
-            ))}
-          </div>
+                {copy.backToLive}
+              </Link>
+            </div>
+          ) : (
+            <div role="group" aria-label={copy.rangeLabel} className="flex gap-1">
+              {copy.ranges.map((item) => (
+                <Button
+                  key={item.value}
+                  type="button"
+                  size="sm"
+                  variant={item.value === range ? "default" : "outline"}
+                  aria-pressed={item.value === range}
+                  className="min-h-9"
+                  onClick={() => changeRange(item.value)}
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </div>
+          )}
         </CardHeader>
         <CardContent className="space-y-3">
           {status === "error" ? (
@@ -238,11 +326,18 @@ export function TrendsView({
               </Button>
             </div>
           ) : null}
-          <TrendChart series={series} anomalyBands={[]} resetKey={range} busy={status === "loading"} rangeLabel={rangeLabel} />
+          <TrendChart
+            series={series}
+            anomalyBands={bands}
+            resetKey={fixedWindow ? `${fixedWindow.start}|${fixedWindow.end}` : range}
+            busy={status === "loading"}
+            summary={summary}
+          />
           <p role="status" className="min-h-4 text-xs text-muted-foreground">
-            {status === "loading" ? plantCopy.trends.loading : ""}
+            {status === "loading" ? copy.loading : ""}
           </p>
-          <LiveFeed asset={asset} onTags={onTags} />
+          {anomalies === null ? <p className="text-xs text-muted-foreground">{copy.anomaliesError}</p> : null}
+          {fixedWindow ? null : <LiveFeed asset={asset} onTags={onTags} />}
         </CardContent>
       </Card>
       <TagPicker tags={tagInfos} selected={keys} onChange={changeKeys} />

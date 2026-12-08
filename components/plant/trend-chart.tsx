@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
 import { plantCopy } from "@/lib/rca/copy"
 import { formatUtcTime } from "@/lib/rca/status"
-import { mergeRows, type ChartRow, type Points } from "@/lib/rca/trends"
+import { mergeRows, type AnomalyBand, type ChartRow, type Points } from "@/lib/rca/trends"
 import { cn } from "@/lib/utils"
 
 export type TrendSeries = {
@@ -17,9 +17,6 @@ export type TrendSeries = {
   label: string
   points: Points
 }
-
-/** A time span to shade, in epoch ms. `key` limits it to one series; Phase 1 passes none. */
-export type AnomalyBand = { start: number; end: number; key?: string }
 
 /** The theme's five chart colours as literal classes. Past five series the line is dashed so it can still be told apart. */
 const SWATCH_CLASS = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5"] as const
@@ -40,13 +37,14 @@ export function TrendChart({
   anomalyBands,
   resetKey = "",
   busy = false,
-  rangeLabel,
+  summary,
 }: {
   series: TrendSeries[]
   anomalyBands: AnomalyBand[]
   resetKey?: string
   busy?: boolean
-  rangeLabel: string
+  /** The chart's text description for screen readers. */
+  summary: string
 }) {
   const seriesKeys = series.map((item) => item.key).join(",")
   const signature = `${resetKey}#${seriesKeys}`
@@ -95,10 +93,6 @@ export function TrendChart({
     return <p className="py-16 text-center text-sm text-muted-foreground">{plantCopy.trends.noPoints}</p>
   }
 
-  const summary = plantCopy.trends.chartSummary
-    .replace("{count}", String(series.length))
-    .replace("{range}", rangeLabel)
-
   return (
     <figure className={cn("space-y-3", busy && "opacity-60")} aria-busy={busy} aria-label={plantCopy.trends.chartLabel}>
       <figcaption className="sr-only">{summary}</figcaption>
@@ -133,7 +127,7 @@ export function TrendChart({
           />
           {anomalyBands.map((band, index) => (
             <ReferenceArea
-              key={`${band.key ?? "all"}-${band.start}-${index}`}
+              key={`${band.key}-${band.start}-${index}`}
               x1={band.start}
               x2={band.end}
               fill="var(--destructive)"
@@ -183,6 +177,12 @@ export function TrendChart({
               <span className="truncate font-mono">{item.label}</span>
             </li>
           ))}
+          {anomalyBands.length > 0 ? (
+            <li className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="h-3 w-5 shrink-0 rounded-sm bg-destructive/20" />
+              <span>{plantCopy.trends.anomalyLegend}</span>
+            </li>
+          ) : null}
         </ul>
         <div className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
           {zoomed ? (

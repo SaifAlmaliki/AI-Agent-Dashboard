@@ -14,6 +14,7 @@ import type { components } from "@/lib/rca/api-types"
 import { plantCopy, stackerLabel } from "@/lib/rca/copy"
 import { STATUS_META, formatFreshness, formatUtcTime, type StackerState } from "@/lib/rca/status"
 import { displayStates, streamHealth, tagKey } from "@/lib/rca/stream"
+import { TRENDS_PATH } from "@/lib/rca/trends"
 import { cn } from "@/lib/utils"
 
 type StationSummary = components["schemas"]["StationSummary"]
@@ -100,7 +101,7 @@ export function StationList({
                 <CardTitle>{station.name}</CardTitle>
                 <CardAction>
                   <Link
-                    href={`/dashboard/plant/trends?asset=${encodeURIComponent(station.path)}`}
+                    href={`${TRENDS_PATH}?asset=${encodeURIComponent(station.path)}`}
                     className={buttonVariants({ variant: "outline", size: "sm", className: "min-h-9" })}
                   >
                     <LineChart aria-hidden="true" />

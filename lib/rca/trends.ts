@@ -1,4 +1,5 @@
 import { plantCopy } from "./copy.ts";
+import type { Anomaly } from "./incidents.ts";
 
 /** `[epoch_ms, value]`, the shape rca-api's `/v1/series` uses once its nulls are dropped. */
 export type Points = [number, number][];
@@ -108,10 +109,16 @@ export function stackerPath(stacker: number): string {
 
 const STACKER_PATH = /^de\.sz\/cp\/stacking\/(\d{1,3})((?:\/[A-Za-z0-9_-]+)*)$/;
 
+/** The stacker number of a stacker's path or anything under it; null for any other path. */
+export function stackerOf(asset: string): number | null {
+  const match = STACKER_PATH.exec(asset.replace(/^\/+|\/+$/g, ""));
+  return match === null ? null : Number(match[1]);
+}
+
 /** True for a pilot stacker's path or anything under it. */
 export function inRcaScope(asset: string, rcaStackers: number[]): boolean {
-  const match = STACKER_PATH.exec(asset.replace(/^\/+|\/+$/g, ""));
-  return match !== null && rcaStackers.includes(Number(match[1]));
+  const stacker = stackerOf(asset);
+  return stacker !== null && rcaStackers.includes(stacker);
 }
 
 type TagLike = { asset_path: string; tag: string; value: unknown; timestamp: string };
@@ -200,9 +207,77 @@ export function normalizeSeries(asset: string, list: { tag: string; points: [num
   return out;
 }
 
+export type TimeWindow = { start: string; end: string };
+
 /** The query window for a range ending at the source clock `nowIso`. Null when the clock can't be read. */
-export function windowBounds(nowIso: string, range: TrendRange): { start: string; end: string } | null {
+export function windowBounds(nowIso: string, range: TrendRange): TimeWindow | null {
   const end = Date.parse(nowIso);
   if (Number.isNaN(end)) return null;
   return { start: new Date(end - RANGE_MS[range]).toISOString(), end: new Date(end).toISOString() };
+}
+
+export const MAX_FIXED_WINDOW_MS = 7 * 24 * 3_600_000;
+
+/** A time with a zone (`Z` or `±hh:mm`), as the API sends it. Without a zone `Date.parse` would use the server's. */
+const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * The `from`/`to` URL parameters of an incident's window as a fixed window, the strings unchanged (microseconds and all)
+ * so the API gets what it sent. Null unless both are ISO times with a zone, `from` is before `to` and the span is at most 7 days.
+ */
+export function parseFixedWindow(from: string | undefined, to: string | undefined): TimeWindow | null {
+  if (from === undefined || to === undefined || !ISO_WITH_ZONE.test(from) || !ISO_WITH_ZONE.test(to)) return null;
+  const start = Date.parse(from);
+  const end = Date.parse(to);
+  if (Number.isNaN(start) || Number.isNaN(end) || end <= start || end - start > MAX_FIXED_WINDOW_MS) return null;
+  return { start: from, end: to };
+}
+
+/** A span of one series to shade, in epoch ms. */
+export type AnomalyBand = { start: number; end: number; key: string };
+
+/**
+ * The shaded spans for the selected series (`asset_path|tag`) inside `[startMs, endMs]`. An anomaly that has not ended
+ * runs to `endMs`, the chart window's end on the source clock; every span is clamped to the window.
+ */
+export function anomalyBandsFor(anomalies: Anomaly[], keys: string[], startMs: number, endMs: number): AnomalyBand[] {
+  const selected = new Set(keys);
+  const bands: AnomalyBand[] = [];
+  for (const item of anomalies) {
+    const key = selectionKey(item.asset_path, item.tag);
+    if (!selected.has(key)) continue;
+    const from = Date.parse(item.started_at);
+    const to = item.ended_at ? Date.parse(item.ended_at) : endMs;
+    if (Number.isNaN(from) || Number.isNaN(to)) continue;
+    const start = Math.max(from, startMs);
+    const end = Math.min(to, endMs);
+    if (end >= start) bands.push({ start, end, key });
+  }
+  return bands;
+}
+
+export const ANOMALY_LIMIT = 500;
+
+/** The `/v1/anomalies` parameters for the chart: the fixed window, or whole hours that cover the range (clamping trims the rest). */
+export function anomalyParams({ stacker, range, fixed }: { stacker: number | null; range: TrendRange; fixed?: TimeWindow | null }) {
+  return {
+    ...(stacker === null ? {} : { stacker }),
+    ...(fixed ? { start: fixed.start, end: fixed.end } : { hours: Math.ceil(RANGE_MS[range] / 3_600_000) }),
+    limit: ANOMALY_LIMIT,
+  };
+}
+
+/** The same parameters as a query string, for the browser's BFF call. */
+export function anomalyQuery(params: ReturnType<typeof anomalyParams>): string {
+  return new URLSearchParams(Object.entries(params).map(([name, value]) => [name, String(value)])).toString();
+}
+
+/** The chart window's end on the source clock: the end of the last fetch, or a newer live point. Never the wall clock. */
+export function liveWindowEnd(store: Record<string, Points>, fetchedEnd: number): number {
+  let end = fetchedEnd;
+  for (const points of Object.values(store)) {
+    const last = points[points.length - 1];
+    if (last && last[0] > end) end = last[0];
+  }
+  return end;
 }

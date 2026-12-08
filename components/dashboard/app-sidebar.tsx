@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/sidebar";
 import { dashboardColor, dashboardIcon } from "@/lib/dashboard-options";
 import { plantCopy } from "@/lib/rca/copy";
+import { TRENDS_PATH } from "@/lib/rca/trends";
 import { cn } from "@/lib/utils";
 
 /** Primary nav items: taller, larger text/icon, primary-tinted active state (icon mode keeps the stock 32px square). */
@@ -170,9 +171,9 @@ export function AppSidebar({
                   <SidebarMenuItem>
                     <SidebarMenuButton
                       tooltip={plantCopy.nav.liveTrends}
-                      isActive={pathname.startsWith("/dashboard/plant/trends")}
+                      isActive={pathname.startsWith(TRENDS_PATH)}
                       className={NAV_ITEM_CLASS}
-                      render={<Link href="/dashboard/plant/trends" onClick={() => setOpenMobile(false)} />}
+                      render={<Link href={TRENDS_PATH} onClick={() => setOpenMobile(false)} />}
                     >
                       <Activity />
                       <span>{plantCopy.nav.liveTrends}</span>

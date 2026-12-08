@@ -1,25 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ANOMALY_LIMIT,
   LIVE_BUCKET_MS,
   MAX_POINTS_PER_SERIES,
   RANGE_MS,
+  anomalyBandsFor,
+  anomalyParams,
+  anomalyQuery,
   applyLive,
   defaultSelection,
   groupByAsset,
   inRcaScope,
+  liveWindowEnd,
   livePoints,
   mergeRows,
   normalizeSeries,
+  parseFixedWindow,
   parseRange,
   parseSelection,
   seriesLabel,
   splitKey,
+  stackerOf,
   stackerPath,
   trendsQuery,
   windowBounds,
   type Points,
 } from "./trends.ts";
+import type { Anomaly } from "./incidents.ts";
 
 const A = "de.sz/cp/stacking/7/E";
 const C = "de.sz/cp/stacking/7/C";
@@ -197,4 +205,140 @@ test("windowBounds ends at the source clock and reaches back by the range", () =
   });
   assert.equal(windowBounds("2026-11-19T12:00:00Z", "6h")?.start, "2026-11-19T06:00:00.000Z");
   assert.equal(windowBounds("soon", "1h"), null);
+});
+
+// Copied from a real GET /v1/incidents/{id} answer (window_start / window_end), and the form the link carries back.
+const API_START = "2026-11-19T11:50:19.153000Z";
+const API_END = "2026-11-19T12:25:44.430000Z";
+
+test("parseFixedWindow accepts exactly what the API emits for window_start and window_end, unchanged", () => {
+  assert.deepEqual(parseFixedWindow(API_START, API_END), { start: API_START, end: API_END });
+  assert.deepEqual(parseFixedWindow("2026-11-19T11:50:19.153000+00:00", "2026-11-19T12:25:44+00:00"), {
+    start: "2026-11-19T11:50:19.153000+00:00",
+    end: "2026-11-19T12:25:44+00:00",
+  });
+});
+
+test("parseFixedWindow survives the incident page's link (URLSearchParams round trip, no range)", () => {
+  const query = trendsQuery({ asset: "de.sz/cp/stacking/7", keys: [`${A}|e_tension`], from: API_START, to: API_END });
+  const params = new URLSearchParams(query);
+  assert.equal(params.has("range"), false);
+  assert.deepEqual(parseFixedWindow(params.get("from") ?? undefined, params.get("to") ?? undefined), { start: API_START, end: API_END });
+});
+
+test("parseFixedWindow refuses reversed, equal, longer than 7 days, a time without a zone, garbage and missing values", () => {
+  assert.equal(parseFixedWindow(API_END, API_START), null);
+  assert.equal(parseFixedWindow(API_START, API_START), null);
+  assert.equal(parseFixedWindow("2026-11-12T00:00:00Z", "2026-11-19T00:00:01Z"), null);
+  assert.deepEqual(parseFixedWindow("2026-11-12T00:00:00Z", "2026-11-19T00:00:00Z"), {
+    start: "2026-11-12T00:00:00Z",
+    end: "2026-11-19T00:00:00Z",
+  });
+  assert.equal(parseFixedWindow("2026-11-19T11:50:19", "2026-11-19T12:25:44"), null);
+  assert.equal(parseFixedWindow("2026-11-19T11:50:19 00:00", API_END), null);
+  assert.equal(parseFixedWindow("yesterday", "today"), null);
+  assert.equal(parseFixedWindow("2026-13-45T99:00:00Z", API_END), null);
+  assert.equal(parseFixedWindow(API_START, undefined), null);
+  assert.equal(parseFixedWindow(undefined, API_END), null);
+  assert.equal(parseFixedWindow(undefined, undefined), null);
+  assert.equal(parseFixedWindow("", ""), null);
+});
+
+function anomaly(over: Partial<Anomaly>): Anomaly {
+  return {
+    id: "00fca849-afac-563e-b50e-19468312b87e",
+    stacker: 7,
+    asset_path: A,
+    tag: "e_tension",
+    detector: "ewma",
+    started_at: "2026-11-19T12:00:00.000000Z",
+    ended_at: "2026-11-19T12:01:00.000000Z",
+    peak: 3,
+    score: 5,
+    direction: "low",
+    source: "replay",
+    ...over,
+  };
+}
+
+const T = (iso: string) => Date.parse(iso);
+
+test("anomalyBandsFor keeps only the selected asset|tag keys and sets the key", () => {
+  const bands = anomalyBandsFor(
+    [anomaly({}), anomaly({ tag: "other" }), anomaly({ asset_path: C })],
+    [`${A}|e_tension`],
+    T("2026-11-19T11:00:00Z"),
+    T("2026-11-19T13:00:00Z"),
+  );
+  assert.deepEqual(bands, [{ start: T("2026-11-19T12:00:00Z"), end: T("2026-11-19T12:01:00Z"), key: `${A}|e_tension` }]);
+});
+
+test("anomalyBandsFor ends an open anomaly at the window end and clamps to the window", () => {
+  const startMs = T("2026-11-19T12:00:00Z");
+  const endMs = T("2026-11-19T12:30:00Z");
+  const key = `${A}|e_tension`;
+  const bands = anomalyBandsFor(
+    [
+      anomaly({ started_at: "2026-11-19T12:20:00Z", ended_at: null }),
+      anomaly({ started_at: "2026-11-19T11:50:00Z", ended_at: "2026-11-19T12:05:00Z" }),
+      anomaly({ started_at: "2026-11-19T12:25:00Z", ended_at: "2026-11-19T12:45:00Z" }),
+    ],
+    [key],
+    startMs,
+    endMs,
+  );
+  assert.deepEqual(bands, [
+    { start: T("2026-11-19T12:20:00Z"), end: endMs, key },
+    { start: startMs, end: T("2026-11-19T12:05:00Z"), key },
+    { start: T("2026-11-19T12:25:00Z"), end: endMs, key },
+  ]);
+});
+
+test("anomalyBandsFor drops anomalies outside the window and ones with an unreadable time", () => {
+  const bands = anomalyBandsFor(
+    [
+      anomaly({ started_at: "2026-11-19T10:00:00Z", ended_at: "2026-11-19T10:05:00Z" }),
+      anomaly({ started_at: "2026-11-19T14:00:00Z", ended_at: null }),
+      anomaly({ started_at: "garbage" }),
+    ],
+    [`${A}|e_tension`],
+    T("2026-11-19T12:00:00Z"),
+    T("2026-11-19T13:00:00Z"),
+  );
+  assert.deepEqual(bands, []);
+  assert.deepEqual(anomalyBandsFor([anomaly({})], [], 0, Infinity), []);
+});
+
+test("anomalyParams: a fixed window sends start and end, live sends hours that cover the range", () => {
+  const fixed = { start: API_START, end: API_END };
+  assert.deepEqual(anomalyParams({ stacker: 7, range: "1h", fixed }), { stacker: 7, start: API_START, end: API_END, limit: ANOMALY_LIMIT });
+  assert.deepEqual(anomalyParams({ stacker: 7, range: "15m" }), { stacker: 7, hours: 1, limit: ANOMALY_LIMIT });
+  assert.deepEqual(anomalyParams({ stacker: 7, range: "1h" }), { stacker: 7, hours: 1, limit: ANOMALY_LIMIT });
+  assert.deepEqual(anomalyParams({ stacker: 7, range: "6h" }), { stacker: 7, hours: 6, limit: ANOMALY_LIMIT });
+  assert.deepEqual(anomalyParams({ stacker: null, range: "6h" }), { hours: 6, limit: ANOMALY_LIMIT });
+  assert.equal(ANOMALY_LIMIT, 500);
+});
+
+test("anomalyQuery is the same parameters as a query string, times unchanged", () => {
+  const params = new URLSearchParams(anomalyQuery(anomalyParams({ stacker: 7, range: "1h", fixed: { start: API_START, end: API_END } })));
+  assert.equal(params.get("stacker"), "7");
+  assert.equal(params.get("start"), API_START);
+  assert.equal(params.get("end"), API_END);
+  assert.equal(params.get("limit"), "500");
+  assert.equal(params.has("hours"), false);
+  assert.equal(new URLSearchParams(anomalyQuery(anomalyParams({ stacker: 7, range: "6h" }))).get("hours"), "6");
+});
+
+test("stackerOf reads the stacker number from its path or anything under it", () => {
+  assert.equal(stackerOf("de.sz/cp/stacking/7"), 7);
+  assert.equal(stackerOf(A), 7);
+  assert.equal(stackerOf("/de.sz/cp/stacking/12/"), 12);
+  assert.equal(stackerOf("de.sz/cp/stacking/7/../8"), null);
+  assert.equal(stackerOf("other"), null);
+});
+
+test("liveWindowEnd is the later of the last fetch's end and the newest point, never the wall clock", () => {
+  assert.equal(liveWindowEnd({}, 1000), 1000);
+  assert.equal(liveWindowEnd({ a: [[900, 1]], b: [] }, 1000), 1000);
+  assert.equal(liveWindowEnd({ a: [[900, 1]], b: [[1500, 2]] }, 1000), 1500);
 });
