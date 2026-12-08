@@ -13,7 +13,16 @@ from tests.fixtures.derived_rows import (
     snapshot,
 )
 from tests.fixtures.gap_bus import GapBus
-from tests.fixtures.stacker_events import STATE, T0, at, batch, packml, point, scripted_fault
+from tests.fixtures.stacker_events import (
+    STATE,
+    T0,
+    alarm,
+    at,
+    batch,
+    packml,
+    point,
+    scripted_fault,
+)
 
 from rca.core.clock import SourceClock
 from rca.core.lock import InMemoryWriterLock
@@ -689,7 +698,9 @@ async def test_the_write_queue_is_capped_and_the_drops_are_counted(make_worker, 
 def arrival_order_events() -> list[BusEvent]:
     """What the bus delivers (arrival order), and what the store then holds in time order:
     the scripted fault, a 60-s stop, an 8-s stop with stacker 8's PLC clock 49 s ahead delivering
-    its point first, and a 60-s stop whose PackML state comes before its mode in one message."""
+    its point first, three re-reports of an alarm that is stamped 5 s before the 60-s stop and
+    arrives 17 min after it ended, a 60-s stop whose PackML state comes before its mode in one
+    message, and an alarm stamped 30 s before that stop that arrives 5 min after it ended."""
     return [
         *scripted_fault(),
         packml(2, 1000),
@@ -697,9 +708,11 @@ def arrival_order_events() -> list[BusEvent]:
         packml(6, 2049, stacker=8),
         packml(2, 2001),
         packml(6, 2009),
+        *(alarm(11, at(995), text="late alarm A", event_id=f"report-{n}") for n in range(3)),
         batch(point(STATE, 2, at(3100)), point("machine_packml_mode", 3, at(3100))),
         packml(6, 3160),
         batch(point("x", 1.0, at(3400))),
+        alarm(12, at(3070), text="late alarm B"),
     ]
 
 
@@ -715,19 +728,26 @@ async def test_live_and_recompute_produce_the_same_rows(
     live = InMemoryDerivedStore()
     worker = make_worker(store=InMemoryStore(template), derived=live)
 
-    async def all_resolved() -> bool:
+    async def settled() -> bool:
         incidents = await all_incidents(live)
-        return len(incidents) == 3 and all(i.status == "resolved" for i in incidents)
+        titles = {i.title for i in incidents}
+        return (
+            len(incidents) == 3
+            and all(i.status == "resolved" for i in incidents)
+            and {"late alarm A", "late alarm B"} <= titles
+        )
 
     async with running(worker):
         for event in events:
             await bus.push(event)
         await eventually(lambda: worker.stats["fed"] == len(events))
-        await eventually(all_resolved)
+        await eventually(settled)
 
     expected = await snapshot(reference)
     assert len(expected["incidents"]) == 3 and expected["anomalies"]
-    short = [s for s in expected["stops"] if s["short"]]
-    assert [(s["started_at"], s["incident_id"]) for s in short] == [(at(2001), None)]
-    assert [s["packml_mode"] for s in expected["stops"] if s["started_at"] == at(3100)] == [3]
+    stops = {s["started_at"]: s for s in expected["stops"]}
+    assert (stops[at(2001)]["short"], stops[at(2001)]["incident_id"]) == (True, None)
+    assert stops[at(3100)]["packml_mode"] == 3
+    assert (stops[at(1000)]["first_alarm"], stops[at(1000)]["alarm_count"]) == ("late alarm A", 1)
+    assert stops[at(3100)]["first_alarm"] == "late alarm B"
     assert await snapshot(live) == expected

@@ -71,8 +71,10 @@ def _latest(earlier: Sequence[Any], later: Sequence[Any]) -> tuple[Any, ...]:
 
 
 def _event_key(event: AlarmEvent | ModeEvent) -> tuple[object, ...]:
+    """An alarm is one activation (number, state, time): a re-report of it, which the PLC sends
+    again and again with a new `event_id`, is the same event."""
     if isinstance(event, AlarmEvent):
-        return ("alarm", event.event_id, event.alert_number, event.state, event.timestamp)
+        return ("alarm", event.alert_number, event.state, event.timestamp)
     return ("mode", event.asset_path, event.timestamp, event.mode, event.state)
 
 
@@ -99,8 +101,9 @@ class DetectPipeline:
     Dedupe: a tag point at or before the newest one processed for its (asset_path, tag) is dropped,
     also when it arrives in a later message (Review Focus 1 only covers the points of one message,
     which are sorted first). Alarms and modes are dropped when the same event was seen within the
-    last 15 min of source-clock time. `duplicates` counts both; `skipped` is the anomaly engines'
-    own count.
+    last 15 min of source-clock time; an alarm is the same event when number, state and time match
+    (a re-report with a new `event_id` included). `duplicates` counts both; `skipped` is the
+    anomaly engines' own count.
 
     An anomaly open on a stacker is closed when its status leaves `running`: at the start of a stop,
     at the data time of the point or event that suspended it, or, when `tick` finds it silent for

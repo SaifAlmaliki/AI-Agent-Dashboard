@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from rca.core.clock import SourceClock, trusted_time
+from rca.core.clock import ALARM_LATE_MAX_S, SourceClock, trusted_alarm_time, trusted_time
 
 
 def dt(s: str) -> datetime:
@@ -48,6 +48,20 @@ def test_trusted_time_never_runs_ahead_of_the_gateway_by_more_than_300_s():
     )
     assert trusted_time(gateway + timedelta(seconds=301), gateway) == gateway
     assert trusted_time(gateway - timedelta(days=3), gateway) == gateway - timedelta(days=3)
+
+
+def test_trusted_alarm_time_keeps_a_stamp_up_to_20_min_late_or_300_s_ahead():
+    gateway = dt("2026-11-19T12:00:00+00:00")
+
+    def trusted(offset_s: float) -> bool:
+        stamp = gateway + timedelta(seconds=offset_s)
+        return trusted_alarm_time(stamp, gateway) == stamp
+
+    assert ALARM_LATE_MAX_S == 1200
+    assert trusted(0) and trusted(-600) and trusted(-1200) and trusted(300)
+    assert not trusted(-1200.001) and not trusted(-1500) and not trusted(300.001)
+    assert not trusted(400) and not trusted(-86_400)
+    assert trusted_alarm_time(gateway - timedelta(seconds=1500), gateway) == gateway
 
 
 def test_observed_flag():

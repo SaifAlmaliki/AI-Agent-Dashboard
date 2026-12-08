@@ -9,7 +9,7 @@ import structlog
 
 from rca.core.models import Incident, Stop, incident_id
 from rca.core.template import StackerTemplate
-from rca.detect.stops import LATE_ALARM_GRACE, StopChange
+from rca.detect.stops import LATE_ALARM_WINDOW, StopChange
 
 REEMIT_EVERY = timedelta(seconds=30)
 ORPHAN_DISMISSAL_KEPT = timedelta(days=1)
@@ -310,4 +310,4 @@ class IncidentBuilder:
 
     def _expired(self, group: _Group, now: datetime) -> bool:
         ended_at = group.incident.ended_at
-        return ended_at is not None and now - ended_at >= self._merge + LATE_ALARM_GRACE
+        return ended_at is not None and now - ended_at >= self._merge + LATE_ALARM_WINDOW

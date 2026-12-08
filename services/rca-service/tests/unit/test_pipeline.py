@@ -546,6 +546,46 @@ def test_late_alarm_revision_reaches_the_incident(template, clock):
     assert incident.title == "alarm 51176"
 
 
+def test_a_late_alarm_revises_the_stop_and_the_resolved_incident_15_min_after_the_stop(
+    template, clock
+):
+    pipeline = make(template, clock)
+    run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40))
+    resolved = pipeline.feed(batch(point(TENSION, 1.0, at(940))))
+    assert [i.status for i in resolved.incidents] == ["resolved"]
+
+    out = pipeline.feed(alarm(51176, at(-3)))
+
+    (stop,) = out.stops
+    assert (stop.alarm_count, stop.first_alarm, stop.ended_at) == (1, "alarm 51176", at(40))
+    (incident,) = out.incidents
+    assert (incident.status, incident.title) == ("resolved", "alarm 51176")
+    assert stop.incident_id == incident.id
+
+
+def test_a_late_alarm_stamped_before_the_start_becomes_the_first_alarm(template, clock):
+    pipeline = make(template, clock)
+    run(pipeline, packml(6, -10), packml(2, 0))
+    pipeline.feed(batch(point(TENSION, 1.0, at(600))))
+
+    out = pipeline.feed(alarm(51176, at(-30)))
+
+    (stop,) = out.stops
+    assert (stop.first_alarm, stop.alarm_count, stop.ended_at) == ("alarm 51176", 1, None)
+
+
+def test_re_reports_with_a_new_event_id_are_duplicates(template, clock):
+    pipeline = make(template, clock)
+    run(pipeline, packml(6, -10), packml(2, 0))
+    reports = [alarm(51176, at(-3), event_id=f"report-{n}") for n in range(4)]
+
+    out = run(pipeline, *reports)
+
+    assert pipeline.duplicates == 3
+    (stop,) = out.stops
+    assert stop.alarm_count == 1
+
+
 def test_short_stop_is_returned_without_an_incident(template, clock):
     pipeline = make(template, clock)
     out = run(pipeline, packml(6, -10), packml(2, 0), packml(6, 10))

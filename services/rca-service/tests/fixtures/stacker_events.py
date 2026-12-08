@@ -43,6 +43,7 @@ def alarm(
     alert_type: str = "alarm",
     text: str | None = None,
     stacker: int = 7,
+    event_id: str | None = None,
 ) -> AlarmEvent:
     return AlarmEvent(
         asset_path=asset(stacker),
@@ -53,7 +54,7 @@ def alarm(
         text=text or f"alarm {number}",
         state=state,
         timestamp=ts,
-        event_id=f"{stacker}-{number}-{ts.isoformat()}-{state}",
+        event_id=event_id or f"{stacker}-{number}-{ts.isoformat()}-{state}",
         source="replay",
     )
 

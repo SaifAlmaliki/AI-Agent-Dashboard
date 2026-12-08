@@ -165,6 +165,8 @@ def test_skew_boundary_is_inclusive(parser):
     assert run(-300_000).quality == "good"
     assert run(300_001).clock_skew
     assert run(-300_001).clock_skew
+    late = run(-400_000)  # tag points never get the longer allowance alarms have
+    assert late.clock_skew and late.timestamp == late.gateway_ts
 
 
 def test_out_of_rca_scope_keeps_only_state_tags(parser):
@@ -347,16 +349,19 @@ def test_parser_keeps_working_after_garbage(parser):
     ("stamp", "expect_gateway"),
     [
         ("2026-11-19T12:22:55.100Z", False),  # equal to the gateway time
-        ("2026-11-19T12:17:55.100Z", False),  # exactly 300 s behind: still trusted
+        ("2026-11-19T12:12:55.100Z", False),  # 600 s late: the activation time is kept
+        ("2026-11-19T12:02:55.100Z", False),  # exactly 1200 s late: still trusted
+        ("2026-11-19T12:02:55.099Z", True),
+        ("2026-11-19T11:57:55.100Z", True),  # 1500 s late
         ("2026-11-19T12:27:55.100Z", False),  # exactly 300 s ahead: still trusted
         ("2026-11-19T12:27:55.101Z", True),
-        ("2026-11-19T12:17:55.099Z", True),
+        ("2026-11-19T12:29:35.100Z", True),  # 400 s ahead
         ("2027-01-01T00:00:00Z", True),
         ("1970-01-01T00:00:00Z", True),
         ("2026-11-19T12:22:55", False),  # naive stamps are read as UTC
     ],
 )
-def test_alarm_timestamp_follows_the_skew_rule(parser, stamp, expect_gateway):
+def test_alarm_timestamp_follows_the_late_alarm_rule(parser, stamp, expect_gateway):
     payload = json.loads(L_ALARM_ACTIVE)
     gateway = _ms(payload["meta"]["gateway_ts"])
     payload["data"]["alert_timestamp"] = stamp

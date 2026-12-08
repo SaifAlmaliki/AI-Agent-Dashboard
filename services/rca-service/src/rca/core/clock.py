@@ -3,12 +3,23 @@ from typing import Literal
 
 MAX_SKEW_MS = 300_000
 _MAX_SKEW = timedelta(milliseconds=MAX_SKEW_MS)
+ALARM_LATE_MAX_S = 1200
+_ALARM_LATE_MAX = timedelta(seconds=ALARM_LATE_MAX_S)
 
 
 def trusted_time(ts: datetime, gateway_ts: datetime) -> datetime:
     """Event time to advance the clock and `last_seen` with: never more than 300 s ahead of the
     gateway time. Alarms and modes carry no gateway time, so the parser clamps them instead."""
     return gateway_ts if ts - gateway_ts > _MAX_SKEW else ts
+
+
+def trusted_alarm_time(ts: datetime, gateway_ts: datetime) -> datetime:
+    """The time an alarm is stored and detected with. The PLC delivers alarms late (and keeps
+    re-reporting them), so a stamp up to `ALARM_LATE_MAX_S` (20 min) before the gateway time is the
+    activation time; a stamp more than 300 s ahead of it, or older than that, is replaced by the
+    gateway time. Tag points, modes and counters keep the 300-s rule both ways."""
+    behind = gateway_ts - ts
+    return ts if -_MAX_SKEW <= behind <= _ALARM_LATE_MAX else gateway_ts
 
 
 class SourceClock:

@@ -345,32 +345,117 @@ def test_late_alarm_outside_the_ended_stop_changes_nothing(rig: Rig):
     assert rig.alarm(alarm(7, at(70))) == []
 
 
-def test_late_alarm_after_the_grace_window_is_ignored(rig: Rig):
+def test_late_alarm_window_is_20_min_plus_120_s_after_the_stop_ended(rig: Rig):
     rig.packml(2, 0)
     rig.packml(6, 55)
-    rig.points(point("machine_speed", 1.0, at(176)))
-    assert rig.alarm(alarm(7, at(50))) == []
+    rig.points(point("machine_speed", 1.0, at(55 + 1320)))
+    assert [c.kind for c in rig.alarm(alarm(7, at(50)))] == ["updated"]
 
-    rig.packml(2, 300)
+    rig.points(point("machine_speed", 1.0, at(55 + 1321)))
+    assert rig.alarm(alarm(8, at(51))) == []
+
+    rig.packml(2, 3000)
     assert rig.detector.open_stop(7).alarm_count == 0
 
 
-def test_grace_window_follows_the_stackers_own_data_time(rig: Rig):
+def test_late_window_follows_the_stackers_own_data_time(rig: Rig):
     rig.packml(2, 0)
     rig.packml(6, 55)
     rig.points(point("machine_speed", 1.0, at(5000), stacker=1))
     assert [c.kind for c in rig.alarm(alarm(7, at(50)))] == ["updated"]
 
 
-def test_alarms_with_the_same_time_order_by_number_then_event_id(rig: Rig):
+def test_a_late_alarm_attaches_to_the_stop_its_timestamp_falls_in(rig: Rig):
+    rig.packml(6, -10)
+    rig.packml(2, 0)
+    rig.packml(6, 40)
+    rig.packml(2, 300)
+    rig.packml(6, 340)
+    rig.points(point("machine_speed", 1.0, at(900)))
+
+    first = rig.alarm(alarm(7, at(-5), text="in the first"))
+    second = rig.alarm(alarm(8, at(295), text="in the second"))
+
+    assert [(c.kind, c.stop.started_at, c.stop.first_alarm) for c in first] == [
+        ("updated", at(0), "in the first")
+    ]
+    assert [(c.kind, c.stop.started_at, c.stop.first_alarm) for c in second] == [
+        ("updated", at(300), "in the second")
+    ]
+    assert [(c.stop.started_at, c.stop.alarm_count) for c in rig.changes[-2:]] == [
+        (at(0), 1),
+        (at(300), 1),
+    ]
+
+
+def test_a_late_alarm_before_the_start_becomes_the_first_alarm_of_an_open_stop(rig: Rig):
+    rig.packml(6, -10)
+    rig.packml(2, 100)
+    rig.points(point("machine_speed", 1.0, at(700)))
+
+    changes = rig.alarm(alarm(7, at(70), text="30 s before"))
+
+    assert [c.kind for c in changes] == ["updated"]
+    assert (changes[0].stop.first_alarm, changes[0].stop.alarm_count) == ("30 s before", 1)
+
+
+def test_a_late_alarm_before_the_start_becomes_the_first_alarm_of_an_ended_stop(rig: Rig):
+    rig.packml(6, -10)
+    rig.packml(2, 100)
+    rig.packml(6, 160)
+    rig.points(point("machine_speed", 1.0, at(1000)))
+
+    changes = rig.alarm(alarm(7, at(70), text="30 s before"))
+
+    assert [c.kind for c in changes] == ["updated"]
+    assert (changes[0].stop.first_alarm, changes[0].stop.ended_at) == ("30 s before", at(160))
+
+
+def test_an_alarm_that_comes_before_the_late_stop_point_still_counts_for_the_stop(rig: Rig):
+    rig.packml(6, -10)
+    rig.points(point("machine_speed", 1.0, at(500)))
+    rig.alarm(alarm(7, at(-100), text="before the stop"))
+    rig.points(point("machine_speed", 1.0, at(501)))
+
+    started = rig.packml(2, 0)
+
+    assert started[0].stop.first_alarm == "before the stop"
+
+
+def test_the_alarm_buffer_is_pruned_by_data_time(rig: Rig):
+    rig.alarm(alarm(7, at(0), text="old"))
+    rig.alarm(alarm(8, at(100), text="newer"))
+    rig.points(point("machine_speed", 1.0, at(1400)))
+
+    assert [e.text for e in rig.detector._alarms[7]] == ["newer"]
+
+
+def test_re_reports_of_one_activation_count_once(rig: Rig):
+    for report in range(4):
+        rig.alarm(alarm(7, at(-5), event_id=f"report-{report}"))
+
+    started = rig.packml(2, 0)
+    assert started[0].stop.alarm_count == 1
+
+    assert rig.alarm(alarm(7, at(-5), event_id="report-4")) == []
+    assert rig.detector.open_stop(7).alarm_count == 1
+
+
+def test_alarms_with_another_number_or_time_are_distinct_activations(rig: Rig):
+    rig.alarm(alarm(7, at(-5), event_id="a"))
+    rig.alarm(alarm(8, at(-5), event_id="b"))
+    rig.alarm(alarm(7, at(-4), event_id="c"))
+    rig.alarm(alarm(7, at(-5), event_id="d"))
+
+    assert rig.packml(2, 0)[0].stop.alarm_count == 3
+
+
+def test_alarms_with_the_same_time_order_by_number(rig: Rig):
     rig.alarm(alarm(20, at(-5), text="b", stacker=3))
     rig.alarm(alarm(10, at(-5), text="a", stacker=3))
     rig.alarm(alarm(10, at(-5), text="a", stacker=4))
     rig.alarm(alarm(20, at(-5), text="b", stacker=4))
-    same = alarm(30, at(-5), text="c", stacker=5)
-    rig.alarm(same.model_copy(update={"event_id": "z", "text": "z-first-seen"}))
-    rig.alarm(same.model_copy(update={"event_id": "a", "text": "a-second-seen"}))
 
-    firsts = [rig.packml(2, 0, stacker=n)[0].stop.first_alarm for n in (3, 4, 5)]
+    firsts = [rig.packml(2, 0, stacker=n)[0].stop.first_alarm for n in (3, 4)]
 
-    assert firsts == ["a", "a", "a-second-seen"]
+    assert firsts == ["a", "a"]

@@ -2,19 +2,21 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal, NamedTuple
 
+from rca.core.clock import ALARM_LATE_MAX_S
 from rca.core.models import AlarmEvent, DerivedSource, Stop, stop_id
 from rca.core.template import StackerTemplate
 from rca.detect.state import StackerView
 
 ALARM_LOOKBACK = timedelta(seconds=120)
 FIRST_ALARM_LEAD = timedelta(seconds=5)
-LATE_ALARM_GRACE = timedelta(seconds=120)
+LATE_ALARM_WINDOW = timedelta(seconds=ALARM_LATE_MAX_S) + ALARM_LOOKBACK
 
 
 @dataclass(frozen=True)
 class StopChange:
     """`updated` may carry an ended stop: a late alarm stamped inside a stop that has already
-    ended revises it (`ended_at` is set), for up to 120 s of that stacker's data time."""
+    ended revises it (`ended_at` is set), for up to `LATE_ALARM_WINDOW` of that stacker's data
+    time."""
 
     kind: Literal["started", "updated", "ended"]
     stop: Stop
@@ -25,7 +27,6 @@ class _Activation(NamedTuple):
 
     timestamp: datetime
     alert_number: int
-    event_id: str
     text: str
 
 
@@ -35,16 +36,23 @@ class StopDetector:
     A stop starts when the tracker says `stopped` and ends at the next PackML Execute (or, with no
     PackML ever seen, when a cut counter advances). Staleness never starts or ends a stop; a stale
     gap while one is open only sets `data_gap`. Times come from the data, never from detection
-    time. Alarm context comes from a per-stacker buffer of non-ignored `alarm`-class activations
-    that reaches back 120 s before the open (or just ended) stop and is pruned against that
-    stacker's own newest data time.
+    time.
+
+    Alarm context comes from a per-stacker buffer of non-ignored `alarm`-class activations, one
+    per (alarm number, time): the PLC re-reports an activation again and again, and a re-report
+    adds nothing. An alarm belongs to a stop by its own timestamp (from 120 s before the start to
+    the end), whenever it arrives. The PLC delivers alarms up to `ALARM_LATE_MAX_S` late, so every
+    stop stays open to them for `LATE_ALARM_WINDOW` of its stacker's data time after it ended (a
+    late alarm then emits `updated` for that stop), and the buffer keeps activations for as long,
+    so one stamped shortly before a stop's start still becomes its first alarm when it arrives
+    after the stop (or the stop's state point) did. Pruning follows the stacker's newest data time.
     """
 
     def __init__(self, template: StackerTemplate) -> None:
         self._template = template
         self._stall = timedelta(seconds=template.counter_stall_s)
         self._open: dict[int, Stop] = {}
-        self._ended: dict[int, Stop] = {}
+        self._ended: dict[int, list[Stop]] = {}
         self._alarms: dict[int, list[_Activation]] = {}
         self._newest: dict[int, datetime] = {}
 
@@ -73,18 +81,21 @@ class StopDetector:
             or self._template.ignore_reason(event.alert_number, event.text) is not None
         ):
             return []
-        self._alarms.setdefault(stacker, []).append(
-            _Activation(event.timestamp, event.alert_number, event.event_id, event.text)
-        )
+        entries = self._alarms.setdefault(stacker, [])
+        if any(
+            (e.timestamp, e.alert_number) == (event.timestamp, event.alert_number) for e in entries
+        ):
+            return []
+        entries.append(_Activation(event.timestamp, event.alert_number, event.text))
         changes: list[StopChange] = []
         stop = self._open.get(stacker)
         if stop is not None:
             changes += self._settle(stop, self._revise(stop))
-        ended = self._ended.get(stacker)
-        if ended is not None:
-            revised = self._revise(ended)
-            if revised != ended:
-                self._ended[stacker] = revised
+        ended = self._ended.setdefault(stacker, [])
+        for index, old in enumerate(ended):
+            revised = self._revise(old)
+            if revised != old:
+                ended[index] = revised
                 changes.append(StopChange("updated", revised))
         return changes
 
@@ -175,7 +186,7 @@ class StopDetector:
     def _settle(self, old: Stop, new: Stop) -> list[StopChange]:
         if new.ended_at is not None:
             del self._open[new.stacker]
-            self._ended[new.stacker] = new
+            self._ended.setdefault(new.stacker, []).append(new)
             return [StopChange("ended", new)]
         if new == old:
             return []
@@ -185,14 +196,15 @@ class StopDetector:
     def _observe(self, stacker: int, data_time: datetime) -> None:
         newest = max(data_time, self._newest.get(stacker, data_time))
         self._newest[stacker] = newest
-        ended = self._ended.get(stacker)
-        if ended is not None and ended.ended_at is not None:
-            if newest > ended.ended_at + LATE_ALARM_GRACE:
-                del self._ended[stacker]
+        held = [
+            s
+            for s in self._ended.get(stacker, [])
+            if s.ended_at is not None and newest <= s.ended_at + LATE_ALARM_WINDOW
+        ]
+        self._ended[stacker] = held
         entries = self._alarms.get(stacker)
         if entries:
-            anchors = [
-                s.started_at for s in (self._open.get(stacker), self._ended.get(stacker)) if s
-            ]
-            cutoff = min(anchors, default=newest) - ALARM_LOOKBACK
+            open_stop = self._open.get(stacker)
+            anchors = [s.started_at for s in (open_stop, *held) if s is not None]
+            cutoff = min(newest - LATE_ALARM_WINDOW, min(anchors, default=newest) - ALARM_LOOKBACK)
             self._alarms[stacker] = [e for e in entries if e.timestamp >= cutoff]
