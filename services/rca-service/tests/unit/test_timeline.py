@@ -106,6 +106,28 @@ def test_timeline_packml_transitions_only(template):
     assert {i.station for i in states} == {"M"}
 
 
+def test_unreadable_packml_values_are_skipped_not_fatal(template):
+    packml = [
+        point(STATE, value, START + timedelta(seconds=s))
+        for value, s in [(6, -30), (float("nan"), -20), (float("inf"), -10), (2.5, -5), (2, 0)]
+    ]
+
+    _, _, items = build_timeline(
+        incident(ended_at=END),
+        [],
+        [],
+        packml,
+        [],
+        [],
+        template,
+        NOW,
+        show_ignored=False,
+        show_info=False,
+    )
+
+    assert [i.code for i in items if i.kind == "packml"] == [6, 2]
+
+
 def test_items_carry_their_station_label_and_state_and_come_sorted(template):
     _, _, items = _build(template, alarms=[_alarm(10, 20, state="reset"), _alarm(10, -5)])
 

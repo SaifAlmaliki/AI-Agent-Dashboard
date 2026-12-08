@@ -8,6 +8,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 from rca.core.models import AlarmEvent, Anomaly, Incident, ModeEvent, Stop, TagPoint
 from rca.core.template import DEFAULT_STATION, PackmlMap, StackerTemplate
+from rca.detect.state import as_int
 
 LEAD = timedelta(minutes=10)
 TAIL = timedelta(minutes=2)
@@ -34,10 +35,6 @@ def timeline_window(incident: Incident, now: datetime) -> tuple[datetime, dateti
     return incident.started_at - LEAD, (incident.ended_at or now) + TAIL
 
 
-def _packml_number(point: TagPoint) -> int | None:
-    return None if isinstance(point.value, bool | str) else int(point.value)
-
-
 def _packml_items(
     points: list[TagPoint],
     before: TagPoint | None,
@@ -51,11 +48,11 @@ def _packml_items(
     into suspended and back); it lasts until the next change or `end`. `before` / `mode_before`
     are the newest points older than the window: their values are the ones the window opens
     with, unless a point already sits at the window start."""
-    state = None if before is None else _packml_number(before)
-    mode = None if mode_before is None else _packml_number(mode_before)
+    state = None if before is None else as_int(before.value)
+    mode = None if mode_before is None else as_int(mode_before.value)
     steps = sorted(
-        [(p.timestamp, 0, _packml_number(p)) for p in points]
-        + [(p.timestamp, 1, _packml_number(p)) for p in mode_points],
+        [(p.timestamp, 0, as_int(p.value)) for p in points]
+        + [(p.timestamp, 1, as_int(p.value)) for p in mode_points],
         key=lambda step: step[0],
     )
     changes: list[tuple[datetime, int, str]] = []

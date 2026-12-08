@@ -15,7 +15,7 @@ from rca.core.template import StackerTemplate
 from rca.ingest.store import StateInputs, stacker_of
 
 
-def _as_int(value: float | str | bool) -> int | None:
+def as_int(value: float | str | bool) -> int | None:
     if isinstance(value, bool):
         return None
     try:
@@ -191,11 +191,11 @@ class StateTracker:
         record.see(trusted_time(point.timestamp, point.gateway_ts))
         packml = self._template.packml
         if point.tag == packml.state_tag:
-            number = _as_int(point.value)
+            number = as_int(point.value)
             if number is not None and _newer(point.timestamp, record.packml_state_at):
                 self._enter_packml_state(record, number, point.timestamp)
         elif point.tag == packml.mode_tag:
-            number = _as_int(point.value)
+            number = as_int(point.value)
             if number is not None and _newer(point.timestamp, record.packml_mode_at):
                 record.packml_mode, record.packml_mode_at = number, point.timestamp
         elif point.tag in self._template.counter_tags:

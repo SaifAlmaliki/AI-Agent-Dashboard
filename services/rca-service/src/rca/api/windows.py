@@ -1,4 +1,4 @@
-"""Query parameters and window logic shared by the stops, incidents and anomalies routers."""
+"""Query parameters and window logic shared by the routers that read a time window."""
 
 from datetime import datetime, timedelta
 from typing import Annotated
@@ -8,11 +8,15 @@ from fastapi import HTTPException, Query
 from rca.api.deps import Runtime
 
 MAX_HOURS = 720
+MAX_JOURNAL_HOURS = 168
 MAX_FIXED_WINDOW = timedelta(days=30)
 
 StackerFilter = Annotated[int | None, Query(ge=1, description="Only this stacker")]
 Hours = Annotated[
     int, Query(ge=1, le=MAX_HOURS, description="Window ending at the source clock now")
+]
+JournalHours = Annotated[
+    int, Query(ge=1, le=MAX_JOURNAL_HOURS, description="Window ending at the source clock now")
 ]
 
 

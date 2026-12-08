@@ -6,13 +6,11 @@ from pydantic import AwareDatetime
 
 from rca.api.deps import RuntimeDep
 from rca.api.schemas import JournalAlarm, StackerAlarmCount
-from rca.api.windows import StackerFilter, window_before
+from rca.api.windows import JournalHours, StackerFilter, window_before
 from rca.ingest.store import MICROSECOND, TopAlarm
 
 log = structlog.get_logger()
 router = APIRouter()
-
-Hours = Annotated[int, Query(ge=1, le=168, description="Window ending at the source clock now")]
 
 MAX_TIED_ROWS = 10_000
 
@@ -21,7 +19,7 @@ MAX_TIED_ROWS = 10_000
 async def list_alarms(
     runtime: RuntimeDep,
     stacker: StackerFilter = None,
-    hours: Hours = 24,
+    hours: JournalHours = 24,
     type: Literal["alarm", "warning", "info"] | None = None,
     station: Annotated[str | None, Query(min_length=1, max_length=20)] = None,
     q: Annotated[
@@ -71,7 +69,9 @@ async def list_alarms(
 
 
 @router.get("/alarms/per-stacker")
-async def alarms_per_stacker(runtime: RuntimeDep, hours: Hours = 24) -> list[StackerAlarmCount]:
+async def alarms_per_stacker(
+    runtime: RuntimeDep, hours: JournalHours = 24
+) -> list[StackerAlarmCount]:
     """Activations in the window, one entry per overview stacker (0 when it had none).
     Alarms on the ignore list are not counted."""
     start, end = runtime.window(hours)
@@ -90,7 +90,7 @@ async def top_alarms(
     stacker: Annotated[
         int | None, Query(ge=1, description="Default: the first RCA stacker")
     ] = None,
-    hours: Hours = 24,
+    hours: JournalHours = 24,
     limit: Annotated[int, Query(ge=1, le=20)] = 5,
     buckets: Annotated[int, Query(ge=1, le=96)] = 24,
 ) -> list[TopAlarm]:
