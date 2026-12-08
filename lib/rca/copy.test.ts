@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dismissedBy, incidentLinkPrefix, plantCopy, reasonCounter, replayLabel, stackerLabel, stackerNumber, stopSummary } from "./copy.ts";
 import { INCIDENT_RANGE_HOURS } from "./incidents.ts";
+import { JOURNAL_HOURS } from "./journal.ts";
 
 test("stackerLabel zero-pads the number", () => {
   assert.equal(stackerNumber(7), "07");
@@ -64,4 +65,16 @@ test("incident detail copy: toggles, dismissal messages and the dismissed line",
   assert.equal(dismissedBy("Ada", "19 Nov 12:30 UTC", "sensor test"), "Dismissed by Ada at 19 Nov 12:30 UTC: sensor test");
   assert.equal(dismissedBy(null, "19 Nov 12:30 UTC", undefined), "Dismissed by someone at 19 Nov 12:30 UTC:");
   assert.equal(reasonCounter(12, 500), "12 / 500");
+});
+
+test("journal copy: ignored badge title carries the reason, ranges follow the allowed hours", () => {
+  assert.equal(plantCopy.journal.title, "Alarm journal");
+  assert.equal(plantCopy.journal.ignoredTitle("duplex detection not enabled"), "Ignored: duplex detection not enabled");
+  assert.equal(plantCopy.journal.ignoredTitle(null), "Ignored");
+  assert.deepEqual(
+    plantCopy.journal.ranges.map((range) => range.hours),
+    [...JOURNAL_HOURS],
+  );
+  assert.equal(plantCopy.journal.shown(1), "1 alarm shown");
+  assert.equal(plantCopy.journal.shown(200), "200 alarms shown");
 });
