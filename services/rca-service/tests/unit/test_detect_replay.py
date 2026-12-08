@@ -67,7 +67,7 @@ async def test_catch_up_without_data_does_nothing(template, store, derived):
 
 
 async def test_catch_up_ticks_every_5_seconds_of_event_time(template, store, derived):
-    await store.write([packml(6, -100), packml(2, 0), batch(point("x", 1.0, at(200)))])
+    await store.write([packml(6, -100), packml(2, 0), batch(point("x", 1.0, at(340)))])
     written: list[DerivedChanges] = []
 
     async def write(changes: DerivedChanges) -> None:
@@ -76,8 +76,10 @@ async def test_catch_up_ticks_every_5_seconds_of_event_time(template, store, der
     await run_catch_up(template, store, derived, write)
 
     created = [i for c in written for i in c.incidents]
-    # created by the tick at 30 s and re-emitted every 30 s, not once by the event at 200 s
-    assert [i.downtime_s for i in created] == [30, 60, 90, 120, 150, 180]
+    # the stacker is silent from 0 to 340: its own clock stands still, so the tick that finds it
+    # stale (300 s) creates the incident on the source clock and re-emits it every 30 s, not once
+    # by the event at 340 s
+    assert [i.downtime_s for i in created] == [305, 335]
     assert all(i.ended_at is None for i in created)
 
 

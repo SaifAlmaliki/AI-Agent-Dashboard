@@ -236,7 +236,7 @@ class InMemoryStore:
         )
         modes = [m for m in self._modes_between(start, end) if m.stacker in wanted]
         points = [p for p in self._points_between(start, end) if stacker_of(p.asset_path) in wanted]
-        for event in ordered_events(modes, points, alarms):
+        for event in ordered_events(modes, points, alarms, self._tags):
             yield event
 
     async def points(

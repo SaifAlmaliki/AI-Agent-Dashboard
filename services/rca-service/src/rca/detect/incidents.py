@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -54,9 +55,11 @@ class IncidentBuilder:
     that starts within `incident_merge_s` of the end of the stacker's latest non-dismissed incident
     joins it, however short; a short stop that nothing precedes is only logged. An incident
     resolves `incident_merge_s` after its last stop ended. Ids come from the first stop's data
-    time; `now` is the source clock and only drives creation, downtime of a running stop,
-    re-emission and resolution. A revised copy of an ended stop (late alarm) updates the stored
-    stop and the incident's derived fields; it never reopens, re-merges or re-statuses it.
+    time; `now` only drives creation, downtime of a running stop, re-emission and resolution, and
+    it is the time of the stacker the stop or incident belongs to (its own data clock, chosen by
+    the caller), never another stacker's. A revised copy of an ended stop (late alarm) updates the
+    stored stop and the incident's derived fields, also once the incident is resolved; it never
+    reopens, re-merges or re-statuses it.
     """
 
     def __init__(self, template: StackerTemplate) -> None:
@@ -69,12 +72,13 @@ class IncidentBuilder:
         self._dismissal: dict[UUID, dict[str, Any]] = {}
         self._orphaned: dict[UUID, datetime] = {}
         self._rewrite: set[UUID] = set()
-        self._seen: datetime | None = None
+        self._seen: dict[int, datetime] = {}
 
     def on_stop(self, change: StopChange, now: datetime) -> BuilderResult:
+        """`now` is the stop's stacker's time (see the class docstring)."""
         stop = change.stop
         result = BuilderResult()
-        self._observe(now)
+        self._observe(stop.stacker, now)
         group = self._by_stop.get(stop.id)
         if group is not None:
             self._update_member(group, stop, now, result)
@@ -95,28 +99,36 @@ class IncidentBuilder:
             self._create(stop, now, result)
         return result
 
-    def tick(self, now: datetime) -> BuilderResult:
+    def tick(
+        self, now: datetime, stacker_now: Callable[[int], datetime] | None = None
+    ) -> BuilderResult:
+        """`now` is the shared source clock (it ages the dismissals); `stacker_now` gives each
+        stacker's own time for everything decided about its stops and incidents (default: `now`)."""
         result = BuilderResult()
-        self._observe(now)
+        of = stacker_now or (lambda _stacker: now)
+        for stacker in {*self._groups, *self._pending}:
+            self._observe(stacker, of(stacker))
         for stop in list(self._pending.values()):
-            if self._qualifies(stop, now):
-                self._create(stop, now, result)
+            if self._qualifies(stop, of(stop.stacker)):
+                self._create(stop, of(stop.stacker), result)
         for group in list(self._by_incident.values()):
-            self._advance(group, now, result)
-            if self._expired(group, now):
+            self._advance(group, of(group.stacker), result)
+            if self._expired(group, of(group.stacker)):
                 self._forget(group)
         self._prune_dismissals(now)
         return result
 
     def merge_candidate(self, stacker: int) -> UUID | None:
         """The incident a stop starting now would extend: the stacker's latest non-dismissed
-        incident, if it is running or ended within the merge window of the newest `now` seen (the
-        same rule `on_stop` joins by, so a resolved one still counts until the window closes)."""
+        incident, if it is running or ended within the merge window of the newest time seen for
+        that stacker (the same rule `on_stop` joins by, so a resolved one still counts until the
+        window closes)."""
         group = self._latest(stacker)
         if group is None:
             return None
-        if group.incident.ended_at is not None and self._seen is not None:
-            if self._joinable(stacker, self._seen) is None:
+        seen = self._seen.get(stacker)
+        if group.incident.ended_at is not None and seen is not None:
+            if self._joinable(stacker, seen) is None:
                 return None
         return group.incident.id
 
@@ -178,8 +190,9 @@ class IncidentBuilder:
             return None
         return group
 
-    def _observe(self, now: datetime) -> None:
-        self._seen = now if self._seen is None else max(self._seen, now)
+    def _observe(self, stacker: int, now: datetime) -> None:
+        seen = self._seen.get(stacker)
+        self._seen[stacker] = now if seen is None else max(seen, now)
 
     def _create(self, stop: Stop, now: datetime, result: BuilderResult) -> None:
         incident = Incident(

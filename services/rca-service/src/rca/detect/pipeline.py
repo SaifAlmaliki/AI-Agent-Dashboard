@@ -2,9 +2,11 @@
 stop detector, anomaly engines and incident builder with it. Orchestration only; every status,
 stop, incident and anomaly rule lives in those modules.
 
-Results depend only on the event sequence (data times). The source clock only decides when a
-running stop is old enough to become an incident, when an incident resolves, and how long the
-alarm/mode dedupe memory lasts.
+Results depend only on the event sequence (data times). Time-driven incident decisions (a running
+stop is old enough, an incident resolves, the downtime of an open one) use the stacker's own data
+clock, never the shared source clock: another stacker's PLC clock running ahead must not decide
+anything for this one. The shared source clock only ages the alarm/mode dedupe memory, and stands
+in for a stacker whose data has gone silent.
 """
 
 from collections.abc import Sequence
@@ -32,7 +34,7 @@ from rca.detect.anomaly import AnomalyEngine
 from rca.detect.incidents import IncidentBuilder
 from rca.detect.state import StackerView, StateTracker
 from rca.detect.stops import StopChange, StopDetector
-from rca.ingest.store import stacker_of
+from rca.ingest.store import StateTags, stacker_of
 
 DEDUPE_WINDOW = timedelta(minutes=15)
 _PRUNE_EVERY = timedelta(minutes=1)
@@ -81,11 +83,18 @@ class DetectPipeline:
     changes, each stop change goes to the incident builder, and only then the builder is ticked
     (so a stop that restarts at the merge boundary joins its incident instead of flickering
     resolved -> open). Tag points are first put through the clock-skew rule (`trusted_time`), so a
-    far-future timestamp can neither move the clock nor shadow later points of its tag.
+    far-future timestamp can neither move the clock nor shadow later points of its tag. The points
+    of one message are fed in `StateTags.point_key` order, the order the stores replay stored
+    points in: PackML mode, PackML state, counters, process values at the same time.
+
+    A stacker's data clock is the newest trusted time of its tag points (not its alarms or modes).
+    The builder decides on it. Only a stacker with no tag point for `freshness_s` of source-clock
+    time (or none yet) is decided on the source clock instead, so an incident of a stacker that went
+    quiet during a stop is still created and resolved.
 
     Events of stackers outside the RCA scope only advance the source clock (like rca-api's, which
-    follows every event) and tick the incident builder with it; they are not de-duplicated,
-    detected on or returned.
+    follows every event; staleness, heartbeat and retention use it) and re-check the builder; they
+    are not de-duplicated, detected on or returned, and never drive another stacker's incidents.
 
     Dedupe: a tag point at or before the newest one processed for its (asset_path, tag) is dropped,
     also when it arrives in a later message (Review Focus 1 only covers the points of one message,
@@ -118,6 +127,8 @@ class DetectPipeline:
     ) -> None:
         self._template = template
         self._clock = clock
+        self._freshness = timedelta(seconds=freshness_s)
+        self._order = StateTags.from_template(template)
         self._tracker = StateTracker(template, freshness_s, clock)
         self._stops = StopDetector(template)
         self._builder = IncidentBuilder(template)
@@ -128,9 +139,10 @@ class DetectPipeline:
         self._emit_from = dict(emit_from or {})
         self._emit_until = emit_until
         self._last_point: dict[tuple[str, str], datetime] = {}
+        self._data_time: dict[int, datetime] = {}
         self._seen: dict[tuple[object, ...], datetime] = {}
         self._pruned_at: datetime | None = None
-        self._ticked_at: datetime | None = None
+        self._ticked_for: tuple[datetime, ...] | None = None
         self._sources: dict[int, DerivedSource] = {}
         self._statuses: dict[int, StackerStatus] = {}
         self._seeded: set[UUID] = set()
@@ -162,7 +174,7 @@ class DetectPipeline:
 
     def feed(self, event: BusEvent) -> DerivedChanges:
         if isinstance(event, TagBatch):
-            points = sorted((self._trusted(p) for p in event.items), key=lambda p: p.timestamp)
+            points = sorted((self._trusted(p) for p in event.items), key=self._order.point_key)
             changes = DerivedChanges()
             for point in points:
                 changes = changes.merge(self._feed_point(point))
@@ -171,14 +183,15 @@ class DetectPipeline:
 
     def tick(self) -> DerivedChanges:
         self._tracker.tick()
-        now = self._clock.now()
+        shared = self._clock.now()
         changes = DerivedChanges()
         for stacker in self._stackers:
-            view = self._tracker.view(stacker, now)
+            view = self._tracker.view(stacker, shared)
             source = self._sources.get(stacker, self._clock.mode)
+            now = self._stacker_now(stacker)
             changes = changes.merge(self._on_stops(self._stops.update(view, now, source), now))
-            changes = changes.merge(self._left_running(view, view.last_seen or now))
-        return self._emit(changes.merge(self._ticked(now)))
+            changes = changes.merge(self._left_running(view, view.last_seen or shared))
+        return self._emit(changes.merge(self._ticked()))
 
     def merge_candidate(self, stacker: int) -> UUID | None:
         """Advisory: the incident a stop starting now would extend. Ask after feeding the event."""
@@ -221,6 +234,9 @@ class DetectPipeline:
             self.duplicates += 1
             return self._clock_moved()
         self._last_point[key] = point.timestamp
+        self._data_time[stacker] = max(
+            point.timestamp, self._data_time.get(stacker, point.timestamp)
+        )
         source = derived_source(point.source)
         self._sources[stacker] = source
         self._tracker.apply(TagBatch(items=[point]))
@@ -241,13 +257,25 @@ class DetectPipeline:
         alarm = event if isinstance(event, AlarmEvent) else None
         return self._advance(event.stacker, source, event.timestamp, alarm=alarm)
 
+    def _stacker_now(self, stacker: int) -> datetime:
+        """The time the builder decides this stacker's stops and incidents on: its newest tag-point
+        time, or the source clock when it has none or has been silent for `freshness_s` of it."""
+        shared = self._clock.now()
+        seen = self._data_time.get(stacker)
+        if seen is None or shared - seen > self._freshness:
+            return shared
+        return seen
+
     def _clock_moved(self) -> DerivedChanges:
         """An event that is not processed (out of scope, or a duplicate) may still have moved the
-        clock: only the builder's time-driven changes."""
-        now = self._clock.now()
-        if now == self._ticked_at:
+        source clock past a stacker's freshness: only the builder's time-driven changes, and only
+        when some stacker's time moved."""
+        if self._stacker_times() == self._ticked_for:
             return DerivedChanges()
-        return self._emit(self._ticked(now))
+        return self._emit(self._ticked())
+
+    def _stacker_times(self) -> tuple[datetime, ...]:
+        return tuple(self._stacker_now(stacker) for stacker in self._stackers)
 
     def _advance(
         self,
@@ -258,8 +286,8 @@ class DetectPipeline:
         point: TagPoint | None = None,
         alarm: AlarmEvent | None = None,
     ) -> DerivedChanges:
-        now = self._clock.now()
-        view = self._tracker.view(stacker, now)
+        view = self._tracker.view(stacker, self._clock.now())
+        now = self._stacker_now(stacker)
         stop_changes = self._stops.alarm(alarm) if alarm is not None else []
         stop_changes += self._stops.update(view, now, source)
         changes = self._on_stops(stop_changes, now)
@@ -267,7 +295,7 @@ class DetectPipeline:
         if point is not None:
             anomalies = self._engine(stacker).observe(point, view.status == "running", source)
             changes = changes.merge(DerivedChanges(anomalies=tuple(anomalies)))
-        return self._emit(changes.merge(self._ticked(now)))
+        return self._emit(changes.merge(self._ticked()))
 
     def _on_stops(self, stop_changes: list[StopChange], now: datetime) -> DerivedChanges:
         changes = DerivedChanges()
@@ -296,9 +324,9 @@ class DetectPipeline:
         anomalies = self._engine(view.stacker).stop_running(at)
         return DerivedChanges(anomalies=tuple(anomalies))
 
-    def _ticked(self, now: datetime) -> DerivedChanges:
-        self._ticked_at = now
-        result = self._builder.tick(now)
+    def _ticked(self) -> DerivedChanges:
+        self._ticked_for = self._stacker_times()
+        result = self._builder.tick(self._clock.now(), self._stacker_now)
         return DerivedChanges(tuple(result.stops), tuple(result.incidents))
 
     def _engine(self, stacker: int) -> AnomalyEngine:

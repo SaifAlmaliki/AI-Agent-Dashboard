@@ -542,7 +542,7 @@ class TimescaleStore:
                         return
                     cursor = following
                     continue
-            for event in ordered_events(modes, points, alarms):
+            for event in ordered_events(modes, points, alarms, self._tags):
                 yield event
             cursor = upper
 

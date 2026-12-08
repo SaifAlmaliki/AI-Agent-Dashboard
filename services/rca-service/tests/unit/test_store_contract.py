@@ -489,6 +489,35 @@ async def test_iter_events_yields_one_point_batches_without_gateway_time_or_unit
     assert (stored.quality, stored.source, stored.raw_key) == ("good", "replay", "x")
 
 
+async def test_iter_events_orders_points_of_one_instant_mode_state_counter_process(store):
+    t = BASE + timedelta(minutes=2)
+    await store.write(
+        [
+            tags(
+                point(E7, "e_stacking_separator_tension", 3.0, t),
+                point(M7, "z_process", 1.0, t),
+                point(M7, "machine_packml_state", 6, t),
+                point(M7, "a_process", 1.0, t),
+                point(M7, "anode_cut_count", 4, t),
+                point(M7, "machine_packml_mode", 1, t),
+            ),
+            tags(point(M7, "machine_packml_state", 2, t - timedelta(seconds=1))),
+        ]
+    )
+
+    events = await collect(store.iter_events([7], BASE, BASE + timedelta(hours=1)))
+
+    assert [(e.items[0].tag, e.items[0].timestamp == t) for e in events] == [
+        ("machine_packml_state", False),
+        ("machine_packml_mode", True),
+        ("machine_packml_state", True),
+        ("anode_cut_count", True),
+        ("e_stacking_separator_tension", True),
+        ("a_process", True),
+        ("z_process", True),
+    ]
+
+
 async def test_iter_events_window_is_half_open_and_spans_chunks(store):
     end = BASE + timedelta(minutes=40)
     await store.write(

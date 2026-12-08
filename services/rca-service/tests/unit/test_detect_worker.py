@@ -13,12 +13,13 @@ from tests.fixtures.derived_rows import (
     snapshot,
 )
 from tests.fixtures.gap_bus import GapBus
-from tests.fixtures.stacker_events import T0, at, batch, packml, point, scripted_fault
+from tests.fixtures.stacker_events import STATE, T0, at, batch, packml, point, scripted_fault
 
 from rca.core.clock import SourceClock
 from rca.core.lock import InMemoryWriterLock
 from rca.core.models import (
     AnomalyEvent,
+    BusEvent,
     BusMessage,
     HeartbeatEvent,
     IncidentEvent,
@@ -685,10 +686,27 @@ async def test_the_write_queue_is_capped_and_the_drops_are_counted(make_worker, 
         gate.set()
 
 
+def arrival_order_events() -> list[BusEvent]:
+    """What the bus delivers (arrival order), and what the store then holds in time order:
+    the scripted fault, a 60-s stop, an 8-s stop with stacker 8's PLC clock 49 s ahead delivering
+    its point first, and a 60-s stop whose PackML state comes before its mode in one message."""
+    return [
+        *scripted_fault(),
+        packml(2, 1000),
+        packml(6, 1060),
+        packml(6, 2049, stacker=8),
+        packml(2, 2001),
+        packml(6, 2009),
+        batch(point(STATE, 2, at(3100)), point("machine_packml_mode", 3, at(3100))),
+        packml(6, 3160),
+        batch(point("x", 1.0, at(3400))),
+    ]
+
+
 async def test_live_and_recompute_produce_the_same_rows(
     template, replay_settings, make_worker, bus, store
 ):
-    events = [*scripted_fault(), packml(2, 1000), packml(6, 1060), batch(point("x", 1.0, at(3000)))]
+    events = arrival_order_events()
     await store.write(events)
     reference = InMemoryDerivedStore()
     await recompute(
@@ -699,7 +717,7 @@ async def test_live_and_recompute_produce_the_same_rows(
 
     async def all_resolved() -> bool:
         incidents = await all_incidents(live)
-        return len(incidents) == 2 and all(i.status == "resolved" for i in incidents)
+        return len(incidents) == 3 and all(i.status == "resolved" for i in incidents)
 
     async with running(worker):
         for event in events:
@@ -708,5 +726,8 @@ async def test_live_and_recompute_produce_the_same_rows(
         await eventually(all_resolved)
 
     expected = await snapshot(reference)
-    assert len(expected["incidents"]) == 2 and expected["anomalies"]
+    assert len(expected["incidents"]) == 3 and expected["anomalies"]
+    short = [s for s in expected["stops"] if s["short"]]
+    assert [(s["started_at"], s["incident_id"]) for s in short] == [(at(2001), None)]
+    assert [s["packml_mode"] for s in expected["stops"] if s["started_at"] == at(3100)] == [3]
     assert await snapshot(live) == expected

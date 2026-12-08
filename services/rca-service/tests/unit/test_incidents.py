@@ -575,6 +575,31 @@ def test_merge_candidate(rig: Rig, builder: IncidentBuilder):
     assert builder.merge_candidate(7) is None
 
 
+def test_a_tick_decides_each_stacker_on_its_own_time(rig: Rig, builder: IncidentBuilder):
+    seven, eight = make_stop(0, stacker=7), make_stop(0, stacker=8)
+    rig.started(seven)
+    rig.started(eight)
+    own = {7: at(29), 8: at(31)}
+
+    result = rig.collect(builder.tick(at(500), own.__getitem__))
+
+    assert [(i.stacker, i.started_at) for i in result.incidents] == [(8, at(0))]
+    own[7] = at(30)
+    result = rig.collect(builder.tick(at(500), own.__getitem__))
+    assert [i.stacker for i in result.incidents] == [7]
+
+
+def test_merge_candidate_follows_the_stackers_own_time(rig: Rig, builder: IncidentBuilder):
+    rig.run(0, 40)
+    rig.collect(builder.tick(at(500), {7: at(160)}.__getitem__))
+    assert rig.last.status == "resolved"
+    assert builder.merge_candidate(7) == incident_id(7, at(0))
+
+    rig.collect(builder.tick(at(500), {7: at(161)}.__getitem__))
+
+    assert builder.merge_candidate(7) is None
+
+
 def test_merge_candidate_agrees_with_the_join_window_for_a_seeded_resolved_incident(
     rig: Rig, builder: IncidentBuilder
 ):

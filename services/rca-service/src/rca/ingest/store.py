@@ -56,6 +56,20 @@ class StateTags(_Frozen):
     mode_tag: str = "machine_packml_mode"
     counter_tags: tuple[str, ...] = ("anode_cut_count", "cathode_cut_count")
 
+    def rank(self, tag: str) -> int:
+        """Order of tags at one instant: PackML mode, PackML state, counters, process values."""
+        if tag == self.mode_tag:
+            return 0
+        if tag == self.state_tag:
+            return 1
+        return 2 if tag in self.counter_tags else 3
+
+    def point_key(self, point: TagPoint) -> tuple[datetime, int, str, str]:
+        """The one order tag points are fed in, by the live pipeline within a message and by the
+        stores' `iter_events` across the stored points (recompute, catch-up): time, then `rank`,
+        then asset path and tag. Whatever order a message listed them in, ties resolve alike."""
+        return (point.timestamp, self.rank(point.tag), point.asset_path, point.tag)
+
     @classmethod
     def from_template(cls, template: StackerTemplate | None) -> "StateTags":
         if template is None:
@@ -178,12 +192,16 @@ def stored_point(point: TagPoint) -> TagPoint:
 
 
 def ordered_events(
-    modes: Sequence[ModeEvent], points: Sequence[TagPoint], alarms: Sequence[AlarmEvent]
+    modes: Sequence[ModeEvent],
+    points: Sequence[TagPoint],
+    alarms: Sequence[AlarmEvent],
+    tags: StateTags,
 ) -> list[BusEvent]:
-    """Merge by time; at the same instant modes come first, then tags, then alarms. Each kind keeps
-    the order it came in."""
+    """Merge by time; at the same instant modes come first, then tags (in `StateTags.point_key`
+    order), then alarms. Modes and alarms keep the order they came in. (Live, the pipeline can only
+    apply this order within one message: events of different messages arrive in bus order.)"""
     merged: list[tuple[datetime, int, BusEvent]] = [(m.timestamp, 0, m) for m in modes]
-    merged += [(p.timestamp, 1, TagBatch(items=[p])) for p in points]
+    merged += [(p.timestamp, 1, TagBatch(items=[p])) for p in sorted(points, key=tags.point_key)]
     merged += [(a.timestamp, 2, a) for a in alarms]
     merged.sort(key=lambda item: item[:2])
     return [event for _, _, event in merged]

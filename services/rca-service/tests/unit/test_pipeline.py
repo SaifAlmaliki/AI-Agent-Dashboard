@@ -118,6 +118,34 @@ def test_stop_and_restart_inside_one_message_with_other_tags(template, clock):
     assert (stop.started_at, stop.ended_at) == (at(10), at(60))
 
 
+def test_points_of_one_instant_are_fed_mode_then_state_then_process_values(template, clock):
+    mode_point = point("machine_packml_mode", 3, at(10))
+    state_point = point(STATE, 2, at(10))
+    sample = point(TENSION, 5.0, at(10))
+    for payload in ([state_point, mode_point, sample], [sample, mode_point, state_point]):
+        out = run(make(template, SourceClock("replay")), packml(6, 0), batch(*payload))
+        (stop,) = out.stops
+        assert (stop.packml_mode, stop.manual) == (3, True)
+
+
+def test_a_sample_at_the_execute_instant_counts_as_running_in_any_payload_order(
+    zscore_template,
+):
+    def anomalies(*same_instant_order: int):
+        pipeline = make(zscore_template, SourceClock("replay"))
+        events = [packml(6, -100)]
+        events += [batch(point(TENSION, 10.0 + (i % 3) * 0.05, at(-99 + i))) for i in range(70)]
+        events.append(packml(2, -20))
+        same = [point(STATE, 6, at(0)), point(TENSION, 30.0, at(0))]
+        events.append(batch(*(same[i] for i in same_instant_order)))
+        events += [batch(point(TENSION, 30.0, at(0.5 * k))) for k in range(1, 4)]
+        return sorted((a.started_at, a.id) for a in run(pipeline, *events).anomalies)
+
+    state_first = anomalies(0, 1)
+    assert state_first and state_first[0][0] == at(0)
+    assert anomalies(1, 0) == state_first
+
+
 def test_duplicate_events_do_not_double_count(zscore_template, clock):
     pipeline = make(zscore_template, clock)
     events = [*scripted_fault(), mode("manual", at(-50))]
@@ -362,7 +390,7 @@ def test_stop_that_starts_at_emit_until_is_not_emitted_even_when_seeded(template
 def test_duplicate_point_still_ticks_the_builder_with_the_moved_clock(template, clock):
     pipeline = make(template, clock)
     run(pipeline, packml(2, 0), batch(point(TENSION, 1.0, at(10))))
-    clock.observe(at(31))
+    clock.observe(at(311))
 
     out = pipeline.feed(batch(point(TENSION, 1.0, at(10))))
 
@@ -374,7 +402,7 @@ def test_duplicate_point_still_ticks_the_builder_with_the_moved_clock(template, 
 def test_duplicate_alarm_still_ticks_the_builder_with_the_moved_clock(template, clock):
     pipeline = make(template, clock)
     run(pipeline, packml(2, 0), alarm(51176, at(10)))
-    clock.observe(at(31))
+    clock.observe(at(311))
 
     out = pipeline.feed(alarm(51176, at(10)))
 
@@ -414,13 +442,14 @@ def test_stacker_outside_the_template_does_not_move_the_clock(template, clock):
     assert not clock.observed
 
 
-def test_tick_creates_incident_in_replay_clock(template, clock):
+def test_a_quiet_stacker_gets_its_incident_from_the_shared_clock_once_it_is_stale(template, clock):
     pipeline = make(template, clock)
     started = run(pipeline, packml(2, 0))
     assert [s.ended_at for s in started.stops] == [None]
     assert started.incidents == ()
 
-    out = pipeline.feed(batch(point(TENSION, 1.0, at(31), 8)))
+    assert pipeline.feed(batch(point(TENSION, 1.0, at(299), 8))).incidents == ()
+    out = pipeline.feed(batch(point(TENSION, 1.0, at(301), 8)))
 
     (incident,) = out.incidents
     assert incident.id == incident_id(7, at(0))
@@ -433,11 +462,37 @@ def test_tick_creates_incident_in_replay_clock(template, clock):
 def test_other_stackers_data_resolves_an_incident_on_a_quiet_stacker(template, clock):
     pipeline = make(template, clock)
     run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40))
+    assert pipeline.feed(batch(point(TENSION, 1.0, at(161), 8))).incidents == ()
 
-    out = pipeline.feed(batch(point(TENSION, 1.0, at(161), 8)))
+    out = pipeline.feed(batch(point(TENSION, 1.0, at(341), 8)))
 
     (incident,) = out.incidents
     assert incident.status == "resolved"
+
+
+def test_a_stacker_that_keeps_sending_is_not_resolved_by_another_stackers_clock(template, clock):
+    pipeline = make(template, clock)
+    run(pipeline, packml(6, -10), packml(2, 0), packml(6, 40))
+
+    out = run(pipeline, packml(6, 49, 8), batch(point(TENSION, 1.0, at(41))))
+    out = out.merge(pipeline.feed(batch(point(TENSION, 1.0, at(161), 8))))
+
+    assert [i.status for i in out.incidents] == []
+    assert [i.status for i in pipeline.feed(batch(point(TENSION, 1.0, at(161)))).incidents] == [
+        "resolved"
+    ]
+
+
+def test_a_short_stop_is_not_promoted_when_another_stackers_clock_runs_ahead(template, clock):
+    """Stacker 8's PLC clock is 49 s ahead of the gateway (trusted: under the 300-s rule)."""
+    live = make(template, clock)
+    out = run(live, packml(6, 0), packml(6, 49, stacker=8), packml(7, 1), packml(6, 9))
+    reference = run(make(template, SourceClock("replay")), packml(6, 0), packml(7, 1), packml(6, 9))
+
+    (stop,) = out.stops
+    assert stop.short and stop.incident_id is None
+    assert out.incidents == () and reference.incidents == ()
+    assert out.stops == reference.stops
 
 
 def test_tick_alone_creates_the_incident_when_the_clock_moves(template, clock):
@@ -445,7 +500,7 @@ def test_tick_alone_creates_the_incident_when_the_clock_moves(template, clock):
     run(pipeline, packml(2, 0))
     assert pipeline.tick().incidents == ()
 
-    clock.observe(at(31))
+    clock.observe(at(301))
     out = pipeline.tick()
 
     (incident,) = out.incidents
@@ -457,7 +512,7 @@ def test_use_clock_switches_tracker_and_builder(template, clock):
     pipeline = make(template, clock)
     run(pipeline, packml(2, 0))
     live_clock = SourceClock("replay")
-    live_clock.observe(at(40))
+    live_clock.observe(at(310))
 
     pipeline.use_clock(live_clock)
     out = pipeline.tick()
