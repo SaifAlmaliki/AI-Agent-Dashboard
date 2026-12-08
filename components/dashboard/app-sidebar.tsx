@@ -132,7 +132,7 @@ export function AppSidebar({
 
           {plantEnabled ? (
             <SidebarGroup>
-              <SidebarGroupLabel>Plant</SidebarGroupLabel>
+              <SidebarGroupLabel>{plantCopy.nav.group}</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu className="gap-1">
                   <SidebarMenuItem>

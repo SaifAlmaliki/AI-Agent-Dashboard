@@ -1,4 +1,5 @@
 import type { JournalAlarm } from "./incidents.ts";
+import { JOURNAL_HOURS } from "./ranges.ts";
 import { firstParam, type SearchParam } from "./search-params.ts";
 import { STATION_ORDER } from "./timeline.ts";
 
@@ -6,7 +7,7 @@ import { STATION_ORDER } from "./timeline.ts";
 export const JOURNAL_PATH = "/dashboard/plant/alarms";
 export const JOURNAL_LIMIT = 200;
 export const JOURNAL_Q_MAX = 100;
-export const JOURNAL_HOURS = [24, 168] as const;
+export { JOURNAL_HOURS };
 export const JOURNAL_TYPES = ["alarm", "warning", "info"] as const;
 export const JOURNAL_STATIONS = STATION_ORDER;
 

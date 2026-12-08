@@ -1,4 +1,4 @@
-import { INCIDENT_RANGE_HOURS } from "./incidents.ts";
+import { INCIDENT_HISTORY_HOURS, INCIDENT_RANGE_HOURS, JOURNAL_HOURS, rangeLabel } from "./ranges.ts";
 import { STATUS_META } from "./status.ts";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
@@ -23,8 +23,6 @@ export function stackerNumber(n: number): string {
 export function stackerLabel(n: number): string {
   return `Stacker ${stackerNumber(n)}`;
 }
-
-const RANGE_LABELS: Record<(typeof INCIDENT_RANGE_HOURS)[number], string> = { 24: "24 h", 168: "7 d", 720: "30 d" };
 
 /** "Stacker 07 incident, ": the screen-reader-only start of an incident link, so a link that shows just a time still says what it opens. */
 export function incidentLinkPrefix(stacker: number): string {
@@ -52,6 +50,7 @@ const SIGNED_OUT = "Please sign in again.";
 
 export const plantCopy = {
   nav: {
+    group: "Plant",
     overview: "Overview",
     incidents: "Incidents",
     alarmJournal: "Alarm journal",
@@ -68,14 +67,15 @@ export const plantCopy = {
   incidents: {
     loadError: "Couldn't load incidents.",
     recentTitle: "Recent incidents",
-    recentEmpty: "No incidents in the last 30 days.",
+    recentEmpty: `No incidents in the last ${INCIDENT_HISTORY_HOURS / 24} days.`,
+    statuses: { open: "Open", resolved: "Resolved", dismissed: "Dismissed" },
     downtime: "Downtime",
     started: "Started",
     title: "Incidents",
     statusFilterLabel: "Status",
     statusAll: "All",
     rangeFilterLabel: "Time range",
-    ranges: INCIDENT_RANGE_HOURS.map((hours) => ({ hours, label: RANGE_LABELS[hours] })),
+    ranges: INCIDENT_RANGE_HOURS.map((hours) => ({ hours, label: rangeLabel(hours) })),
     tableLabel: "Incidents",
     columns: {
       status: "Status",
@@ -88,6 +88,7 @@ export const plantCopy = {
     replay: "Replay",
     empty: "No incidents in this period.",
     detail: {
+      pageTitle: "Incident",
       back: "Incidents",
       started: "Started",
       ended: "Ended",
@@ -166,10 +167,7 @@ export const plantCopy = {
     typeAll: "All types",
     types: { alarm: "Alarm", warning: "Warning", info: "Info" },
     rangeLabel: "Time range",
-    ranges: [
-      { hours: 24, label: "Last 24 h" },
-      { hours: 168, label: "Last 7 d" },
-    ],
+    ranges: JOURNAL_HOURS.map((hours) => ({ hours, label: `Last ${rangeLabel(hours)}` })),
     searchLabel: "Text contains",
     searchPlaceholder: "Search alarm text",
     showIgnored: "Show ignored",

@@ -22,7 +22,7 @@ import { flagParam, searchHref, type SearchParam } from "@/lib/rca/search-params
 import { formatUtcTime } from "@/lib/rca/status";
 import { requireUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "Incident" };
+export const metadata: Metadata = { title: plantCopy.incidents.detail.pageTitle };
 
 type Props = {
   params: Promise<{ id: string }>;

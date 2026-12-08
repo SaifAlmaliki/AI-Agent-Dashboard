@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { plantCopy } from "@/lib/rca/copy";
 
 export function DashboardHeader({
   user,
@@ -29,7 +30,7 @@ export function DashboardHeader({
     : pathname.startsWith("/dashboard/settings")
       ? "Settings"
       : pathname.startsWith("/dashboard/plant")
-        ? "Plant"
+        ? plantCopy.nav.group
         : title;
 
   return (

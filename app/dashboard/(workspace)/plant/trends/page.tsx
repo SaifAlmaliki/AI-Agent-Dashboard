@@ -27,7 +27,7 @@ import {
 import { firstParam, type SearchParam } from "@/lib/rca/search-params";
 import { requireUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "Trends" };
+export const metadata: Metadata = { title: plantCopy.trends.title };
 
 type Props = { searchParams: Promise<{ asset?: SearchParam; tags?: SearchParam; range?: SearchParam; from?: SearchParam; to?: SearchParam }> };
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { INCIDENT_HISTORY_HOURS } from "./ranges.ts";
 import {
   applyIncidentFrame,
   bannerIncidents,
@@ -253,7 +254,7 @@ test("incidentsUrl asks the BFF with the filter, leaving out what is not set", (
   assert.equal(incidentsUrl(OPEN_INCIDENTS_QUERY), "/api/rca/incidents?status=open&hours=720&limit=20");
   assert.equal(incidentsUrl({ stacker: 7, hours: 24, limit: 100 }), "/api/rca/incidents?stacker=7&hours=24&limit=100");
   assert.equal(incidentsUrl({ status: "resolved", stacker: 8, hours: 168, limit: 5 }), "/api/rca/incidents?status=resolved&stacker=8&hours=168&limit=5");
-  assert.deepEqual(OPEN_INCIDENTS_QUERY, { status: "open", hours: 720, limit: 20 });
+  assert.deepEqual(OPEN_INCIDENTS_QUERY, { status: "open", hours: INCIDENT_HISTORY_HOURS, limit: 20 });
 });
 
 test("parseIncidentView reads the URL and falls back for anything invalid", () => {
@@ -304,11 +305,8 @@ test("isUuid", () => {
   assert.equal(isUuid(" 0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5d"), false);
 });
 
-test("every incident status has a label and an icon key", () => {
+test("every incident status has its own icon key", () => {
   assert.deepEqual(Object.keys(INCIDENT_STATUS_META).sort(), ["dismissed", "open", "resolved"]);
-  assert.equal(INCIDENT_STATUS_META.open.label, "Open");
-  assert.equal(INCIDENT_STATUS_META.resolved.label, "Resolved");
-  assert.equal(INCIDENT_STATUS_META.dismissed.label, "Dismissed");
   assert.equal(new Set(Object.values(INCIDENT_STATUS_META).map((m) => m.icon)).size, 3, "status is never colour alone");
 });
 

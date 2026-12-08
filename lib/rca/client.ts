@@ -55,7 +55,6 @@ export const getAlarmsPerStacker = (user: User, hours?: number) =>
   rcaFetch<Json<"/v1/alarms/per-stacker">>(withQuery("/v1/alarms/per-stacker", { hours }), user);
 export const getTopAlarms = (user: User, params: Query<"/v1/alarms/top"> = {}) =>
   rcaFetch<Json<"/v1/alarms/top">>(withQuery("/v1/alarms/top", params), user);
-export const getStops = (user: User, params: Query<"/v1/stops"> = {}) => rcaFetch<Json<"/v1/stops">>(withQuery("/v1/stops", params), user);
 export const getIncidents = (user: User, params: Query<"/v1/incidents"> = {}) =>
   rcaFetch<Json<"/v1/incidents">>(withQuery("/v1/incidents", params), user);
 export const getIncident = (user: User, id: string, params: Query<"/v1/incidents/{id}"> = {}) =>

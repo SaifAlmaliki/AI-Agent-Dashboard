@@ -13,7 +13,7 @@ import { plantCopy } from "@/lib/rca/copy";
 import { OPEN_INCIDENTS_QUERY } from "@/lib/rca/incidents";
 import { requireUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "Plant" };
+export const metadata: Metadata = { title: plantCopy.nav.group };
 
 export default async function PlantOverviewPage() {
   const user = await requireUser();

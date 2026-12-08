@@ -21,7 +21,7 @@ import {
 import type { SearchParam } from "@/lib/rca/search-params";
 import { requireUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "Incidents" };
+export const metadata: Metadata = { title: plantCopy.incidents.title };
 
 type Props = { searchParams: Promise<{ status?: SearchParam; stacker?: SearchParam; hours?: SearchParam }> };
 
@@ -63,7 +63,7 @@ export default async function IncidentsPage({ searchParams }: Props) {
             options={[
               { label: copy.statusAll, href: href({ status: undefined }), active: view.status === undefined },
               ...STATUSES.map((status) => ({
-                label: INCIDENT_STATUS_META[status].label,
+                label: copy.statuses[status],
                 href: href({ status }),
                 active: view.status === status,
               })),

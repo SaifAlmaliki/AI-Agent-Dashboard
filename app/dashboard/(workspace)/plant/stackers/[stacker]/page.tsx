@@ -21,7 +21,7 @@ function parseStacker(value: string): number | null {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const number = parseStacker((await params).stacker);
-  return { title: number === null ? "Plant" : stackerLabel(number) };
+  return { title: number === null ? plantCopy.nav.group : stackerLabel(number) };
 }
 
 export default async function StackerPage({ params }: Props) {

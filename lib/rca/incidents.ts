@@ -1,5 +1,8 @@
 import type { components } from "./api-types.ts";
+import { INCIDENT_HISTORY_HOURS, INCIDENT_RANGE_HOURS } from "./ranges.ts";
 import { firstParam, type SearchParam } from "./search-params.ts";
+
+export { INCIDENT_HISTORY_HOURS, INCIDENT_RANGE_HOURS };
 
 // Client-safe: no React, no server imports. Types come from the generated contract.
 export type Incident = components["schemas"]["Incident"];
@@ -13,10 +16,11 @@ export type IncidentStatus = Incident["status"];
 /** Keys, not components, so this file loads without React; `components/plant/incident-status-badge.tsx` maps them to lucide icons. */
 export type IncidentIconKey = "circle-alert" | "circle-check" | "ban";
 
-export const INCIDENT_STATUS_META: Record<IncidentStatus, { label: "Open" | "Resolved" | "Dismissed"; icon: IncidentIconKey }> = {
-  open: { label: "Open", icon: "circle-alert" },
-  resolved: { label: "Resolved", icon: "circle-check" },
-  dismissed: { label: "Dismissed", icon: "ban" },
+/** What marks a status besides its text (`plantCopy.incidents.statuses`), so it is never colour alone. */
+export const INCIDENT_STATUS_META: Record<IncidentStatus, { icon: IncidentIconKey }> = {
+  open: { icon: "circle-alert" },
+  resolved: { icon: "circle-check" },
+  dismissed: { icon: "ban" },
 };
 
 /** Detection counts as paused when rca-detect's last heartbeat is older than this (5 min). */
@@ -99,7 +103,7 @@ export function elapsedFor(measured: { serverNow: string; elapsedMs: number }, s
 export type IncidentQuery = { status?: IncidentStatus; stacker?: number; hours: number; limit: number };
 
 /** The open incidents the banner shows: same query for the server render and for the re-read after a stream gap. */
-export const OPEN_INCIDENTS_QUERY = { status: "open", hours: 720, limit: 20 } as const satisfies IncidentQuery;
+export const OPEN_INCIDENTS_QUERY = { status: "open", hours: INCIDENT_HISTORY_HOURS, limit: 20 } as const satisfies IncidentQuery;
 
 /**
  * Whether a page whose server read of the incidents failed still owes the "Couldn't load incidents." notice: it goes away
@@ -175,8 +179,6 @@ export function dismissOutcome(status: number): "done" | "conflict" | "signed-ou
   return "error";
 }
 
-/** The time ranges the list offers, in hours (24 h, 7 d, 30 d). `copy.ts` labels them; the API accepts up to 720. */
-export const INCIDENT_RANGE_HOURS = [24, 168, 720] as const;
 export const DEFAULT_INCIDENT_HOURS = 168;
 /** What the incident list page shows at most (the API's own default). */
 export const INCIDENT_LIST_LIMIT = 100;

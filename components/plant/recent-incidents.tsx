@@ -6,10 +6,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import type { AuthUser } from "@/lib/auth/users"
 import { getIncidents } from "@/lib/rca/client"
 import { plantCopy } from "@/lib/rca/copy"
-import { formatDuration, incidentHref } from "@/lib/rca/incidents"
+import { formatDuration, incidentHref, INCIDENT_HISTORY_HOURS } from "@/lib/rca/incidents"
 import { formatUtcTime } from "@/lib/rca/status"
 
-const HOURS = 720
 const LIMIT = 5
 
 /** Shown while `RecentIncidents` loads, so the page doesn't wait for the incident request. */
@@ -30,7 +29,7 @@ export function RecentIncidentsSkeleton() {
 
 /** The stacker's five latest incidents of the last 30 days. A failed request only affects this card, not the page. */
 export async function RecentIncidents({ user, stacker }: { user: Pick<AuthUser, "id" | "name" | "role">; stacker: number }) {
-  const result = await getIncidents(user, { stacker, hours: HOURS, limit: LIMIT })
+  const result = await getIncidents(user, { stacker, hours: INCIDENT_HISTORY_HOURS, limit: LIMIT })
 
   return (
     <Card>

@@ -23,7 +23,7 @@ import {
 import type { SearchParam } from "@/lib/rca/search-params";
 import { requireUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "Alarm journal" };
+export const metadata: Metadata = { title: plantCopy.journal.title };
 
 type Props = { searchParams: Promise<Record<string, SearchParam>> };
 

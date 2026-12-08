@@ -1,6 +1,7 @@
 import { Ban, CircleAlert, CircleCheck, type LucideIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
+import { plantCopy } from "@/lib/rca/copy"
 import { INCIDENT_STATUS_META, type IncidentIconKey, type IncidentStatus } from "@/lib/rca/incidents"
 
 const ICONS: Record<IncidentIconKey, LucideIcon> = {
@@ -21,7 +22,7 @@ export function IncidentStatusBadge({ status }: { status: IncidentStatus }) {
   return (
     <Badge variant={VARIANTS[status]}>
       <Icon aria-hidden="true" />
-      {meta.label}
+      {plantCopy.incidents.statuses[status]}
     </Badge>
   )
 }

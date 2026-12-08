@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dismissedBy, incidentLinkPrefix, plantCopy, reasonCounter, replayLabel, stackerLabel, stackerNumber, stopSummary } from "./copy.ts";
 import { INCIDENT_RANGE_HOURS } from "./incidents.ts";
+import { INCIDENT_HISTORY_HOURS } from "./ranges.ts";
 import { JOURNAL_HOURS } from "./journal.ts";
 
 test("stackerLabel zero-pads the number", () => {
@@ -82,4 +83,16 @@ test("journal copy: ignored badge title carries the reason, ranges follow the al
 test("the journal's signed-out message is the dismiss dialog's", () => {
   assert.equal(plantCopy.journal.signedOut, plantCopy.incidents.dismiss.signedOut);
   assert.equal(plantCopy.journal.signedOut, "Please sign in again.");
+});
+
+test("page titles, status labels and range labels come from the copy", () => {
+  assert.equal(plantCopy.nav.group, "Plant");
+  assert.equal(plantCopy.incidents.detail.pageTitle, "Incident");
+  assert.deepEqual(plantCopy.incidents.statuses, { open: "Open", resolved: "Resolved", dismissed: "Dismissed" });
+  assert.deepEqual(
+    plantCopy.journal.ranges.map((range) => [range.hours, range.label]),
+    [[24, "Last 24 h"], [168, "Last 7 d"]],
+  );
+  assert.equal(plantCopy.incidents.recentEmpty, `No incidents in the last ${INCIDENT_HISTORY_HOURS / 24} days.`);
+  assert.equal(plantCopy.incidents.detail.notFoundTitle, "Incident not found");
 });

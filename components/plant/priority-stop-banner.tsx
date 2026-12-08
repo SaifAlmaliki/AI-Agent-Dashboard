@@ -10,7 +10,7 @@ import { buttonVariants } from "@/components/ui/button"
 import { useIncidentList } from "@/hooks/use-incident-list"
 import { useRcaStream } from "@/hooks/use-rca-stream"
 import { useSourceNow } from "@/hooks/use-source-now"
-import { plantCopy, stackerLabel, stopSummary } from "@/lib/rca/copy"
+import { incidentLinkPrefix, plantCopy, stackerLabel, stopSummary } from "@/lib/rca/copy"
 import {
   bannerIncidents,
   formatDuration,
@@ -60,6 +60,7 @@ export function PriorityStopBanner({ initial, initialFailed = false }: { initial
               href={incidentHref(incident.id)}
               className={buttonVariants({ variant: "outline", size: "sm", className: "mt-3 min-h-11" })}
             >
+              <span className="sr-only">{incidentLinkPrefix(incident.stacker)}</span>
               {plantCopy.banner.investigate}
             </Link>
           </AlertDescription>

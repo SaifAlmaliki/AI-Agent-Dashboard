@@ -189,7 +189,7 @@ function Legend() {
   const legend = copy.legend
   return (
     <ul aria-label={legend.label} className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
-      {STATUS_ORDER.filter((status) => status !== "unconfirmed").map((status) => (
+      {STATUS_ORDER.map((status) => (
         <li key={status} className="flex items-center gap-1.5">
           <span aria-hidden="true" className={cn("size-3 rounded-sm", STATUS_META[status].dotClass)} />
           {legend.packml}: {STATUS_META[status].label}
@@ -199,9 +199,11 @@ function Legend() {
         <span aria-hidden="true" className="size-3 rounded-sm bg-status-unknown status-hatched ring-1 ring-foreground/20" />
         {legend.flapping}
       </li>
-      <LegendShape label={legend.alarm} d={TRIANGLE} className="fill-destructive stroke-destructive" />
+      <LegendShape label={legend.alarm} d={TRIANGLE} className={ALARM_CLASS.alarm.active} />
+      <LegendShape label={legend.warning} d={TRIANGLE} className={ALARM_CLASS.warning.active} />
+      <LegendShape label={legend.info} d={TRIANGLE} className={ALARM_CLASS.info.active} />
       <LegendShape label={legend.ignored} d={TRIANGLE} className="fill-muted-foreground/40 stroke-background" />
-      <LegendShape label={legend.reset} d={TRIANGLE} className="fill-background stroke-destructive" />
+      <LegendShape label={legend.reset} d={TRIANGLE} className={ALARM_CLASS.alarm.reset} />
       <LegendShape label={legend.mode} d={DIAMOND} className="fill-primary stroke-background" />
       <li className="flex items-center gap-1.5">
         <span aria-hidden="true" className="h-3 w-4 rounded-sm border-[1.5px] border-primary bg-primary/20" />
