@@ -205,3 +205,12 @@ async def test_session_and_run_principals_reach_plant_routes_by_permission(api, 
     assert (await api.get("/v1/assets", headers=session_auth("operator"))).status_code == 200
     run = await api.get("/v1/assets", headers=bearer(run_token()))
     assert (run.status_code, run.json()["code"]) == (403, "run_not_allowed")
+
+
+async def test_the_default_principal_source_without_a_database_answers_unavailable(build_app):
+    """Unit apps are built from injected stores, so there is no engine to look sessions up in."""
+    app = build_app(principals=None)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        for token in ("a-session-token", run_token()):
+            r = await c.get("/v1/assets", headers=bearer(token))
+            assert (r.status_code, r.json()["code"]) == (503, "unavailable"), token

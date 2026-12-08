@@ -11,7 +11,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
           <h1 className="font-heading text-2xl font-bold tracking-tight">Settings</h1>
           <p className="text-sm text-muted-foreground">Your usage, your account and, for admins, the people who can sign in.</p>
         </div>
-        <SettingsNav isAdmin={user.role === "admin"} />
+        <SettingsNav isAdmin={user.permissions.includes("users.manage")} />
       </div>
       {children}
     </div>

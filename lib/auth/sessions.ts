@@ -1,4 +1,4 @@
-﻿import { eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, sessions } from "@/db";
 
 /** Signs the user out everywhere. Goes with the users actions in Task 5. */

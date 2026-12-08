@@ -1,0 +1,4 @@
+// Client-safe: the texts for "rca-api can't be reached" and "something else failed", shared by the server client and the error boundary.
+export const UNREACHABLE_DETAIL = "The service isn't reachable.";
+export const UNREACHABLE_MESSAGE = `${UNREACHABLE_DETAIL} Try again.`;
+export const GENERIC_DETAIL = "Something went wrong. Try again.";

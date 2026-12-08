@@ -1,6 +1,6 @@
 import { parseProxyPath, prepareDismiss } from "@/lib/rca/proxy-path";
 import { mintRcaToken } from "@/lib/rca/token";
-import { getSession } from "@/lib/session";
+import { getSession, sessionOrFailure } from "@/lib/session";
 
 type Params = { params: Promise<{ path: string[] }> };
 type User = NonNullable<Awaited<ReturnType<typeof getSession>>>["user"];
@@ -40,7 +40,8 @@ async function forward(user: User, path: string, init: { method: "GET" | "POST";
  * `incidents/<uuid>/dismiss` (twin database only; the plant stays read-only).
  */
 export async function GET(request: Request, { params }: Params) {
-  const session = await getSession();
+  const session = await sessionOrFailure();
+  if (session instanceof Response) return session;
   if (!session) return fail("Please sign in again.", 401);
 
   const path = parseProxyPath((await params).path ?? []);
@@ -50,7 +51,8 @@ export async function GET(request: Request, { params }: Params) {
 }
 
 export async function POST(request: Request, { params }: Params) {
-  const session = await getSession();
+  const session = await sessionOrFailure();
+  if (session instanceof Response) return session;
   if (!session) return fail("Please sign in again.", 401);
 
   const dismissal = await prepareDismiss(request, (await params).path ?? []);

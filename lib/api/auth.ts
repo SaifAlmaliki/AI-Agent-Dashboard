@@ -1,4 +1,4 @@
-﻿// Server-only: the auth endpoints of rca-api. Import from Server Components, Server Actions and route handlers.
+// Server-only: the auth endpoints of rca-api. Import from Server Components, Server Actions and route handlers.
 import { api, type ApiAuth, type ApiResult } from "./client.ts";
 import type { components } from "./types.ts";
 

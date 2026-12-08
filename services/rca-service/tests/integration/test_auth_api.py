@@ -9,8 +9,8 @@ from sqlalchemy import text
 from rca.api.deps import require
 from rca.core.auth import Principal
 from rca.core.permissions import Permission
-from rca.core.security import hash_token, sign_run_token
-from rca.domains.auth import repository
+from rca.core.security import dummy_password_hash, hash_token, sign_run_token
+from rca.domains.auth import repository, service
 
 pytestmark = pytest.mark.integration
 
@@ -326,3 +326,35 @@ async def test_repository_tells_active_from_disabled_users(api_engine, make_user
         assert await repository.is_user_active(conn, "no-such-user") is False
         assert (await repository.user_principal_row(conn, active["id"])).email == active["email"]
         assert await repository.user_principal_row(conn, gone["id"]) is None
+
+
+async def test_unknown_email_still_costs_one_password_verify_against_the_dummy_hash(
+    api_client, make_user, monkeypatch
+):
+    user = await make_user()
+    calls: list[str] = []
+    real = service.verify_password
+
+    def counting(plain: str, stored: str) -> bool:
+        calls.append(stored)
+        return real(plain, stored)
+
+    monkeypatch.setattr(service, "verify_password", counting)
+    unknown = await api_client.post(
+        "/v1/auth/sign-in", json={"email": "nobody@example.com", "password": "whatever 1"}
+    )
+    assert unknown.status_code == 401 and calls == [dummy_password_hash()]
+
+    calls.clear()
+    assert (await sign_in(api_client, user, "not the password")).status_code == 401
+    assert len(calls) == 1 and calls != [dummy_password_hash()]
+
+
+async def test_sign_in_refuses_oversized_fields_before_hashing(api_client, monkeypatch):
+    monkeypatch.setattr(service, "verify_password", lambda *_: pytest.fail("must not hash"))
+    for body in (
+        {"email": "a" * 250 + "@x.io", "password": "fine password"},
+        {"email": "ada@example.com", "password": "p" * 129},
+    ):
+        r = await api_client.post("/v1/auth/sign-in", json=body)
+        assert (r.status_code, r.json()["code"]) == (422, "invalid_request")

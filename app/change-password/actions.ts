@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { userMessage } from "@/lib/api/client";
 import { changePassword } from "@/lib/api/auth";
-import { getApiAuth, getSessionAllowingPasswordChange } from "@/lib/session";
+import { getApiAuth } from "@/lib/session";
 
 export type ChangePasswordState = { error?: string; message?: string };
 
@@ -11,9 +11,8 @@ export async function changePasswordAction(
   _: ChangePasswordState,
   form: FormData,
 ): Promise<ChangePasswordState> {
-  const session = await getSessionAllowingPasswordChange();
   const auth = await getApiAuth();
-  if (!session || !auth) redirect("/sign-in");
+  if (!auth) redirect("/sign-in");
 
   const current = String(form.get("current") ?? "");
   const next = String(form.get("next") ?? "");

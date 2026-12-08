@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from rca.api.deps import PrincipalSource
 from rca.core.auth import Principal
-from rca.core.errors import Locked, Unauthorized, Validation
+from rca.core.errors import Locked, Unauthorized, Unavailable, Validation
 from rca.core.permissions import normalise_role
 from rca.core.security import (
     RunClaims,
@@ -127,11 +127,18 @@ def _principal(row: Row, **fields) -> Principal:
 
 
 class AuthPrincipalSource(PrincipalSource):
-    """Resolves session and run bearers against the database. The kind is stamped by
-    `require_principal`, not here."""
+    """Resolves session and run bearers against the database. It sets `kind` on what it returns;
+    `require_principal` stamps it again from the bearer it verified. Without an engine (an app
+    built from injected stores, as in unit tests) every lookup answers `Unavailable`."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
-        self.engine = engine
+    def __init__(self, engine: AsyncEngine | None) -> None:
+        self._engine = engine
+
+    @property
+    def engine(self) -> AsyncEngine:
+        if self._engine is None:
+            raise Unavailable("The database isn't available.")
+        return self._engine
 
     async def for_session(self, token: str) -> Principal | None:
         now = _now()
@@ -144,7 +151,7 @@ class AuthPrincipalSource(PrincipalSource):
             if expires_at - now < SLIDE_BELOW:
                 expires_at = now + SESSION_LENGTH
                 await repository.slide_session(conn, session_id, expires_at)
-        return _principal(row, session_id=session_id, session_expires_at=expires_at)
+        return _principal(row, kind="session", session_id=session_id, session_expires_at=expires_at)
 
     async def for_run(self, claims: RunClaims) -> Principal | None:
         async with self.engine.connect() as conn:

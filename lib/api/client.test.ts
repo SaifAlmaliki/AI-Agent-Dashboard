@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { api, ApiError, expectOk } from "./client.ts";
+import { api, ApiError, apiErrorResponse, expectOk, orFailure, userMessage } from "./client.ts";
 
 const BASE = "http://rca.test";
 let calls: { url: string; init: RequestInit }[] = [];
@@ -94,5 +94,45 @@ test("expectOk returns the data or throws an ApiError", () => {
   assert.throws(
     () => expectOk({ ok: false, status: 401, code: "unauthorized", detail: "Please sign in again." }),
     (error: unknown) => error instanceof ApiError && error.status === 401 && error.code === "unauthorized",
+  );
+});
+
+test("userMessage says retry for an unreachable service and otherwise passes rca-api's text on", () => {
+  const unreachable = { status: 503, detail: "The service isn't reachable." };
+  assert.equal(userMessage(unreachable), "The service isn't reachable. Try again.");
+  assert.equal(
+    userMessage({ status: 423, detail: "Too many attempts. Try again in a few minutes." }),
+    "Too many attempts. Try again in a few minutes.",
+  );
+});
+
+test("apiErrorResponse answers an ApiError with its status and a readable error, anything else with null", async () => {
+  const unreachable = new ApiError({ ok: false, status: 503, code: "unreachable", detail: "The service isn't reachable." });
+  const response = apiErrorResponse(unreachable);
+  assert.equal(response?.status, 503);
+  assert.equal(response?.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response?.json(), { error: "The service isn't reachable. Try again." });
+
+  const server = apiErrorResponse(new ApiError({ ok: false, status: 500, code: "internal", detail: "Something went wrong." }));
+  assert.equal(server?.status, 500);
+  assert.equal(apiErrorResponse(new Error("boom")), null);
+  assert.equal(apiErrorResponse("boom"), null);
+});
+
+test("orFailure returns the value, a Response for an ApiError, and rethrows anything else", async () => {
+  assert.equal(await orFailure(async () => 5), 5);
+  assert.equal(await orFailure(async () => null), null);
+
+  const failure = await orFailure(async () => {
+    throw new ApiError({ ok: false, status: 503, code: "unreachable", detail: "The service isn't reachable." });
+  });
+  assert.ok(failure instanceof Response);
+  assert.equal(failure.status, 503);
+
+  await assert.rejects(
+    orFailure(async () => {
+      throw new Error("boom");
+    }),
+    /boom/,
   );
 });

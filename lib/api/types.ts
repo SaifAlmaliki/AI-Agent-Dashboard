@@ -712,7 +712,10 @@ export interface components {
             permissions: string[];
             user: components["schemas"]["UserOut"];
         };
-        /** SignInIn */
+        /**
+         * SignInIn
+         * @description Bounded so an oversized field is refused before any hashing.
+         */
         SignInIn: {
             /** Email */
             email: string;

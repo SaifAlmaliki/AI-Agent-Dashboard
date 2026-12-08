@@ -1,4 +1,5 @@
 // Server-only: the one typed client for rca-api. Import from Server Components, Server Actions and route handlers, never from client components.
+import { GENERIC_DETAIL, UNREACHABLE_DETAIL, UNREACHABLE_MESSAGE } from "./messages.ts";
 import type { paths } from "./types.ts";
 
 type Method = "get" | "post" | "patch" | "put" | "delete";
@@ -38,8 +39,7 @@ export type ApiFailure = { ok: false; status: number; code: string; detail: stri
 export type ApiResult<T> = { ok: true; data: T } | ApiFailure;
 
 const DEFAULT_TIMEOUT_MS = 10_000;
-const UNREACHABLE: ApiFailure = { ok: false, status: 503, code: "unreachable", detail: "The service isn't reachable." };
-const GENERIC_DETAIL = "Something went wrong. Try again.";
+const UNREACHABLE: ApiFailure = { ok: false, status: 503, code: "unreachable", detail: UNREACHABLE_DETAIL };
 
 export class ApiError extends Error {
   readonly status: number;
@@ -61,8 +61,25 @@ export function expectOk<T>(result: ApiResult<T>): T {
 }
 
 /** The text a form or toast shows for a failure: rca-api's own message, or a retry hint when it can't be reached. */
-export function userMessage(failure: ApiFailure): string {
-  return failure.status === 503 ? "The service isn't reachable. Try again." : failure.detail;
+export function userMessage(failure: Pick<ApiFailure, "status" | "detail">): string {
+  return failure.status === 503 ? UNREACHABLE_MESSAGE : failure.detail;
+}
+
+/** For route handlers: the JSON answer for an `ApiError` (its status, a readable `error`), or null for any other error. */
+export function apiErrorResponse(error: unknown): Response | null {
+  if (!(error instanceof ApiError)) return null;
+  return Response.json({ error: userMessage(error) }, { status: error.status, headers: { "Cache-Control": "no-store" } });
+}
+
+/** Runs `load`; an `ApiError` becomes the ready-made `Response` from `apiErrorResponse`, other errors are rethrown. */
+export async function orFailure<T>(load: () => Promise<T>): Promise<T | Response> {
+  try {
+    return await load();
+  } catch (error) {
+    const response = apiErrorResponse(error);
+    if (response) return response;
+    throw error;
+  }
 }
 
 function buildUrl(base: string, path: string, params: object | undefined, query: object | undefined) {

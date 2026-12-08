@@ -1,12 +1,19 @@
 from datetime import datetime
 
+from pydantic import Field
+
 from rca.core.app_model import AppModel
 from rca.core.permissions import Role
+from rca.core.security import MAX_LENGTH
+
+MAX_EMAIL_LENGTH = 254  # RFC 5321 path limit
 
 
 class SignInIn(AppModel):
-    email: str
-    password: str
+    """Bounded so an oversized field is refused before any hashing."""
+
+    email: str = Field(max_length=MAX_EMAIL_LENGTH)
+    password: str = Field(max_length=MAX_LENGTH)
 
 
 class SignInOut(AppModel):

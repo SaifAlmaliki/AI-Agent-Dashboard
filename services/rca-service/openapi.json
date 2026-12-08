@@ -866,12 +866,15 @@
         "type": "object"
       },
       "SignInIn": {
+        "description": "Bounded so an oversized field is refused before any hashing.",
         "properties": {
           "email": {
+            "maxLength": 254,
             "title": "Email",
             "type": "string"
           },
           "password": {
+            "maxLength": 128,
             "title": "Password",
             "type": "string"
           }
