@@ -299,6 +299,8 @@ class DetectWorker:
                 self._mark_heal_start(self._last_event_time)
         self._pipeline.use_clock(self._clock)
         log.info("detect_caught_up", events=self._caught_up)
+        while self._gap_pending and not await self._heal_gap():
+            await asyncio.sleep(GAP_RETRY_S)
         while self._buffer:
             for _ in range(min(FEED_CHUNK, len(self._buffer))):
                 self._feed(self._buffer.popleft())
@@ -321,13 +323,17 @@ class DetectWorker:
             self._buffer.append(message)
         raise RuntimeError("the bus subscription ended")
 
-    async def _heal_gap(self) -> None:
+    async def _heal_gap(self) -> bool:
         """Feeds the stored events since `_heal_from` (less a margin) after a reconnect. Runs in
         the consumer task, so no live message is fed before it is done; the pipeline drops the
-        overlap. A failure is counted and retried with the next message after `GAP_RETRY_S`."""
+        overlap. Returns whether it healed; a failure is counted and retried after `GAP_RETRY_S`.
+
+        After a reconnect during the catch-up it runs before the buffer is drained: the pipeline
+        drops a point that is not newer than the last one of its tag, so the older stored events of
+        the outage would be discarded as duplicates of the newer buffered ones."""
         loop_now = asyncio.get_running_loop().time()
         if loop_now < self._gap_retry_at:
-            return
+            return False
         self._gap_pending = False
         now = datetime.now(UTC)
         since = (self._heal_from or now - STATE_LOOKBACK) - GAP_MARGIN
@@ -345,10 +351,12 @@ class DetectWorker:
             self._gap_pending = True
             self._gap_retry_at = loop_now + GAP_RETRY_S
             log.warning("detect_gap_catch_up_failed", error=repr(exc), since=since.isoformat())
-            return
-        self._heal_from = None
+            return False
+        if not self._gap_pending:  # else the connection dropped again meanwhile: keep the start
+            self._heal_from = None
         self._gap_catch_ups += 1
         log.info("detect_gap_caught_up", events=events, since=since.isoformat())
+        return True
 
     def _feed(self, event: BusEvent) -> None:
         at = event_time(event)

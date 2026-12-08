@@ -503,7 +503,7 @@ async def test_a_reconnect_during_the_catch_up_heals_from_before_the_outage(
         bus.disconnect()
         await store.write([packml(2, 0), packml(6, 45)])  # ingest stored it, the bus lost it
         bus.connect()
-        late = batch(point("x", 1.0, at(500)))  # the first live event, long after the outage
+        late = packml(6, 500)  # the first live event: a PackML point, long after the outage
         await store.write([late])
         await bus.push(late)
         await eventually(lambda: worker.stats["received"] == 1)
