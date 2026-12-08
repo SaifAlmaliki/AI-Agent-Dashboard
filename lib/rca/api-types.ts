@@ -832,6 +832,8 @@ export interface components {
             label: string;
             /** Station */
             station: string;
+            /** Status */
+            status?: ("running" | "stopped" | "suspended") | null;
             /** Tag */
             tag?: string | null;
             /** Until */

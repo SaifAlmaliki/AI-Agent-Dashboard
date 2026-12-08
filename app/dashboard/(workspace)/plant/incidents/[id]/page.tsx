@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { DetectionNotice } from "@/components/plant/detection-notice";
 import { DismissIncidentDialog } from "@/components/plant/dismiss-incident-dialog";
+import { DismissedNote } from "@/components/plant/dismissed-note";
 import { IncidentAnomalies } from "@/components/plant/incident-anomalies";
 import { IncidentLiveRefresh } from "@/components/plant/incident-live-refresh";
 import { IncidentStatusBadge } from "@/components/plant/incident-status-badge";
@@ -84,9 +85,9 @@ export default async function IncidentPage({ params, searchParams }: Props) {
           </dl>
 
           {dismissed ? (
-            <p className="rounded-lg border bg-card p-3 text-sm">
+            <DismissedNote>
               {dismissedBy(incident.dismissed_by, formatUtcTime(incident.dismissed_at ?? null), incident.dismiss_reason)}
-            </p>
+            </DismissedNote>
           ) : null}
 
           <IncidentLiveRefresh id={incident.id} />

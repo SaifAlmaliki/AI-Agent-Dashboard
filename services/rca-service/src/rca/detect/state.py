@@ -239,13 +239,7 @@ class StateTracker:
             return "unconfirmed"
         packml = self._template.packml
         if record.packml_state is not None:
-            if record.packml_state not in {*packml.running, *packml.stopped, *packml.suspended}:
-                return "unconfirmed"
-            if record.packml_state in packml.suspended:
-                return "suspended"
-            if record.packml_state in packml.running:
-                return "suspended" if record.packml_mode in packml.suspended_modes else "running"
-            return "stopped"
+            return packml.status(record.packml_state, record.packml_mode)
         newest_change = _newest_counter_change(record)
         if newest_change is not None:
             if now - newest_change > self._stall:

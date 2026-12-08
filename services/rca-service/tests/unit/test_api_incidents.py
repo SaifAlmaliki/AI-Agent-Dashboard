@@ -230,6 +230,47 @@ async def test_incident_detail_shows_ignored_and_info_alarms_on_request(api, aut
     assert ignored == [51176, 60001, 51176]
 
 
+async def test_incident_detail_show_ignored_alone_includes_ignored_info_alarms(
+    api, auth, seeded, store
+):
+    c, _ = api
+    await store.write(
+        [
+            alarm(60002, T0 - timedelta(seconds=2), alert_type="info").model_copy(
+                update={"text": "Duplex detection not enabled"}
+            )
+        ]
+    )
+
+    async def alarm_codes(**params) -> list[int]:
+        r = await c.get(f"/v1/incidents/{INCIDENT.id}", params=params, headers=auth)
+        return [i["code"] for i in r.json()["timeline"] if i["kind"] == "alarm"]
+
+    assert 60002 not in await alarm_codes()
+    assert 60002 in await alarm_codes(show_ignored=True)
+    assert 60002 not in await alarm_codes(show_info=True)
+
+
+async def test_incident_detail_packml_items_carry_the_status_in_the_mode_in_effect(
+    api, auth, seeded, store
+):
+    c, _ = api
+    mode = "machine_packml_mode"
+    await store.write(
+        [
+            tags(point(7, "M", mode, 1, T0 - timedelta(hours=5))),
+            tags(point(7, "M", mode, 3, T0 - timedelta(seconds=40))),
+        ]
+    )
+
+    body = (await c.get(f"/v1/incidents/{INCIDENT.id}", headers=auth)).json()
+
+    packml = [(i["code"], i["status"]) for i in body["timeline"] if i["kind"] == "packml"]
+    # 6 -> manual from -40 s (suspended); the stop is stopped; the final 6 is manual too
+    assert packml == [(6, "running"), (6, "suspended"), (2, "stopped"), (6, "suspended")]
+    assert all(i.get("status") is None for i in body["timeline"] if i["kind"] != "packml")
+
+
 async def test_an_open_incident_window_runs_to_the_source_clock(api, auth, derived):
     c, _ = api
     await derived.upsert_incident(INCIDENT.model_copy(update={"ended_at": None, "status": "open"}))

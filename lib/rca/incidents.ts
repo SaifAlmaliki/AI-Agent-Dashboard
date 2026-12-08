@@ -145,8 +145,9 @@ export function incidentHref(id: string): string {
 /** A dismissal's reason must be 1 to this many characters once trimmed (the API's limit). */
 export const DISMISS_REASON_MAX = 500;
 
+/** Characters (code points) of the trimmed reason, as the server counts them; `.length` would count an emoji twice. */
 export function dismissReasonLength(reason: string): number {
-  return reason.trim().length;
+  return [...reason.trim()].length;
 }
 
 /** What the BFF's answer to a dismissal means for the dialog: it worked, someone was first (409), the session is gone (401), or it failed. */

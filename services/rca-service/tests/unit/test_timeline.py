@@ -194,3 +194,123 @@ def test_no_state_before_the_window_means_the_lane_starts_at_the_first_point(tem
     _, _, items = _packml_timeline(template, _packml((6, -30)), None)
 
     assert [(i.at, i.code) for i in items] == [(START - timedelta(seconds=30), 6)]
+
+
+def test_show_ignored_includes_ignored_info_alarms(template):
+    alarms = [
+        _alarm(10, -5),
+        _alarm(20, -4, text=IGNORED_TEXT, alert_type="info"),
+        _alarm(30, -3, alert_type="info"),
+        _alarm(40, -2, text=IGNORED_TEXT),
+    ]
+
+    def codes(**flags):
+        return [i.code for i in _build(template, alarms=alarms, **flags)[2] if i.kind == "alarm"]
+
+    assert codes() == [10]
+    # the ignore flag decides for an ignored alarm, whatever its type
+    assert codes(show_ignored=True) == [10, 20, 40]
+    # a non-ignored info alarm needs show_info; show_info does not reveal ignored ones
+    assert codes(show_info=True) == [10, 30]
+    assert codes(show_ignored=True, show_info=True) == [10, 20, 30, 40]
+
+
+MODE = "machine_packml_mode"
+
+
+def _mode_points(*changes: tuple[int, float]):
+    return [
+        point(7, "M", MODE, value, START + timedelta(seconds=seconds)) for value, seconds in changes
+    ]
+
+
+def _status_timeline(template, state_points, mode_points=(), before=None, mode_before=None):
+    return build_timeline(
+        incident(ended_at=END),
+        [],
+        [],
+        [*state_points, *mode_points],
+        [],
+        [],
+        template,
+        NOW,
+        show_ignored=False,
+        show_info=False,
+        packml_before=before,
+        packml_mode_before=mode_before,
+    )
+
+
+def test_packml_items_carry_the_option_a_status(template):
+    _, _, items = _status_timeline(
+        template, _packml((6, -30), (2, 0), (4, 10), (99, 20), (6, 30)), _mode_points((1, -30))
+    )
+
+    assert [(i.code, i.status) for i in items] == [
+        (6, "running"),
+        (2, "stopped"),
+        (4, "suspended"),
+        (99, None),
+        (6, "running"),
+    ]
+
+
+def test_execute_in_manual_or_maintenance_mode_is_suspended(template):
+    for mode in (2, 3):
+        _, _, items = _status_timeline(
+            template, _packml((6, -30), (2, 0)), _mode_points((mode, -40))
+        )
+        assert [(i.code, i.status) for i in items] == [(6, "suspended"), (2, "stopped")]
+
+
+def test_a_mode_change_inside_a_state_splits_the_item_by_status(template):
+    _, _, items = _status_timeline(
+        template, _packml((6, -30), (2, 20)), _mode_points((1, -40), (3, -10), (1, 5))
+    )
+
+    assert [(i.at - START, i.code, i.status) for i in items] == [
+        (timedelta(seconds=-30), 6, "running"),
+        (timedelta(seconds=-10), 6, "suspended"),
+        (timedelta(seconds=5), 6, "running"),
+        (timedelta(seconds=20), 2, "stopped"),
+    ]
+    assert [i.until for i in items][:3] == [i.at for i in items][1:4]
+
+
+def test_a_mode_change_that_keeps_the_status_adds_no_item(template):
+    _, _, items = _status_timeline(template, _packml((2, -30)), _mode_points((1, -40), (3, -10)))
+
+    assert [(i.code, i.status) for i in items] == [(2, "stopped")]
+
+
+def test_the_mode_from_before_the_window_applies_to_the_opening_state(template):
+    start, _, items = _status_timeline(
+        template,
+        _packml((2, 30)),
+        before=_packml((6, -3600))[0],
+        mode_before=_mode_points((3, -3600))[0],
+    )
+
+    assert [(i.at, i.code, i.status) for i in items] == [
+        (start, 6, "suspended"),
+        (START + timedelta(seconds=30), 2, "stopped"),
+    ]
+
+
+def test_a_mode_point_at_the_window_start_does_not_leave_an_empty_opening_item(template):
+    start = START - timedelta(minutes=10)
+    _, _, items = build_timeline(
+        incident(ended_at=END),
+        [],
+        [],
+        [point(7, "M", MODE, 3, start)],
+        [],
+        [],
+        template,
+        NOW,
+        show_ignored=False,
+        show_info=False,
+        packml_before=_packml((6, -3600))[0],
+    )
+
+    assert [(i.at, i.code, i.status) for i in items] == [(start, 6, "suspended")]

@@ -519,3 +519,16 @@ def test_warm_keeps_the_since_of_the_same_state_and_sets_it_when_new(tracker: St
 def test_warm_into_an_empty_record_sets_since_from_the_stored_time(tracker: StateTracker):
     tracker.warm(7, _inputs(packml_state=2, packml_state_at=at(30), last_seen=at(30)))
     assert tracker.view(7, at(31)).packml_state_since == at(30)
+
+
+def test_packml_map_status_is_option_a(template):
+    packml = template.packml
+    assert packml.status(6, None) == "running"
+    assert packml.status(6, 1) == "running"
+    assert packml.status(6, 2) == "suspended"
+    assert packml.status(6, 3) == "suspended"
+    for state in (2, 7, 8, 9, 10, 11):
+        assert packml.status(state, 3) == "stopped"
+    for state in (1, 3, 4, 5, 12, 13, 14, 15):
+        assert packml.status(state, 1) == "suspended"
+    assert packml.status(99, 1) == "unconfirmed"

@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 
+import { focusDismissedNote } from "@/components/plant/dismissed-note"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -24,8 +25,10 @@ const copy = plantCopy.incidents.dismiss
 
 /**
  * "Dismiss" button and its dialog. The reason is required (1 to 500 characters once trimmed) and goes through the BFF's
- * one write route. Done: close and re-read the page. Someone was first (409): say so and re-read, the page then shows who
- * dismissed it. Anything else: a message in the dialog, which stays open so the text isn't lost.
+ * one write route. Done: close, re-read the page and move focus to the "Dismissed by" note (the button is gone by then).
+ * Someone was first (409): say so and keep the dialog open, because re-reading the page would remove it and the message
+ * with it; the page is re-read when the dialog is closed. Anything else: a message in the dialog, which stays open so
+ * the text isn't lost.
  */
 export function DismissIncidentDialog({ id }: { id: string }) {
   const router = useRouter()
@@ -34,6 +37,7 @@ export function DismissIncidentDialog({ id }: { id: string }) {
   const [reason, setReason] = React.useState("")
   const [pending, setPending] = React.useState(false)
   const [message, setMessage] = React.useState<string | null>(null)
+  const [conflicted, setConflicted] = React.useState(false)
 
   const length = dismissReasonLength(reason)
   const tooLong = length > DISMISS_REASON_MAX
@@ -44,6 +48,9 @@ export function DismissIncidentDialog({ id }: { id: string }) {
     if (next) {
       setReason("")
       setMessage(null)
+      setConflicted(false)
+    } else if (conflicted) {
+      router.refresh()
     }
     setOpen(next)
   }
@@ -61,11 +68,12 @@ export function DismissIncidentDialog({ id }: { id: string }) {
       })
       const outcome = dismissOutcome(response.status)
       if (outcome === "done") {
+        focusDismissedNote()
         setOpen(false)
         router.refresh()
       } else if (outcome === "conflict") {
         setMessage(copy.conflict)
-        router.refresh()
+        setConflicted(true)
       } else {
         setMessage(outcome === "signed-out" ? copy.signedOut : copy.failed)
       }
@@ -112,9 +120,9 @@ export function DismissIncidentDialog({ id }: { id: string }) {
 
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" className="min-h-11 sm:min-h-8" disabled={pending} />}>
-              {copy.cancel}
+              {conflicted ? copy.close : copy.cancel}
             </DialogClose>
-            <Button type="submit" variant="destructive" className="min-h-11 sm:min-h-8" disabled={!valid || pending}>
+            <Button type="submit" variant="destructive" className="min-h-11 sm:min-h-8" disabled={!valid || pending || conflicted}>
               {pending ? copy.submitting : copy.submit}
             </Button>
           </DialogFooter>

@@ -269,6 +269,9 @@ test("dismissReasonLength counts the trimmed text", () => {
   assert.equal(dismissReasonLength("  test \n"), 4);
   assert.equal(dismissReasonLength("   "), 0);
   assert.equal(dismissReasonLength("x".repeat(500)), 500);
+  // characters, not UTF-16 units: the server counts code points, so 500 emoji are still allowed
+  assert.equal(dismissReasonLength("😀".repeat(500)), 500);
+  assert.equal(dismissReasonLength("😀".repeat(501)), 501);
 });
 
 test("dismissOutcome: 200 done, 409 conflict, 401 signed out, anything else an error", () => {

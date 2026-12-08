@@ -46,13 +46,22 @@ async def get_incident(
     start, end = timeline_window(incident, now)
     stacker = incident.stacker
     path = runtime.stacker_path(stacker)
-    state_tag = runtime.template.packml.state_tag
+    packml = runtime.template.packml
     # independent reads, each on its own connection
-    stops, anomalies, packml, packml_before, modes, alarms = await asyncio.gather(
+    (
+        stops,
+        anomalies,
+        packml_points,
+        packml_before,
+        mode_before,
+        modes,
+        alarms,
+    ) = await asyncio.gather(
         runtime.derived.stops_for_incident(id),
         runtime.derived.anomalies(stacker, start, end, DETAIL_ANOMALY_LIMIT),
-        runtime.store.points(path, [state_tag], start, end),
-        runtime.store.latest_point_before(path, state_tag, start),
+        runtime.store.points(path, [packml.state_tag, packml.mode_tag], start, end),
+        runtime.store.latest_point_before(path, packml.state_tag, start),
+        runtime.store.latest_point_before(path, packml.mode_tag, start),
         runtime.store.modes(stacker, start, end),
         runtime.store.alarms(stacker, start, end, None, DETAIL_ALARM_LIMIT),
     )
@@ -60,7 +69,7 @@ async def get_incident(
         incident,
         stops,
         anomalies,
-        packml,
+        packml_points,
         modes,
         alarms,
         runtime.template,
@@ -68,6 +77,7 @@ async def get_incident(
         show_ignored=show_ignored,
         show_info=show_info,
         packml_before=packml_before,
+        packml_mode_before=mode_before,
     )
     return IncidentDetail(
         incident=incident,

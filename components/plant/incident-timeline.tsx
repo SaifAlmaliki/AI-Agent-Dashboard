@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { plantCopy } from "@/lib/rca/copy"
 import type { TimelineItem } from "@/lib/rca/incidents"
 import { STATUS_META, STATUS_ORDER } from "@/lib/rca/status"
-import { STATION_ORDER, describeItem, layoutTimeline, type Mark, type Span } from "@/lib/rca/timeline"
+import { STATION_ORDER, describeFlapping, describeItem, layoutTimeline, type Mark, type Span } from "@/lib/rca/timeline"
 import { cn } from "@/lib/utils"
 
 const copy = plantCopy.incidents.detail
@@ -56,9 +56,8 @@ export function IncidentTimeline({
   windowEnd: string
   filters: FilterLink[]
 }) {
-  const { rows, ticks } = layoutTimeline(items, windowStart, windowEnd)
+  const { rows, ticks, list } = layoutTimeline(items, windowStart, windowEnd)
   const height = rows.length * ROW_H + AXIS_H
-  const ordered = [...items].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
 
   return (
     <Card>
@@ -76,7 +75,7 @@ export function IncidentTimeline({
             className="h-auto w-full min-w-[720px]"
           >
             {ticks.map((tick) => (
-              <g key={tick.label}>
+              <g key={tick.at}>
                 <line x1={px(tick.x)} x2={px(tick.x)} y1={0} y2={rows.length * ROW_H} className="stroke-border" strokeWidth={1} />
                 <text x={px(tick.x)} y={rows.length * ROW_H + 18} textAnchor="middle" className="fill-muted-foreground text-[11px] tabular-nums">
                   {tick.label}
@@ -100,22 +99,40 @@ export function IncidentTimeline({
                     {row.station}
                   </text>
 
-                  {row.packml.map((band) => (
+                  {row.packml.map((band, bandIndex) =>
+                    band.status === "flapping" ? (
+                      <g key={`flap-${bandIndex}`}>
+                        {/* The existing `status-hatched` utility is a CSS background, so it needs an HTML box inside the SVG. */}
+                        <foreignObject x={px(band.x0)} y={bandY} width={Math.max(3, px(band.x1) - px(band.x0))} height={14}>
+                          <div className="size-full bg-status-unknown status-hatched" />
+                        </foreignObject>
+                        <rect
+                          x={px(band.x0)}
+                          y={bandY}
+                          width={Math.max(3, px(band.x1) - px(band.x0))}
+                          height={14}
+                          className="fill-transparent stroke-status-unknown"
+                          strokeWidth={1}
+                        >
+                          <title>{describeFlapping(band)}</title>
+                        </rect>
+                      </g>
+                    ) : (
+                      <rect
+                        key={`band-${bandIndex}`}
+                        x={px(band.x0)}
+                        y={bandY}
+                        width={Math.max(1, px(band.x1) - px(band.x0))}
+                        height={14}
+                        className={STATUS_META[band.status].fillClass}
+                      >
+                        <title>{describeItem(band.item)}</title>
+                      </rect>
+                    ),
+                  )}
+                  {row.spans.map((span, spanIndex) => (
                     <rect
-                      key={`${band.item.at}-${band.code}`}
-                      x={px(band.x0)}
-                      y={bandY}
-                      width={Math.max(1, px(band.x1) - px(band.x0))}
-                      height={14}
-                      className={STATUS_META[band.status].fillClass}
-                    >
-                      <title>{describeItem(band.item)}</title>
-                    </rect>
-                  ))}
-
-                  {row.spans.map((span) => (
-                    <rect
-                      key={`${span.kind}-${span.item.at}-${span.item.label}`}
+                      key={`${span.kind}-${spanIndex}`}
                       x={px(span.x0)}
                       y={span.kind === "stop" ? stopY : spanY}
                       width={Math.max(2, px(span.x1) - px(span.x0))}
@@ -128,9 +145,9 @@ export function IncidentTimeline({
                     </rect>
                   ))}
 
-                  {row.marks.map((mark) => (
+                  {row.marks.map((mark, markIndex) => (
                     <path
-                      key={`${mark.kind}-${mark.item.at}-${mark.item.label}-${mark.item.alarm_state ?? ""}`}
+                      key={`${mark.kind}-${markIndex}`}
                       d={mark.kind === "mode" ? DIAMOND : TRIANGLE}
                       transform={`translate(${px(mark.x)} ${markY})`}
                       strokeWidth={mark.kind === "alarm" && mark.item.alarm_state === "reset" ? 1.5 : 1}
@@ -149,15 +166,15 @@ export function IncidentTimeline({
 
         <details className="rounded-lg border bg-background">
           <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-            {copy.itemsSummary} ({ordered.length})
+            {copy.itemsSummary} ({list.length})
           </summary>
-          {ordered.length === 0 ? (
+          {list.length === 0 ? (
             <p className="px-3 pb-3 text-sm text-muted-foreground">{copy.itemsEmpty}</p>
           ) : (
             <ol className="max-h-96 divide-y overflow-y-auto border-t text-sm">
-              {ordered.map((item, index) => (
-                <li key={`${item.at}-${item.kind}-${index}`} className="px-3 py-2 tabular-nums">
-                  {describeItem(item)}
+              {list.map((entry) => (
+                <li key={entry.key} className="px-3 py-2 tabular-nums">
+                  {entry.text}
                 </li>
               ))}
             </ol>
@@ -178,6 +195,10 @@ function Legend() {
           {legend.packml}: {STATUS_META[status].label}
         </li>
       ))}
+      <li className="flex items-center gap-1.5">
+        <span aria-hidden="true" className="size-3 rounded-sm bg-status-unknown status-hatched ring-1 ring-foreground/20" />
+        {legend.flapping}
+      </li>
       <LegendShape label={legend.alarm} d={TRIANGLE} className="fill-destructive stroke-destructive" />
       <LegendShape label={legend.ignored} d={TRIANGLE} className="fill-muted-foreground/40 stroke-background" />
       <LegendShape label={legend.reset} d={TRIANGLE} className="fill-background stroke-destructive" />

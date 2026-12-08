@@ -1,6 +1,6 @@
 import re
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -39,6 +39,18 @@ class PackmlMap(BaseModel):
     stopped: list[int]
     suspended: list[int]
     suspended_modes: list[int]
+
+    def status(
+        self, state: int, mode: int | None
+    ) -> Literal["running", "stopped", "suspended", "unconfirmed"]:
+        """Option A: a stopped state is `stopped` and a suspended state is `suspended` in any mode;
+        Execute is `suspended` only while the mode is in `suspended_modes`; an unknown state is
+        `unconfirmed`. The one place this rule lives (state tracker, incident timeline)."""
+        if state in self.suspended:
+            return "suspended"
+        if state in self.running:
+            return "suspended" if mode in self.suspended_modes else "running"
+        return "stopped" if state in self.stopped else "unconfirmed"
 
 
 def _ignore_pattern_matches(pattern: str, text: str) -> bool:
