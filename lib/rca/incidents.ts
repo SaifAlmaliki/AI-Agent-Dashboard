@@ -87,6 +87,14 @@ export function sourceNowForMode(
   return sourceNowMs(serverNowIso, states, mode === "replay" ? 0 : elapsedMs);
 }
 
+/**
+ * Wall time counted since `serverNow` was read (`measured.elapsedMs`), or 0 when the count belongs to an older server
+ * time: right after a new meta poll the first render must start from the new time, not add the old elapsed time to it.
+ */
+export function elapsedFor(measured: { serverNow: string; elapsedMs: number }, serverNow: string): number {
+  return measured.serverNow === serverNow ? measured.elapsedMs : 0;
+}
+
 /** What an incident list asks the API for (`GET /v1/incidents`). No `status` / `stacker` = any. */
 export type IncidentQuery = { status?: IncidentStatus; stacker?: number; hours: number; limit: number };
 

@@ -113,3 +113,18 @@ export function displayStates(states: StackerState[], stale: boolean): StackerSt
   if (!stale) return states;
   return states.map((state) => (state.status === "unconfirmed" ? state : { ...state, status: "unconfirmed" }));
 }
+
+/** Longest wait before reconnecting after repeated `lagged` notices. */
+export const MAX_LAGGED_DELAY_MS = 30_000;
+/** `lagged` notices further apart than this are independent: the next one reconnects at once again. */
+export const LAGGED_CALM_MS = 30_000;
+
+/**
+ * How long to wait before reconnecting after a `lagged` notice. The first one reconnects at once (the new `hello` heals
+ * the gap); while the server keeps dropping messages for this client (notices closer than `LAGGED_CALM_MS`) every
+ * reconnect waits twice as long as the last, 1 s up to `MAX_LAGGED_DELAY_MS`, so a slow client doesn't hammer the server.
+ */
+export function laggedReconnectDelayMs(lastLaggedAt: number | null, lastDelayMs: number, now: number): number {
+  if (lastLaggedAt === null || now - lastLaggedAt > LAGGED_CALM_MS) return 0;
+  return Math.min(Math.max(lastDelayMs * 2, 1000), MAX_LAGGED_DELAY_MS);
+}

@@ -4,6 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { LineChart } from "lucide-react"
 
+import { usePlantMeta } from "@/components/plant/plant-meta-provider"
 import { StatusIcon } from "@/components/plant/status-icon"
 import { StreamStatus } from "@/components/plant/stream-status"
 import { buttonVariants } from "@/components/ui/button"
@@ -37,30 +38,29 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 
 /**
  * The stacker's live state and its stations with their tags. One WebSocket (scoped to the stacker's
- * asset path) feeds both; the server-rendered values show until the first message arrives.
+ * asset path) feeds both; the server-rendered values show until the first message arrives. Needs a `PlantMetaProvider`
+ * above it: "Last seen" is measured on the source clock of its meta poll.
  */
 export function StationList({
   stacker,
   stackerPath,
   initialState,
   stations,
-  serverNow,
   freshnessS,
 }: {
   stacker: number
   stackerPath: string
   initialState: StackerState
   stations: StationSummary[]
-  /** `meta.now`: the source clock when the page was rendered. */
-  serverNow: string
   /** `meta.freshness_s`: after the socket has been down this long, the state shows "No data". */
   freshnessS: number
 }) {
+  const { meta: plantMeta } = usePlantMeta()
   const stream = useRcaStream({ assets: [stackerPath], freshnessS })
   const current = stream.states.get(stacker) ?? initialState
   const state = displayStates([current], stream.stale)[0]
   const meta = STATUS_META[state.status]
-  const now = new Date(useSourceNow(serverNow, [current]))
+  const now = new Date(useSourceNow(plantMeta.now, [current], plantMeta.source_mode))
 
   return (
     <div className="space-y-6">

@@ -6,6 +6,9 @@ import {
   displayStates,
   initialStreamData,
   isStreamStale,
+  LAGGED_CALM_MS,
+  laggedReconnectDelayMs,
+  MAX_LAGGED_DELAY_MS,
   parseStreamMessage,
   streamHealth,
   streamUrl,
@@ -188,4 +191,24 @@ test("displayStates turns every status into unconfirmed once stale, and keeps th
   assert.equal(shown[0].active_alarms, 2);
   assert.equal(states[0].status, "running");
   assert.equal(shown[2], states[2]);
+});
+
+test("a lagged reconnect is immediate the first time and backs off while laggeds keep coming", () => {
+  assert.equal(laggedReconnectDelayMs(null, 0, 1_000_000), 0);
+
+  let at = 1_000_000;
+  let delay = laggedReconnectDelayMs(null, 0, at);
+  const seen: number[] = [delay];
+  for (let i = 0; i < 8; i++) {
+    at += 2000;
+    delay = laggedReconnectDelayMs(at - 2000, delay, at);
+    seen.push(delay);
+  }
+  assert.deepEqual(seen, [0, 1000, 2000, 4000, 8000, 16_000, MAX_LAGGED_DELAY_MS, MAX_LAGGED_DELAY_MS, MAX_LAGGED_DELAY_MS]);
+  assert.equal(MAX_LAGGED_DELAY_MS, 30_000);
+});
+
+test("a lagged after a calm period starts over with an immediate reconnect", () => {
+  assert.equal(laggedReconnectDelayMs(1_000_000, 8000, 1_000_000 + LAGGED_CALM_MS + 1), 0);
+  assert.equal(laggedReconnectDelayMs(1_000_000, 8000, 1_000_000 + LAGGED_CALM_MS), 16_000);
 });

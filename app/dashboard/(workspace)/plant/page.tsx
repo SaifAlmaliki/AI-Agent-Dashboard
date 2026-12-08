@@ -37,25 +37,24 @@ export default async function PlantOverviewPage() {
         {/* Always mounted: after a failed read it shows the notice until a re-read through the BFF works, then the live list. */}
         <PriorityStopBanner initial={incidents.ok ? incidents.data : []} initialFailed={!incidents.ok} />
         <DetectionNotice />
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-sm text-muted-foreground">{plantCopy.overview.eyebrow}</p>
+            <h1 className="font-heading text-3xl font-semibold tracking-tight">{plantCopy.overview.title}</h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <SourceBadge meta={meta.data} />
+            <ReadonlyBadge />
+          </div>
+        </div>
+
+        <StackerGrid
+          initialStates={assets.data.stackers.map((stacker) => stacker.state)}
+          pilotStackers={meta.data.rca_stackers}
+          freshnessS={meta.data.freshness_s}
+        />
       </PlantMetaProvider>
-
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm text-muted-foreground">{plantCopy.overview.eyebrow}</p>
-          <h1 className="font-heading text-3xl font-semibold tracking-tight">{plantCopy.overview.title}</h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <SourceBadge meta={meta.data} />
-          <ReadonlyBadge />
-        </div>
-      </div>
-
-      <StackerGrid
-        initialStates={assets.data.stackers.map((stacker) => stacker.state)}
-        pilotStackers={meta.data.rca_stackers}
-        serverNow={meta.data.now}
-        freshnessS={meta.data.freshness_s}
-      />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <AlarmsPerStacker initial={perStacker.data} />

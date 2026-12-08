@@ -6,6 +6,7 @@ import {
   applyStreamMessage,
   initialStreamData,
   isStreamStale,
+  laggedReconnectDelayMs,
   parseStreamMessage,
   streamUrl,
   type SourceMode,
@@ -43,7 +44,8 @@ export type RcaStream = {
  * The live WebSocket to rca-api. Asks the server for a fresh 60 s token before every connection,
  * reconnects with a 1 → 30 s backoff, and pauses after the tab has been hidden for a minute.
  * State changes are applied to the data at once but handed to React every 150 ms at most. A `lagged` notice
- * (the server dropped messages for this client) reconnects at once, which brings a fresh `hello` snapshot.
+ * (the server dropped messages for this client) reconnects at once, which brings a fresh `hello` snapshot; when the
+ * notices keep coming the reconnects back off like a failed connection (see `laggedReconnectDelayMs`).
  */
 export function useRcaStream({
   assets,
@@ -90,6 +92,8 @@ export function useRcaStream({
     let controller: AbortController | null = null
     let backoff = MIN_BACKOFF_MS
     let attempt = 0
+    let laggedAt: number | null = null
+    let laggedDelay = 0
     let paused = false
     let disposed = false
 
@@ -121,9 +125,13 @@ export function useRcaStream({
         }
       }
       if (msg.type === "lagged" && !disposed && !paused) {
+        const now = Date.now()
+        laggedDelay = laggedReconnectDelayMs(laggedAt, laggedDelay, now)
+        laggedAt = now
         closeSocket()
         backoff = MIN_BACKOFF_MS
-        void connect()
+        if (laggedDelay === 0) void connect()
+        else retryTimer = setTimeout(() => void connect(), laggedDelay)
       }
     }
 

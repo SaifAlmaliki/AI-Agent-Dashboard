@@ -3,6 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 
+import { usePlantMeta } from "@/components/plant/plant-meta-provider"
 import { StatusIcon } from "@/components/plant/status-icon"
 import { StreamStatus } from "@/components/plant/stream-status"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -33,21 +34,20 @@ function newestSeen(states: StackerState[]): string | null {
 
 /**
  * The 8 x 4 board of stackers. States start from the server's data and then follow the WebSocket
- * (`assets: []`: states only, no tag traffic). Only the pilot stackers link to a page.
+ * (`assets: []`: states only, no tag traffic). Only the pilot stackers link to a page. Needs a `PlantMetaProvider` above it:
+ * "5 s ago" is measured on the source clock of its meta poll (in a replay that is the replayed time, not the wall clock).
  */
 export function StackerGrid({
   initialStates,
   pilotStackers,
-  serverNow,
   freshnessS,
 }: {
   initialStates: StackerState[]
   pilotStackers: number[]
-  /** `meta.now`: the source clock when the page was rendered. */
-  serverNow: string
   /** `meta.freshness_s`: after the socket has been down this long, tiles show "No data". */
   freshnessS: number
 }) {
+  const { meta } = usePlantMeta()
   const stream = useRcaStream({ assets: [], freshnessS })
 
   const states = React.useMemo(() => {
@@ -56,8 +56,7 @@ export function StackerGrid({
     return [...merged.values()].sort((a, b) => a.stacker - b.stacker)
   }, [initialStates, stream.states])
 
-  // "5 s ago" is measured on the source clock (also during a replay).
-  const now = new Date(useSourceNow(serverNow, states))
+  const now = new Date(useSourceNow(meta.now, states, meta.source_mode))
   const shown = displayStates(states, stream.stale)
   const counts = statusCounts(shown)
   const freshness = formatFreshness(newestSeen(states), now)

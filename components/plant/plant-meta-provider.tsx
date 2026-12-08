@@ -17,8 +17,9 @@ type PlantMeta = {
 const PlantMetaContext = React.createContext<PlantMeta | null>(null)
 
 /**
- * The one `/api/rca/meta` poll of a plant page (every 5 s in replay, every 30 s in live mode), shared by the
- * priority-stop banner (source clock) and the detection notice (heartbeat). Wrap both in it; pass the server's meta.
+ * The one `/api/rca/meta` poll of a plant page (every 5 s in replay, every 30 s in live mode), shared by everything on the
+ * page that needs the source clock or the heartbeat: the priority-stop banner, the detection notice, the stacker grid, the
+ * station list, the incident table. Wrap them in it; pass the server's meta.
  */
 export function PlantMetaProvider({
   initial,
@@ -29,11 +30,7 @@ export function PlantMetaProvider({
   renderedAt: number
   children: React.ReactNode
 }) {
-  const [mode, setMode] = React.useState(initial.source_mode)
-  const meta = usePolledJson<Meta>("/api/rca/meta", initial, metaPollIntervalMs(mode))
-  const sourceMode = meta.source_mode
-  React.useEffect(() => setMode(sourceMode), [sourceMode])
-
+  const meta = usePolledJson<Meta>("/api/rca/meta", initial, (current) => metaPollIntervalMs(current.source_mode))
   const value = React.useMemo(() => ({ meta, renderedAt }), [meta, renderedAt])
   return <PlantMetaContext value={value}>{children}</PlantMetaContext>
 }

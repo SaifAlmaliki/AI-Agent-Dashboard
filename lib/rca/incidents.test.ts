@@ -11,6 +11,7 @@ import {
   DISMISS_REASON_MAX,
   dismissOutcome,
   dismissReasonLength,
+  elapsedFor,
   incidentHref,
   incidentsHref,
   incidentsUrl,
@@ -117,6 +118,13 @@ test("isUuid edges: empty, wrong length, no hyphens, braces, non-hex, trailing n
   assert.equal(isUuid("0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5dd"), false);
   assert.equal(isUuid("0g7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5d"), false);
   assert.equal(isUuid("0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5d\n"), false);
+});
+
+test("elapsedFor only counts wall time measured against the server time it was measured for", () => {
+  const measured = { serverNow: "2026-11-19T10:00:00Z", elapsedMs: 25_000 };
+  assert.equal(elapsedFor(measured, "2026-11-19T10:00:00Z"), 25_000);
+  // A new meta poll arrived: the old elapsed time belongs to the old server time, so the first render after it starts at zero.
+  assert.equal(elapsedFor(measured, "2026-11-19T10:00:30Z"), 0);
 });
 
 test("sourceNowMs falls back to the wall clock when nothing it was given can be read", () => {

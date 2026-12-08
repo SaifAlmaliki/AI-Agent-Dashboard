@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ChevronLeft } from "lucide-react";
+import { PlantMetaProvider } from "@/components/plant/plant-meta-provider";
 import { PlantUnavailable } from "@/components/plant/plant-unavailable";
 import { ReadonlyBadge } from "@/components/plant/readonly-badge";
 import { RecentIncidents, RecentIncidentsSkeleton } from "@/components/plant/recent-incidents";
@@ -58,14 +59,15 @@ export default async function StackerPage({ params }: Props) {
         </div>
       </div>
 
-      <StationList
-        stacker={number}
-        stackerPath={detail.data.path}
-        initialState={detail.data.state}
-        stations={detail.data.stations}
-        serverNow={meta.data.now}
-        freshnessS={meta.data.freshness_s}
-      />
+      <PlantMetaProvider initial={meta.data} renderedAt={Date.now()}>
+        <StationList
+          stacker={number}
+          stackerPath={detail.data.path}
+          initialState={detail.data.state}
+          stations={detail.data.stations}
+          freshnessS={meta.data.freshness_s}
+        />
+      </PlantMetaProvider>
 
       <Suspense fallback={<RecentIncidentsSkeleton />}>
         <RecentIncidents user={user} stacker={number} />
