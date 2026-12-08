@@ -16,6 +16,7 @@ from tests.fixtures.stacker_events import at, batch, packml, point, scripted_fau
 from rca.core.lock import InMemoryWriterLock
 from rca.detect.pipeline import DerivedChanges, DetectPipeline
 from rca.ingest.derived_memory import InMemoryDerivedStore
+from rca.workers import detect_replay
 from rca.workers.detect_replay import RecomputeReport, catch_up, recompute, store_changes
 
 # A stop 0..45 with an alarm and an anomaly, a second stop 1000..1060, data until 3000.
@@ -211,3 +212,19 @@ async def test_recompute_reports_the_events_it_had_to_skip(
     )
 
     assert report.event_errors == 1 and report.incidents == 1
+
+
+async def test_hitting_the_stored_stops_limit_is_logged(
+    template, store, derived, replay_settings, monkeypatch
+):
+    await store.write(stop_events(3))
+    await recompute(
+        replay_settings, template, store, derived, InMemoryWriterLock(), 7, at(-200), at(1000)
+    )
+    monkeypatch.setattr(detect_replay, "STORED_STOPS_LIMIT", 2)
+
+    with capture_logs() as logs:
+        await run_catch_up(template, store, derived)
+
+    [warning] = [e for e in logs if e["event"] == "stored_stops_limit_hit"]
+    assert warning["limit"] == 2 and warning["stacker"] == 7

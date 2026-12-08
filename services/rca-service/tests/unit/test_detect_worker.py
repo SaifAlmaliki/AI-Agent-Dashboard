@@ -10,7 +10,9 @@ from tests.fixtures.derived_rows import (
     fail_once,
     row_counts,
     run_catch_up,
+    snapshot,
 )
+from tests.fixtures.gap_bus import GapBus
 from tests.fixtures.stacker_events import T0, at, batch, packml, point, scripted_fault
 
 from rca.core.clock import SourceClock
@@ -23,12 +25,14 @@ from rca.core.models import (
 )
 from rca.detect.pipeline import DerivedChanges
 from rca.ingest.derived_memory import InMemoryDerivedStore
+from rca.ingest.memory import InMemoryStore
 from rca.workers.detect import (
     DetectTaskDied,
     DetectWorker,
     WriterLockBusy,
     recompute_command,
     run_retention,
+    serve,
 )
 from rca.workers.detect_replay import recompute
 
@@ -52,6 +56,13 @@ class RecordingPublisher:
 
     def of(self, kind: type) -> list:
         return [e for e in self.events if isinstance(e, kind)]
+
+
+async def connected(source, on_status):
+    """A bus subscription that is up from the start and never drops."""
+    on_status(True)
+    async for event in source:
+        yield event
 
 
 class FailingDerived(InMemoryDerivedStore):
@@ -109,7 +120,7 @@ def make_worker(template, replay_settings, store, derived, publisher, bus):
             "derived": derived,
             "lock": InMemoryWriterLock(),
             "publisher_factory": publisher.factory,
-            "bus_source": lambda: bus,
+            "bus_source": lambda on_status: connected(bus, on_status),
             "clock": SourceClock("replay"),
             "tick_s": 0.02,
             "heartbeat_s": 3600,
@@ -382,3 +393,154 @@ async def test_a_poison_event_in_the_store_is_counted_and_catch_up_goes_on(
         await eventually(lambda: all_incidents(derived))
 
     assert worker.stats["event_errors"] == 1
+
+
+def gap_worker(make_worker, bus: GapBus, **overrides) -> DetectWorker:
+    return make_worker(bus_source=bus.source, **overrides)
+
+
+async def test_a_stop_in_a_bus_gap_is_recorded_after_the_reconnect(make_worker, store, derived):
+    bus = GapBus()
+    worker = gap_worker(make_worker, bus)
+    live = [packml(6, -100)]
+    in_the_gap = [packml(2, 0), packml(6, 45)]
+    after = batch(point("x", 1.0, at(100)))
+    async with running(worker):
+        await eventually(lambda: bus.connected)
+        await store.write(live)
+        for event in live:
+            await bus.push(event)
+        await eventually(lambda: worker.stats["fed"] == 1)
+
+        bus.disconnect()
+        await store.write(in_the_gap)  # ingest stored it, but the bus lost it
+        for event in in_the_gap:
+            await bus.push(event)
+        bus.connect()
+        await store.write([after])
+        await bus.push(after)
+        await eventually(lambda: all_incidents(derived))
+
+    [incident] = await all_incidents(derived)
+    assert (incident.started_at, incident.ended_at) == (at(0), at(45))
+    assert worker.stats["reconnects"] == 1 and worker.stats["gap_catch_ups"] == 1
+
+
+async def test_catch_up_waits_for_the_first_bus_connection(make_worker, store, derived):
+    await store.write(scripted_fault())
+    bus = GapBus(connected=False)
+    worker = gap_worker(make_worker, bus)
+    async with running(worker):
+        await asyncio.sleep(0.15)
+        assert worker.stats["caught_up"] == 0 and not await all_incidents(derived)
+
+        bus.connect()
+        await eventually(lambda: all_incidents(derived))
+    assert worker.stats["reconnects"] == 0  # the first connection is not a gap
+
+
+async def test_catch_up_goes_ahead_when_the_bus_never_connects(make_worker, store, derived):
+    await store.write(scripted_fault())
+    worker = gap_worker(make_worker, GapBus(connected=False), bus_wait_s=0.05)
+    with capture_logs() as logs:
+        async with running(worker):
+            await eventually(lambda: all_incidents(derived))
+    assert any(e["event"] == "detect_bus_not_connected" for e in logs)
+
+
+async def test_a_connection_that_comes_late_is_a_gap_to_heal(make_worker, store, derived):
+    await store.write([packml(6, -100)])
+    bus = GapBus(connected=False)
+    worker = gap_worker(make_worker, bus, bus_wait_s=0.05)
+    async with running(worker):
+        await eventually(lambda: worker._live)
+        await store.write([packml(2, 0), packml(6, 45)])
+        bus.connect()
+        await bus.push(batch(point("x", 1.0, at(100))))
+        await eventually(lambda: all_incidents(derived))
+    assert worker.stats["reconnects"] == 1
+
+
+class GatedStore(InMemoryStore):
+    """A store whose event replay (the catch-up) does not start until the test opens the gate."""
+
+    def __init__(self, template) -> None:
+        super().__init__(template)
+        self.gate = asyncio.Event()
+
+    async def iter_events(self, *args):
+        await self.gate.wait()
+        async for event in super().iter_events(*args):
+            yield event
+
+
+async def test_lock_loss_during_a_long_catch_up_is_fatal(make_worker, template):
+    store = GatedStore(template)
+    await store.write(scripted_fault())
+    lock = InMemoryWriterLock()
+    worker = make_worker(store=store, lock=lock, lock_check_s=0.01)
+    task = asyncio.create_task(worker.run())
+    await eventually(lambda: lock.held)
+    lock.lose()
+    with pytest.raises(DetectTaskDied, match="LockLost"):
+        await asyncio.wait_for(task, 5)
+
+
+async def test_heartbeat_is_published_during_a_long_catch_up(make_worker, publisher, template):
+    store = GatedStore(template)
+    await store.write(scripted_fault())
+    worker = make_worker(store=store, heartbeat_s=0.01)
+    async with running(worker):
+        await eventually(lambda: len(publisher.of(HeartbeatEvent)) >= 2)
+        assert worker.stats["caught_up"] == 0
+
+
+async def test_serve_logs_a_busy_lock_and_returns_a_failure_code(make_worker):
+    worker = make_worker(lock=InMemoryWriterLock(held_elsewhere=True))
+    with capture_logs() as logs:
+        assert await serve(worker) == 1
+    [busy] = [e for e in logs if e["event"] == "detect_lock_busy"]
+    assert busy["message"] == LOCK_MESSAGE
+
+
+async def test_the_write_queue_is_capped_and_the_drops_are_counted(make_worker, bus):
+    gate = asyncio.Event()
+
+    class Stuck(InMemoryDerivedStore):
+        async def upsert_stop(self, stop) -> None:
+            await gate.wait()
+
+    worker = make_worker(derived=Stuck(), queue_max=1, write_timeout_s=60)
+    async with running(worker):
+        for event in scripted_fault():
+            await bus.push(event)
+        await eventually(lambda: worker.stats["fed"] == len(scripted_fault()))
+        assert worker.stats["write_dropped"] > 0
+        gate.set()
+
+
+async def test_live_and_recompute_produce_the_same_rows(
+    template, replay_settings, make_worker, bus, store
+):
+    events = [*scripted_fault(), packml(2, 1000), packml(6, 1060), batch(point("x", 1.0, at(3000)))]
+    await store.write(events)
+    reference = InMemoryDerivedStore()
+    await recompute(
+        replay_settings, template, store, reference, InMemoryWriterLock(), 7, at(-200), at(4000)
+    )
+    live = InMemoryDerivedStore()
+    worker = make_worker(store=InMemoryStore(template), derived=live)
+
+    async def all_resolved() -> bool:
+        incidents = await all_incidents(live)
+        return len(incidents) == 2 and all(i.status == "resolved" for i in incidents)
+
+    async with running(worker):
+        for event in events:
+            await bus.push(event)
+        await eventually(lambda: worker.stats["fed"] == len(events))
+        await eventually(all_resolved)
+
+    expected = await snapshot(reference)
+    assert len(expected["incidents"]) == 2 and expected["anomalies"]
+    assert await snapshot(live) == expected

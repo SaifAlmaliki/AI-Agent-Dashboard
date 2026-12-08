@@ -16,6 +16,7 @@ from rca.ingest.store import TimeSeriesStore
 from rca.ingest.timescale import TimescaleStore
 from rca.workers.runtime import (
     BUS_REOPEN_S,
+    MAX_QUEUED_BATCHES,
     BusSink,
     PublisherFactory,
     Sleep,
@@ -26,7 +27,6 @@ from rca.workers.runtime import (
     write_with_retry,
 )
 
-MAX_QUEUED_BATCHES = 1000
 STATS_INTERVAL_S = 60.0
 DRAIN_TIMEOUT_S = 10.0
 WRITE_TIMEOUT_S = 10.0

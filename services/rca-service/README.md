@@ -110,13 +110,15 @@ Every event is tagged with its source, and `/v1/meta` reports `source_mode`.
 - Another CSV file name: `REPLAY_CSV` (default `_Clone__MAA_Query.csv`, looked up in `nov 19 all signals/`).
 - "Now" in replay mode is the latest ingested event time, so the UI shows the 2026-11-19 data as current.
 - Replay refuses to publish unless `TWIN_SOURCE_MODE=replay` and `REPLAY_BROKER_HOST` is a local broker (`mosquitto`, `localhost`, `127.0.0.1`, `::1`); it also refuses a host equal to `MQTT_LIVE_HOST`. The internal bus publisher has the same local-only rule for `BUS_HOST`. To use another host on purpose (a lab broker, never the plant), set `TWIN_ALLOW_NONLOCAL_BUS=1` in the process environment; it is not read from `.env`.
-- Stop it with `docker compose --profile replay stop replay`. To replay from the start, empty only the plant tables, then run the script again:
+- Stop it with `docker compose --profile replay stop replay`. To replay from the start, stop rca-detect and rca-api (they keep state in memory, and rca-detect would write into the tables while you empty them), empty only the plant tables, then start them again and run the script:
 
   ```powershell
+  docker compose stop rca-detect rca-api
   docker compose exec db psql -U postgres -d blyzk -c "TRUNCATE twin.tag_points, twin.alarm_events, twin.mode_events, twin.tag_names, twin.stops, twin.incidents, twin.anomalies"
+  docker compose start rca-detect rca-api
   ```
 
-  or `make reset-twin` on Linux/macOS (it also restarts both services), then **restart rca-detect and rca-api** (`docker compose restart rca-detect rca-api`): they keep stacker states, the replay clock and open incidents in memory, so without a restart the tiles show the old states until new events arrive and old incidents come back. Dismissals are deleted with the incidents. Users, dashboards and agents stay. **Never `docker compose down -v` for this: it deletes the app data too.**
+  or `make reset-twin` on Linux/macOS (the same three steps). Dismissals are deleted with the incidents; users, dashboards and agents stay. **Never `docker compose down -v` for this: it deletes the app data too.**
 
 Run the steps by hand with uv (stack must be up): `uv run python -m rca.connectors.replay prepare --csv <csv> --out data/replay/stacking.parquet`, then `... play --file data/replay/stacking.parquet --speed 10`. The host reaches the broker on `127.0.0.1:1883`, so set `REPLAY_BROKER_HOST=127.0.0.1` for that.
 
@@ -126,13 +128,12 @@ Run the steps by hand with uv (stack must be up): `uv run python -m rca.connecto
 (and writes one thing: a dismissal). It holds a Postgres advisory lock (key `0x52434144`) for as long as it runs, so a second
 instance, or a recompute, cannot write at the same time. If it loses the lock connection it exits and Docker restarts it.
 
-- **Start-up:** it replays the stored events since the newest stored stop (or an hour before the last event of a stacker without
-  stops), so a stop that happened while it was down is recorded, then follows the bus. Events that arrived during the catch-up
-  are fed afterwards; duplicates are dropped.
+- **Start-up:** the lock check and the heartbeat start first. It waits for the bus connection, then replays the stored events since the newest stored stop (or an hour before the last event of a stacker without stops), so a stop that happened while it was down is recorded, then follows the bus. Events that arrived during the catch-up are fed afterwards; duplicates are dropped. If another process holds the lock it logs `detect_lock_busy` and exits with code 1 (Docker retries).
+- **Bus gaps:** the bus is QoS 0. After every reconnect rca-detect replays the stored events since the last one it fed (minus a minute) before it feeds the next live message, so a stop that happened while the subscription was down is still recorded (`reconnects`, `gap_catch_ups` in `detect_stats`).
 - **Heartbeat** on the bus every 30 s (not stored). A `detect_stats` line is logged every 60 s.
 - **Retention** runs every hour: raw data, stops, incidents and anomalies older than `RETENTION_DAYS` (30) **of source time**
   are dropped. In replay mode that is the newest replayed event, and nothing is deleted before the first event was seen.
-- **Recompute** rebuilds one stacker's stops, incidents and anomalies for a time range from the stored events, for example after
+- **Recompute** rebuilds one stacker's stops, incidents and anomalies that started in a time range from the stored events (it reads on past `--to` up to the newest stored event, so a stop or incident that straddles `--to` is rebuilt with its final state), for example after
   a change of `config/stacker.yaml`. Stop rca-detect first, so the lock is free:
 
   ```powershell

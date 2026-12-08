@@ -35,9 +35,17 @@ from rca.ingest.derived import DerivedStore
 from rca.ingest.derived_timescale import TimescaleDerivedStore
 from rca.ingest.store import TimeSeriesStore
 from rca.ingest.timescale import TimescaleStore
-from rca.workers.detect_replay import catch_up, recompute, store_changes
+from rca.workers.bus_consumer import StatusCallback
+from rca.workers.detect_replay import (
+    STATE_LOOKBACK,
+    catch_up,
+    event_time,
+    recompute,
+    store_changes,
+)
 from rca.workers.runtime import (
     BUS_REOPEN_S,
+    MAX_QUEUED_BATCHES,
     BusSink,
     PublisherFactory,
     Sleep,
@@ -49,6 +57,8 @@ from rca.workers.runtime import (
 )
 
 DISMISSAL_LOOKBACK = timedelta(days=1)
+GAP_MARGIN = timedelta(seconds=60)
+GAP_RETRY_S = 5.0
 FEED_CHUNK = 1000
 DRAIN_TIMEOUT_S = 10.0
 WRITE_TIMEOUT_S = 10.0
@@ -63,6 +73,7 @@ __all__ = [
     "WriterLockBusy",
     "main",
     "run_retention",
+    "serve",
 ]
 
 
@@ -94,11 +105,15 @@ async def run_retention(
 class DetectWorker:
     """Takes the writer lock, catches up, then follows the bus.
 
-    Raw bus events are buffered while the catch-up runs (oldest dropped past `buffer_max`), then
-    drained into the pipeline before the live feed continues; the pipeline drops the overlap. After
-    that everything runs as supervised tasks: bus consumer, writer, 5-s ticker, heartbeat,
-    retention, lock check and the stats log. A task that dies takes the worker down (the process
-    exits, Docker restarts it); a write is retried 3 times and then counted in `write_dropped`; bus
+    The lock check and the heartbeat start first, so losing the lock during a long catch-up is
+    fatal and "Detection paused" stays accurate. The catch-up waits for the first bus connection
+    (`bus_wait_s`), so nothing published between its end and the subscription is missed; raw bus
+    events are buffered meanwhile (oldest dropped past `buffer_max`) and drained into the pipeline
+    before the live feed continues; the pipeline drops the overlap. The bus is QoS 0: after every
+    later reconnect the consumer task replays what the store holds since the last fed event (minus
+    a margin) through the normal feed, before it feeds the next message. A task that dies takes
+    the worker down (the process exits, Docker restarts it); a write is retried 3 times and then
+    counted in `write_dropped`; so is a change dropped because the write queue is full; bus
     failures are counted and never retried.
     """
 
@@ -110,7 +125,7 @@ class DetectWorker:
         derived: DerivedStore,
         lock: Lock,
         publisher_factory: PublisherFactory,
-        bus_source: Callable[[], AsyncIterator[BusMessage]],
+        bus_source: Callable[[StatusCallback], AsyncIterator[BusMessage]],
         clock: SourceClock,
         *,
         tick_s: float = 5.0,
@@ -119,6 +134,8 @@ class DetectWorker:
         stats_interval_s: float = 60.0,
         lock_check_s: float = 30.0,
         buffer_max: int = 100_000,
+        queue_max: int = MAX_QUEUED_BATCHES,
+        bus_wait_s: float = 30.0,
         drain_timeout_s: float = DRAIN_TIMEOUT_S,
         write_timeout_s: float = WRITE_TIMEOUT_S,
         bus_reopen_s: float = BUS_REOPEN_S,
@@ -137,6 +154,8 @@ class DetectWorker:
         self._stats_interval_s = stats_interval_s
         self._lock_check_s = lock_check_s
         self._buffer_max = buffer_max
+        self._queue_max = queue_max
+        self._bus_wait_s = bus_wait_s
         self._drain_timeout_s = drain_timeout_s
         self._write_timeout_s = write_timeout_s
         self._sleep = sleep
@@ -151,6 +170,11 @@ class DetectWorker:
         )
         self._buffer: deque[BusEvent] = deque()
         self._live = False
+        self._bus_ready = asyncio.Event()
+        self._catch_up_began = False
+        self._gap_pending = False
+        self._gap_retry_at = 0.0
+        self._last_event_time: datetime | None = None
         self._queue: asyncio.Queue[Any] = asyncio.Queue()
         self._received = 0
         self._fed = 0
@@ -161,6 +185,9 @@ class DetectWorker:
         self._write_dropped = 0
         self._dismissal_errors = 0
         self._retention_runs = 0
+        self._reconnects = 0
+        self._gap_catch_ups = 0
+        self._gap_errors = 0
 
     @property
     def stats(self) -> dict[str, Any]:
@@ -177,6 +204,9 @@ class DetectWorker:
             "bus_errors": self._sink.errors,
             "dismissal_errors": self._dismissal_errors,
             "retention_runs": self._retention_runs,
+            "reconnects": self._reconnects,
+            "gap_catch_ups": self._gap_catch_ups,
+            "gap_errors": self._gap_errors,
         }
 
     async def run(self) -> None:
@@ -191,17 +221,20 @@ class DetectWorker:
     async def _run_supervised(self) -> None:
         spawn = self._supervisor.spawn
         writer = spawn(self._write_loop(), "detect-writer")
-        others = [spawn(self._consume_bus(), "detect-bus")]
+        others = [
+            spawn(self._consume_bus(), "detect-bus"),
+            spawn(self._heartbeat_loop(), "detect-heartbeat"),
+            spawn(self._lock_loop(), "detect-lock"),
+        ]
         stats = asyncio.create_task(
             log_stats_every(self._stats_interval_s, "detect_stats", lambda: self.stats)
         )
         try:
+            await self._wait_for_bus()
             await self._catch_up()
             others += [
                 spawn(self._tick_loop(), "detect-ticker"),
-                spawn(self._heartbeat_loop(), "detect-heartbeat"),
                 spawn(self._retention_loop(), "detect-retention"),
-                spawn(self._lock_loop(), "detect-lock"),
             ]
             await asyncio.Event().wait()  # until cancelled: by a dead task or a shutdown signal
         finally:
@@ -216,7 +249,22 @@ class DetectWorker:
             await self._sink.close()
             log.info("detect_stopped", **self.stats)
 
+    def _on_status(self, connected: bool) -> None:
+        if not connected:
+            return
+        self._bus_ready.set()
+        if self._catch_up_began:  # events published while the subscription was down are lost
+            self._reconnects += 1
+            self._gap_pending = True
+
+    async def _wait_for_bus(self) -> None:
+        try:
+            await asyncio.wait_for(self._bus_ready.wait(), self._bus_wait_s)
+        except TimeoutError:
+            log.warning("detect_bus_not_connected", waited_s=self._bus_wait_s)
+
     async def _catch_up(self) -> None:
+        self._catch_up_began = True
         replayed = await catch_up(
             self._pipeline,
             self._store,
@@ -229,6 +277,8 @@ class DetectWorker:
         self._event_errors += replayed.errors
         if self._clock.mode == "replay" and self._catch_up_clock.observed:
             self._clock.observe(self._catch_up_clock.now())
+        if self._catch_up_clock.observed:
+            self._last_event_time = self._catch_up_clock.now()
         self._pipeline.use_clock(self._clock)
         log.info("detect_caught_up", events=self._caught_up)
         while self._buffer:
@@ -238,7 +288,9 @@ class DetectWorker:
         self._live = True  # no await since the buffer was seen empty
 
     async def _consume_bus(self) -> None:
-        async for message in self._bus_source():
+        async for message in self._bus_source(self._on_status):
+            if self._live and self._gap_pending:
+                await self._heal_gap()
             if not is_raw_event(message):
                 continue
             self._received += 1
@@ -251,19 +303,61 @@ class DetectWorker:
             self._buffer.append(message)
         raise RuntimeError("the bus subscription ended")
 
+    async def _heal_gap(self) -> None:
+        """Feeds the stored events since the last fed one (less a margin) after a reconnect. Runs in
+        the consumer task, so no live message is fed before it is done; the pipeline drops the
+        overlap. A failure is counted and retried with the next message after `GAP_RETRY_S`."""
+        loop_now = asyncio.get_running_loop().time()
+        if loop_now < self._gap_retry_at:
+            return
+        self._gap_pending = False
+        now = datetime.now(UTC)
+        since = (self._last_event_time or now - STATE_LOOKBACK) - GAP_MARGIN
+        events = 0
+        try:
+            async for event in self._store.iter_events(
+                self._pipeline.stackers, since, now + _MICROSECOND
+            ):
+                self._feed(event)
+                events += 1
+                if events % FEED_CHUNK == 0:
+                    await asyncio.sleep(0)
+        except Exception as exc:
+            self._gap_errors += 1
+            self._gap_pending = True
+            self._gap_retry_at = loop_now + GAP_RETRY_S
+            log.warning("detect_gap_catch_up_failed", error=repr(exc), since=since.isoformat())
+            return
+        self._gap_catch_ups += 1
+        log.info("detect_gap_caught_up", events=events, since=since.isoformat())
+
     def _feed(self, event: BusEvent) -> None:
+        at = event_time(event)
+        if at is not None and (self._last_event_time is None or at > self._last_event_time):
+            self._last_event_time = at
         try:
             changes = self._pipeline.feed(event)
         except Exception as exc:
             self._event_errors += 1
-            log.error("detect_event_failed", error=repr(exc), exc_info=exc)
+            log.error(
+                "detect_event_failed",
+                at=None if at is None else at.isoformat(),
+                error=repr(exc),
+                exc_info=exc,
+            )
             return
         self._fed += 1
         self._enqueue(changes)
 
     def _enqueue(self, changes: DerivedChanges) -> None:
-        if not changes.empty:
-            self._queue.put_nowait(changes)
+        if changes.empty:
+            return
+        if self._queue.qsize() >= self._queue_max:
+            rows = len(changes.stops) + len(changes.incidents) + len(changes.anomalies)
+            self._write_dropped += rows
+            log.error("write_queue_full", dropped=rows)
+            return
+        self._queue.put_nowait(changes)
 
     async def _write_loop(self) -> None:
         while (changes := await self._queue.get()) is not _END:
@@ -331,6 +425,17 @@ class DetectWorker:
             await self._lock.check()
 
 
+async def serve(worker: DetectWorker) -> int:
+    """Runs the worker until a signal; the exit code is 1 when another process holds the lock (a
+    recompute, or a second rca-detect), logged without a traceback."""
+    try:
+        await run_until_signalled(worker.run())
+    except WriterLockBusy as exc:
+        log.error("detect_lock_busy", message=str(exc))
+        return 1
+    return 0
+
+
 async def recompute_command(
     settings: Settings,
     template: StackerTemplate,
@@ -356,7 +461,7 @@ async def recompute_command(
     return 0
 
 
-async def _run(settings: Settings) -> None:
+async def _run(settings: Settings) -> int:
     template = load_template(Path(settings.TEMPLATE_PATH))
     BusPublisher(settings)  # fail fast on a bus that points at the plant broker
     engine = create_engine(settings.RCA_DATABASE_URL)
@@ -367,12 +472,12 @@ async def _run(settings: Settings) -> None:
         TimescaleDerivedStore(engine),
         WriterLock(engine),
         lambda: BusPublisher(settings),
-        lambda: bus_subscribe(settings),
+        lambda on_status: bus_subscribe(settings, on_status=on_status),
         SourceClock(settings.TWIN_SOURCE_MODE),
     )
     log.info("detect_started", mode=settings.TWIN_SOURCE_MODE, scope=settings.TWIN_RCA_SCOPE)
     try:
-        await run_until_signalled(worker.run())
+        return await serve(worker)
     finally:
         await engine.dispose()
 

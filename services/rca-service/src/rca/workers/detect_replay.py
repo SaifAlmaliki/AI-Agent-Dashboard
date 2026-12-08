@@ -78,7 +78,7 @@ async def store_changes(
     return DerivedChanges(tuple(stops), tuple(incidents), tuple(anomalies))
 
 
-def _event_time(event: BusEvent) -> datetime | None:
+def event_time(event: BusEvent) -> datetime | None:
     if isinstance(event, TagBatch):
         return max((p.timestamp for p in event.items), default=None)
     return event.timestamp
@@ -125,7 +125,7 @@ async def _replay(
             next_tick += REPLAY_TICK
 
     async for event in events:
-        at = _event_time(event)
+        at = event_time(event)
         if at is not None:
             if next_tick is None:
                 next_tick = at + REPLAY_TICK
@@ -156,7 +156,12 @@ async def _load_seeds(
     latest = await derived.latest_incident(stacker, emit_from)
     if latest is not None:
         found[latest.id] = latest
-    for stop in await derived.stops(stacker, replay_start, upto, True, STORED_STOPS_LIMIT):
+    stored = await derived.stops(
+        stacker, start=replay_start, end=upto, include_short=True, limit=STORED_STOPS_LIMIT
+    )
+    if len(stored) >= STORED_STOPS_LIMIT:
+        log.warning("stored_stops_limit_hit", stacker=stacker, limit=STORED_STOPS_LIMIT)
+    for stop in stored:
         if stop.incident_id is None or stop.incident_id in found:
             continue
         incident = await derived.get_incident(stop.incident_id)

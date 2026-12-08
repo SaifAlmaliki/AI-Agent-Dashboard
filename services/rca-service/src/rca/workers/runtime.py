@@ -18,6 +18,7 @@ from rca.core.settings import Settings, get_settings
 
 WRITE_RETRY_DELAYS_S = (0.5, 1.0, 2.0)
 BUS_REOPEN_S = 5.0
+MAX_QUEUED_BATCHES = 1000
 
 log = structlog.get_logger()
 Sleep = Callable[[float], Awaitable[None]]

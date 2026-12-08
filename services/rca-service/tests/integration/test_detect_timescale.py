@@ -103,3 +103,25 @@ async def test_retention_runs_as_the_service_login(engine):
         "de.sz/cp/stacking/7", ["x"], old - timedelta(days=1), new + 1 * timedelta(days=1)
     )
     assert [p.timestamp for p in left] == [new]
+
+
+async def test_a_sub_range_that_cuts_a_stop_ends_up_like_the_full_range(
+    engine, template, replay_settings
+):
+    store = TimescaleStore(engine, template)
+    derived = TimescaleDerivedStore(engine)
+    await store.write([*scripted_fault(), batch(point("x", 1.0, at(3000)))])
+    lock = WriterLock(engine)
+
+    await recompute(replay_settings, template, store, derived, lock, 7, *RANGE)
+    full = await derived.incidents(7, None, *RANGE, 10)
+    full_stops = await derived.stops(7, *RANGE, True, 10)
+
+    await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(30))
+
+    def comparable(rows):
+        return [r.model_dump(exclude={"created_at", "updated_at"}) for r in rows]
+
+    assert comparable(await derived.incidents(7, None, *RANGE, 10)) == comparable(full)
+    assert await derived.stops(7, *RANGE, True, 10) == full_stops
+    assert full[0].status == "resolved" and full[0].ended_at == at(45)

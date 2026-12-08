@@ -20,10 +20,12 @@ down:
 
 # Empties only the plant tables (schema twin), so a replay can start from the beginning. The app tables
 # (users, dashboards, agents, ...) stay. Never use `down -v` for this: it deletes the whole database volume.
-# rca-detect and rca-api keep state in memory, so they restart afterwards.
+# rca-detect and rca-api keep state in memory (and rca-detect would write into the empty tables), so they
+# are stopped first and started again afterwards.
 reset-twin:
+	$(COMPOSE) stop rca-detect rca-api
 	$(COMPOSE) exec -T db psql -U postgres -d blyzk -c "TRUNCATE twin.tag_points, twin.alarm_events, twin.mode_events, twin.tag_names, twin.stops, twin.incidents, twin.anomalies"
-	$(COMPOSE) restart rca-detect rca-api
+	$(COMPOSE) start rca-detect rca-api
 
 test:
 	uv run pytest tests/unit -q
