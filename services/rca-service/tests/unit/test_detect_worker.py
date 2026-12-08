@@ -532,6 +532,75 @@ async def test_several_reconnects_keep_the_earliest_heal_start(make_worker, stor
         assert worker._heal_from == at(100)
 
 
+class ScriptedStore(InMemoryStore):
+    """Each event replay hands out its events, tells the test, then waits for that replay's gate
+    (if the test made one), so the test can act between a replay's read and its end."""
+
+    def __init__(self, template) -> None:
+        super().__init__(template)
+        self.gates: dict[int, asyncio.Event] = {}
+        self.replayed: dict[int, asyncio.Event] = {}
+        self.calls = 0
+
+    def hold(self, call: int) -> None:
+        self.gates[call] = asyncio.Event()
+        self.replayed[call] = asyncio.Event()
+
+    async def iter_events(self, *args):
+        call, self.calls = self.calls, self.calls + 1
+        async for event in super().iter_events(*args):
+            yield event
+        if call in self.gates:
+            self.replayed[call].set()
+            await self.gates[call].wait()
+
+
+async def test_a_second_reconnect_during_the_heal_is_healed_before_the_buffer_is_drained(
+    make_worker, template, derived
+):
+    store = ScriptedStore(template)
+    await store.write([packml(6, -100)])
+    store.hold(0)  # the catch-up
+    store.hold(1)  # the first heal
+    bus = GapBus()
+    worker = gap_worker(make_worker, bus, store=store)
+    async with running(worker):
+        await asyncio.wait_for(store.replayed[0].wait(), 3)
+        bus.disconnect()
+        await store.write([packml(2, 0), packml(6, 45)])  # first outage
+        bus.connect()
+        store.gates[0].set()
+        await asyncio.wait_for(store.replayed[1].wait(), 3)  # the first heal has read the store
+
+        bus.disconnect()
+        await store.write([packml(2, 1000), packml(6, 1045)])  # second outage
+        bus.connect()
+        late = packml(6, 1500)  # buffered: newer than both outages
+        await store.write([late])
+        await bus.push(late)
+        await eventually(lambda: worker.stats["received"] == 1)
+        store.gates[1].set()
+        await eventually(lambda: worker._live)
+
+    incidents = sorted(await all_incidents(derived), key=lambda i: i.started_at)
+    assert [(i.started_at, i.ended_at) for i in incidents] == [
+        (at(0), at(45)),
+        (at(1000), at(1045)),
+    ]
+    assert worker.stats["reconnects"] == 2 and worker.stats["gap_catch_ups"] == 2
+
+
+async def test_stats_say_whether_the_worker_is_live(make_worker, template):
+    store = GatedStore(template)
+    await store.write(scripted_fault())
+    worker = make_worker(store=store)
+    async with running(worker):
+        await eventually(lambda: worker._catch_up_began)
+        assert worker.stats["live"] is False
+        store.gate.set()
+        await eventually(lambda: worker.stats["live"])
+
+
 async def test_lock_loss_during_a_long_catch_up_is_fatal(make_worker, template):
     store = GatedStore(template)
     await store.write(scripted_fault())

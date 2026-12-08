@@ -195,6 +195,7 @@ class DetectWorker:
         return {
             "received": self._received,
             "fed": self._fed,
+            "live": self._live,
             "caught_up": self._caught_up,
             "buffer_dropped": self._buffer_dropped,
             "event_errors": self._event_errors,
@@ -299,8 +300,10 @@ class DetectWorker:
                 self._mark_heal_start(self._last_event_time)
         self._pipeline.use_clock(self._clock)
         log.info("detect_caught_up", events=self._caught_up)
-        while self._gap_pending and not await self._heal_gap():
-            await asyncio.sleep(GAP_RETRY_S)
+        # a reconnect during a heal needs another heal, still before the buffer is drained
+        while self._gap_pending:
+            if not await self._heal_gap():
+                await asyncio.sleep(GAP_RETRY_S)
         while self._buffer:
             for _ in range(min(FEED_CHUNK, len(self._buffer))):
                 self._feed(self._buffer.popleft())
