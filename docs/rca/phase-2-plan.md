@@ -597,3 +597,11 @@ test("isDetectionPaused", () => { assert.equal(isDetectionPaused(null, 0), true)
 - [ ] **Step 5: Checks.** `/v1/alarms/top?stacker=7&hours=168` (dev token) has no "duplex detection not enabled"; three incident timelines inspected for ignored alarms (none shown by default); `/v1/meta.detect_last_seen` recent; stop rca-detect 6 min → overview shows "Detection paused". Page verification of every Phase 2 page; list the human browser checks from Tasks 12–16 in the report.
 - [ ] **Step 6: Report** `docs/rca/phase-2-report.md`: what changed, how to run, test counts, acceptance numbers (stops/long stops/incidents/anomalies), recompute identity result, open decisions (ignore-list review, anomaly defaults, `alarm_count` definition), limitations (headless page checks only; dismiss without roles until Phase 5; ≤ 5 s dismissal race window in rca-detect).
 - [ ] **Step 7: Commit** `docs(rca): phase 2 complete`
+
+### Task 18: Live/recompute parity and alarm timing (added after Task 17)
+
+The Task 17 acceptance run showed the live rca-detect and `recompute` disagreeing (one incident id, two anomaly ids, `alarm_count` on 6 stops, `packml_mode` at the start of 10 stops). Task 18 fixed the causes and settled two open decisions (see design §4.1 "Alarm timing", §4.2, §4.5):
+
+- time-driven incident decisions use the stacker's own tag-point clock, the source clock only when the stacker went quiet (300 s); one tie order for points with the same timestamp (`StateTags.point_key`: PackML mode, state, counters, process values) in the pipeline and in the stores' `iter_events`;
+- alarms keep their own timestamp when at most 20 min older than the gateway time (`ALARM_LATE_MAX_S`, `trusted_alarm_time`); late alarms attach to every stop by timestamp for 22 min (`LATE_ALARM_WINDOW`) and revise the stop and its incident, also a resolved one; `alarm_count` counts distinct `(alert_number, state, time)` activations;
+- `test_live_and_recompute_produce_the_same_rows` compares every row of both paths; Task 17's acceptance steps 2–4 were run again (numbers in `phase-2-report.md`).
