@@ -58,10 +58,11 @@ export function upsertIncident(list: Incident[], item: Incident, limit?: number)
 /**
  * The twin's "now" in epoch ms: the newer of the server's source time and the freshest stacker, so a replay that is
  * weeks behind the wall clock still measures durations against its own time. Unparseable values are ignored.
+ * `elapsedMs` is the wall time since the server time was read; it only moves the server time forward.
  */
-export function sourceNowMs(serverNowIso: string, states: Iterable<{ last_seen: string | null }>): number {
+export function sourceNowMs(serverNowIso: string, states: Iterable<{ last_seen: string | null }>, elapsedMs = 0): number {
   let now = Date.parse(serverNowIso);
-  if (Number.isNaN(now)) now = 0;
+  now = Number.isNaN(now) ? 0 : now + elapsedMs;
   for (const state of states) {
     if (state.last_seen === null) continue;
     const seen = Date.parse(state.last_seen);

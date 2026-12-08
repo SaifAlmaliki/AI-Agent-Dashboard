@@ -13,7 +13,44 @@ export function replayLabel(dateIso: string): string {
   return `Replay · ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 }
 
+/** "07": a stacker number as the plant writes it. */
+export function stackerNumber(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/** "Stacker 07". */
+export function stackerLabel(n: number): string {
+  return `Stacker ${stackerNumber(n)}`;
+}
+
+/** "Stacker 07 stopped · 4 min", plus " · Manual" when an operator mode was involved. `duration` is already formatted. */
+export function stopSummary(stacker: number, duration: string, manual: boolean): string {
+  const base = `${stackerLabel(stacker)} stopped · ${duration}`;
+  return manual ? `${base} · ${plantCopy.banner.manual}` : base;
+}
+
 export const plantCopy = {
+  nav: {
+    overview: "Overview",
+    incidents: "Incidents",
+    alarmJournal: "Alarm journal",
+    liveTrends: "Live trends",
+  },
+  banner: {
+    title: "PRIORITY STOP",
+    manual: "Manual",
+    investigate: "Investigate →",
+  },
+  detection: {
+    paused: "Detection paused — stops and incidents aren't being recorded. Check that rca-detect is running.",
+  },
+  incidents: {
+    loadError: "Couldn't load incidents.",
+    recentTitle: "Recent incidents",
+    recentEmpty: "No incidents in the last 30 days.",
+    downtime: "Downtime",
+    started: "Started",
+  },
   overview: {
     title: "Stacking area",
     eyebrow: "Battery manufacturing / OP100",

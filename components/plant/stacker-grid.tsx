@@ -8,19 +8,14 @@ import { StreamStatus } from "@/components/plant/stream-status"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useRcaStream } from "@/hooks/use-rca-stream"
-import { plantCopy } from "@/lib/rca/copy"
+import { useSourceNow } from "@/hooks/use-source-now"
+import { plantCopy, stackerLabel, stackerNumber } from "@/lib/rca/copy"
 import { STATUS_META, STATUS_ORDER, formatFreshness, statusCounts, type StackerState } from "@/lib/rca/status"
 import { displayStates, streamHealth } from "@/lib/rca/stream"
 import { cn } from "@/lib/utils"
 
-const TICK_MS = 5000
-
 const TILE_CLASS =
   "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-sm font-semibold tabular-nums"
-
-function pad(n: number) {
-  return String(n).padStart(2, "0")
-}
 
 /** Newest `last_seen` across all stackers, or null while nothing has been heard. */
 function newestSeen(states: StackerState[]): string | null {
@@ -55,23 +50,16 @@ export function StackerGrid({
 }) {
   const stream = useRcaStream({ assets: [], freshnessS })
 
-  // The page's own clock offset, so "5 s ago" is measured on the source clock (also during a replay).
-  const [elapsedMs, setElapsedMs] = React.useState(0)
-  React.useEffect(() => {
-    const startedAt = Date.now()
-    const timer = setInterval(() => setElapsedMs(Date.now() - startedAt), TICK_MS)
-    return () => clearInterval(timer)
-  }, [])
-
   const states = React.useMemo(() => {
     const merged = new Map(initialStates.map((state) => [state.stacker, state]))
     for (const [stacker, state] of stream.states) merged.set(stacker, state)
     return [...merged.values()].sort((a, b) => a.stacker - b.stacker)
   }, [initialStates, stream.states])
 
+  // "5 s ago" is measured on the source clock (also during a replay).
+  const now = new Date(useSourceNow(serverNow, states))
   const shown = displayStates(states, stream.stale)
   const counts = statusCounts(shown)
-  const now = new Date(Date.parse(serverNow) + elapsedMs)
   const freshness = formatFreshness(newestSeen(states), now)
   const pilot = new Set(pilotStackers)
 
@@ -101,10 +89,10 @@ export function StackerGrid({
       <CardContent>
         <ul aria-label={plantCopy.overview.gridLabel} className="grid grid-cols-4 gap-2 sm:grid-cols-8">
           {shown.map((state) => {
-            const name = `Stacker ${pad(state.stacker)} — ${STATUS_META[state.status].label}`
+            const name = `${stackerLabel(state.stacker)} — ${STATUS_META[state.status].label}`
             const content = (
               <>
-                <span>{pad(state.stacker)}</span>
+                <span>{stackerNumber(state.stacker)}</span>
                 <StatusIcon status={state.status} className="size-4" />
               </>
             )

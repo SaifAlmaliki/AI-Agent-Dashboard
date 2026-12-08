@@ -9,8 +9,9 @@ import { StreamStatus } from "@/components/plant/stream-status"
 import { buttonVariants } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useRcaStream } from "@/hooks/use-rca-stream"
+import { useSourceNow } from "@/hooks/use-source-now"
 import type { components } from "@/lib/rca/api-types"
-import { plantCopy } from "@/lib/rca/copy"
+import { plantCopy, stackerLabel } from "@/lib/rca/copy"
 import { STATUS_META, formatFreshness, formatUtcTime, type StackerState } from "@/lib/rca/status"
 import { displayStates, streamHealth, tagKey } from "@/lib/rca/stream"
 import { cn } from "@/lib/utils"
@@ -55,16 +56,10 @@ export function StationList({
   freshnessS: number
 }) {
   const stream = useRcaStream({ assets: [stackerPath], freshnessS })
-  const state = displayStates([stream.states.get(stacker) ?? initialState], stream.stale)[0]
+  const current = stream.states.get(stacker) ?? initialState
+  const state = displayStates([current], stream.stale)[0]
   const meta = STATUS_META[state.status]
-
-  const [elapsedMs, setElapsedMs] = React.useState(0)
-  React.useEffect(() => {
-    const startedAt = Date.now()
-    const timer = setInterval(() => setElapsedMs(Date.now() - startedAt), 5000)
-    return () => clearInterval(timer)
-  }, [])
-  const now = new Date(Date.parse(serverNow) + elapsedMs)
+  const now = new Date(useSourceNow(serverNow, [current]))
 
   return (
     <div className="space-y-6">
@@ -77,7 +72,7 @@ export function StationList({
           <div
             className={cn("flex min-h-11 items-center gap-2 rounded-lg px-4 text-base font-semibold", meta.tileClass)}
             role="status"
-            aria-label={`Stacker ${String(stacker).padStart(2, "0")} — ${meta.label}`}
+            aria-label={`${stackerLabel(stacker)} — ${meta.label}`}
           >
             <StatusIcon status={state.status} className="size-5" />
             {meta.label}

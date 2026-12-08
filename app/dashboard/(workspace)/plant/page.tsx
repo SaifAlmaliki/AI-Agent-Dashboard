@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { AlarmsPerStacker } from "@/components/plant/alarms-per-stacker";
+import { DetectionNotice } from "@/components/plant/detection-notice";
 import { PlantUnavailable } from "@/components/plant/plant-unavailable";
+import { PriorityStopBanner } from "@/components/plant/priority-stop-banner";
 import { ReadonlyBadge } from "@/components/plant/readonly-badge";
 import { SourceBadge } from "@/components/plant/source-badge";
 import { StackerGrid } from "@/components/plant/stacker-grid";
 import { TopAlarms } from "@/components/plant/top-alarms";
-import { getAlarmsPerStacker, getAssets, getMeta, getTopAlarms } from "@/lib/rca/client";
+import { getAlarmsPerStacker, getAssets, getIncidents, getMeta, getTopAlarms } from "@/lib/rca/client";
 import { plantCopy } from "@/lib/rca/copy";
 import { requireUser } from "@/lib/session";
 
@@ -13,12 +15,13 @@ export const metadata: Metadata = { title: "Plant" };
 
 export default async function PlantOverviewPage() {
   const user = await requireUser();
-  const [meta, assets, perStacker, top] = await Promise.all([
+  const [meta, assets, perStacker, top, incidents] = await Promise.all([
     getMeta(user),
     getAssets(user),
     getAlarmsPerStacker(user, 24),
     // Without `stacker` the API answers for the first RCA stacker, which is the pilot one.
     getTopAlarms(user, { hours: 24, limit: 5, buckets: 24 }),
+    getIncidents(user, { status: "open", hours: 720, limit: 20 }),
   ]);
 
   // Any failure, a 401 included, means the twin service can't be used right now (a 401 is a config mismatch, not a signed-out user).
@@ -28,6 +31,10 @@ export default async function PlantOverviewPage() {
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
+      {/* A failed incident request must not hide the page: the notice replaces the banner. */}
+      {incidents.ok ? <PriorityStopBanner initial={incidents.data} serverNow={meta.data.now} /> : null}
+      <DetectionNotice initialMeta={meta.data} incidentsFailed={!incidents.ok} />
+
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">{plantCopy.overview.eyebrow}</p>

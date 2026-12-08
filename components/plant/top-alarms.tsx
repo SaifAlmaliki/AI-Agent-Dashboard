@@ -3,7 +3,7 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { usePolledJson } from "@/hooks/use-polled-json"
 import type { components } from "@/lib/rca/api-types"
-import { plantCopy } from "@/lib/rca/copy"
+import { plantCopy, stackerNumber } from "@/lib/rca/copy"
 import { cn } from "@/lib/utils"
 
 type TopAlarm = components["schemas"]["TopAlarm"]
@@ -42,7 +42,7 @@ export function TopAlarms({ stacker, initial }: { stacker: number; initial: TopA
     <Card>
       <CardHeader>
         <CardTitle>{plantCopy.overview.topAlarmsTitle}</CardTitle>
-        <CardDescription>{plantCopy.overview.topAlarmsHint.replace("{stacker}", String(stacker).padStart(2, "0"))}</CardDescription>
+        <CardDescription>{plantCopy.overview.topAlarmsHint.replace("{stacker}", stackerNumber(stacker))}</CardDescription>
       </CardHeader>
       <CardContent>
         {alarms.length === 0 ? (

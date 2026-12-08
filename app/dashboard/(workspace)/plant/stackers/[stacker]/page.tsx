@@ -4,10 +4,11 @@ import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { PlantUnavailable } from "@/components/plant/plant-unavailable";
 import { ReadonlyBadge } from "@/components/plant/readonly-badge";
+import { RecentIncidents } from "@/components/plant/recent-incidents";
 import { SourceBadge } from "@/components/plant/source-badge";
 import { StationList } from "@/components/plant/station-list";
 import { getMeta, getStacker } from "@/lib/rca/client";
-import { plantCopy } from "@/lib/rca/copy";
+import { plantCopy, stackerLabel } from "@/lib/rca/copy";
 import { requireUser } from "@/lib/session";
 
 type Props = { params: Promise<{ stacker: string }> };
@@ -18,7 +19,7 @@ function parseStacker(value: string): number | null {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const number = parseStacker((await params).stacker);
-  return { title: number === null ? "Plant" : `Stacker ${String(number).padStart(2, "0")}` };
+  return { title: number === null ? "Plant" : stackerLabel(number) };
 }
 
 export default async function StackerPage({ params }: Props) {
@@ -47,7 +48,7 @@ export default async function StackerPage({ params }: Props) {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-sm text-muted-foreground">{plantCopy.stacker.eyebrow}</p>
-            <h1 className="font-heading text-3xl font-semibold tracking-tight">Stacker {String(number).padStart(2, "0")}</h1>
+            <h1 className="font-heading text-3xl font-semibold tracking-tight">{stackerLabel(number)}</h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <SourceBadge meta={meta.data} />
@@ -64,6 +65,8 @@ export default async function StackerPage({ params }: Props) {
         serverNow={meta.data.now}
         freshnessS={meta.data.freshness_s}
       />
+
+      <RecentIncidents user={user} stacker={number} />
     </div>
   );
 }

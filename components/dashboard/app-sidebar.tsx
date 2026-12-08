@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
-import { Activity, Blocks, Bot, Check, ChevronsUpDown, Factory, LayoutDashboard, Plus, Settings, Sparkles } from "lucide-react";
+import { Activity, Blocks, Bot, Check, ChevronsUpDown, Factory, LayoutDashboard, Plus, ScrollText, Settings, Siren, Sparkles } from "lucide-react";
 import { selectDashboardAction } from "@/app/dashboard/actions";
 import { LogoMark, LogoText } from "@/components/brand/logo";
 import { AgentAvatar } from "@/components/dashboard/agent-avatar";
@@ -34,6 +34,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { dashboardColor, dashboardIcon } from "@/lib/dashboard-options";
+import { plantCopy } from "@/lib/rca/copy";
 import { cn } from "@/lib/utils";
 
 /** Primary nav items: taller, larger text/icon, primary-tinted active state (icon mode keeps the stock 32px square). */
@@ -135,24 +136,46 @@ export function AppSidebar({
                 <SidebarMenu className="gap-1">
                   <SidebarMenuItem>
                     <SidebarMenuButton
-                      tooltip="Overview"
+                      tooltip={plantCopy.nav.overview}
                       isActive={pathname === "/dashboard/plant" || pathname.startsWith("/dashboard/plant/stackers")}
                       className={NAV_ITEM_CLASS}
                       render={<Link href="/dashboard/plant" onClick={() => setOpenMobile(false)} />}
                     >
                       <Factory />
-                      <span>Overview</span>
+                      <span>{plantCopy.nav.overview}</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                   <SidebarMenuItem>
                     <SidebarMenuButton
-                      tooltip="Live trends"
+                      tooltip={plantCopy.nav.incidents}
+                      isActive={pathname.startsWith("/dashboard/plant/incidents")}
+                      className={NAV_ITEM_CLASS}
+                      render={<Link href="/dashboard/plant/incidents" onClick={() => setOpenMobile(false)} />}
+                    >
+                      <Siren />
+                      <span>{plantCopy.nav.incidents}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      tooltip={plantCopy.nav.alarmJournal}
+                      isActive={pathname.startsWith("/dashboard/plant/alarms")}
+                      className={NAV_ITEM_CLASS}
+                      render={<Link href="/dashboard/plant/alarms" onClick={() => setOpenMobile(false)} />}
+                    >
+                      <ScrollText />
+                      <span>{plantCopy.nav.alarmJournal}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      tooltip={plantCopy.nav.liveTrends}
                       isActive={pathname.startsWith("/dashboard/plant/trends")}
                       className={NAV_ITEM_CLASS}
                       render={<Link href="/dashboard/plant/trends" onClick={() => setOpenMobile(false)} />}
                     >
                       <Activity />
-                      <span>Live trends</span>
+                      <span>{plantCopy.nav.liveTrends}</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 </SidebarMenu>

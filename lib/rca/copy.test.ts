@@ -1,6 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { plantCopy, replayLabel } from "./copy.ts";
+import { plantCopy, replayLabel, stackerLabel, stackerNumber, stopSummary } from "./copy.ts";
+
+test("stackerLabel zero-pads the number", () => {
+  assert.equal(stackerNumber(7), "07");
+  assert.equal(stackerLabel(7), "Stacker 07");
+  assert.equal(stackerLabel(32), "Stacker 32");
+});
+
+test("stopSummary names the stacker, duration and, for manual stops, the mode", () => {
+  assert.equal(stopSummary(7, "4 min", false), "Stacker 07 stopped · 4 min");
+  assert.equal(stopSummary(7, "45 s", true), "Stacker 07 stopped · 45 s · Manual");
+});
+
+test("incident and detection copy", () => {
+  assert.equal(plantCopy.banner.title, "PRIORITY STOP");
+  assert.equal(plantCopy.banner.investigate, "Investigate →");
+  assert.equal(plantCopy.incidents.loadError, "Couldn't load incidents.");
+  assert.equal(plantCopy.incidents.recentEmpty, "No incidents in the last 30 days.");
+  assert.equal(
+    plantCopy.detection.paused,
+    "Detection paused — stops and incidents aren't being recorded. Check that rca-detect is running.",
+  );
+});
 
 test("replayLabel reads the day in UTC", () => {
   assert.equal(replayLabel("2026-11-19T10:00:00Z"), "Replay · 19 Nov 2026");

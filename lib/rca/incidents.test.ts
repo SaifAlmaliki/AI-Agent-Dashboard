@@ -83,6 +83,15 @@ test("sourceNowMs is the newer of the server time and the freshest stacker", () 
   assert.equal(sourceNowMs(server, [{ last_seen: "garbage" }]), serverMs);
 });
 
+test("sourceNowMs moves the server time forward by the elapsed wall time", () => {
+  const server = "2026-11-19T10:00:00Z";
+  const serverMs = Date.parse(server);
+  assert.equal(sourceNowMs(server, [], 5000), serverMs + 5000);
+  assert.equal(sourceNowMs(server, [{ last_seen: "2026-11-19T10:00:02Z" }], 5000), serverMs + 5000);
+  assert.equal(sourceNowMs(server, [{ last_seen: "2026-11-19T10:01:00Z" }], 5000), Date.parse("2026-11-19T10:01:00Z"));
+  assert.equal(sourceNowMs(server, [], 0), serverMs);
+});
+
 test("isDetectionPaused", () => {
   assert.equal(isDetectionPaused(null, 0), true);
   assert.equal(isDetectionPaused(new Date(0).toISOString(), 300_001), true);
