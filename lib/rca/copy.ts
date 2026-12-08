@@ -47,6 +47,9 @@ export function reasonCounter(length: number, max: number): string {
   return `${length} / ${max}`;
 }
 
+/** One sentence for a 401 from the BFF, wherever a page's own request is refused. */
+const SIGNED_OUT = "Please sign in again.";
+
 export const plantCopy = {
   nav: {
     overview: "Overview",
@@ -146,7 +149,7 @@ export const plantCopy = {
       cancel: "Cancel",
       close: "Close",
       conflict: "Someone already dismissed this incident.",
-      signedOut: "Please sign in again.",
+      signedOut: SIGNED_OUT,
       failed: "Couldn't dismiss the incident. Try again.",
       tooLong: "Use at most 500 characters.",
     },
@@ -181,6 +184,7 @@ export const plantCopy = {
     loadOlder: "Load older",
     loadingOlder: "Loading…",
     loadError: "Couldn't load older alarms.",
+    signedOut: SIGNED_OUT,
     retry: "Try again",
     shown: (count: number) => `${count} ${count === 1 ? "alarm" : "alarms"} shown`,
   },

@@ -78,3 +78,8 @@ test("journal copy: ignored badge title carries the reason, ranges follow the al
   assert.equal(plantCopy.journal.shown(1), "1 alarm shown");
   assert.equal(plantCopy.journal.shown(200), "200 alarms shown");
 });
+
+test("the journal's signed-out message is the dismiss dialog's", () => {
+  assert.equal(plantCopy.journal.signedOut, plantCopy.incidents.dismiss.signedOut);
+  assert.equal(plantCopy.journal.signedOut, "Please sign in again.");
+});

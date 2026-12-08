@@ -63,11 +63,18 @@ export function formatFreshness(lastSeen: string | null, now: Date): string {
 
 const UTC_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
-/** "19 Nov 14:03 UTC". Read in UTC like every twin timestamp, so server and browser render the same text. */
-export function formatUtcTime(iso: string | null): string {
+/** "14:03" (or "14:03:09" with `seconds`) in UTC, for a time in epoch milliseconds. The one place the plant UI pads a clock. */
+export function utcClock(ms: number, seconds = false): string {
+  const date = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const hhmm = `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+  return seconds ? `${hhmm}:${pad(date.getUTCSeconds())}` : hhmm;
+}
+
+/** "19 Nov 14:03 UTC", or "19 Nov 14:03:09 UTC" with `{ seconds: true }`. Read in UTC like every twin timestamp, so server and browser render the same text. */
+export function formatUtcTime(iso: string | null, options: { seconds?: boolean } = {}): string {
   if (iso === null) return "No data";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "No data";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getUTCDate()} ${UTC_MONTHS[date.getUTCMonth()]} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
+  return `${date.getUTCDate()} ${UTC_MONTHS[date.getUTCMonth()]} ${utcClock(date.getTime(), options.seconds)} UTC`;
 }

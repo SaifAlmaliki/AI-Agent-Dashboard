@@ -1,8 +1,10 @@
 import { plantCopy } from "./copy.ts";
 import type { TimelineItem } from "./incidents.ts";
-import { STATUS_META, type StackerStatus } from "./status.ts";
+import { STATUS_META, utcClock, type StackerStatus } from "./status.ts";
 
 // Client-safe and pure: the geometry of the incident timeline. `components/plant/incident-timeline.tsx` only draws it.
+
+const hhmm = (ms: number) => utcClock(ms);
 
 /** The plant's stations top to bottom. `M` is the machine itself: PackML, stops. Unknown stations are drawn after these. */
 export const STATION_ORDER = ["M", "A", "K", "C", "D", "E", "G"] as const;
@@ -71,11 +73,6 @@ export function tickStepMinutes(windowMs: number): number {
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
-}
-
-function hhmm(ms: number): string {
-  const date = new Date(ms);
-  return `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
 }
 
 function stationRank(station: string): number {
@@ -252,7 +249,7 @@ export function layoutTimeline(
 export function clockTime(iso: string): string {
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return "—";
-  return `${hhmm(ms)}:${String(new Date(ms).getUTCSeconds()).padStart(2, "0")}`;
+  return utcClock(ms, true);
 }
 
 const copy = plantCopy.incidents.detail;

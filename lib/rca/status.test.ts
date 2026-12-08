@@ -97,6 +97,7 @@ test("formatUtcTime reads the time in UTC", () => {
   assert.equal(formatUtcTime("2026-11-19T14:03:09Z"), "19 Nov 14:03 UTC");
   assert.equal(formatUtcTime("2026-11-19T23:59:00+02:00"), "19 Nov 21:59 UTC");
   assert.equal(formatUtcTime(null), "No data");
+  assert.equal(formatUtcTime(null, { seconds: true }), "No data");
   assert.equal(formatUtcTime("later"), "No data");
 });
 
@@ -104,4 +105,12 @@ test("every status has a fill class built from its own token, for SVG shapes", (
   for (const status of STATUS_ORDER) {
     assert.equal(STATUS_META[status].fillClass, `fill-status-${status === "unconfirmed" ? "unknown" : status}`);
   }
+});
+
+test("formatUtcTime with seconds keeps the date and zero-pads the seconds", () => {
+  assert.equal(formatUtcTime("2026-11-19T10:37:39Z", { seconds: true }), "19 Nov 10:37:39 UTC");
+  assert.equal(formatUtcTime("2026-11-19T10:37:09.987654+00:00", { seconds: true }), "19 Nov 10:37:09 UTC");
+  assert.equal(formatUtcTime("2026-11-19T23:59:05+02:00", { seconds: true }), "19 Nov 21:59:05 UTC");
+  assert.equal(formatUtcTime("2026-11-19T10:37:39Z", { seconds: false }), "19 Nov 10:37 UTC");
+  assert.equal(formatUtcTime("later", { seconds: true }), "No data");
 });

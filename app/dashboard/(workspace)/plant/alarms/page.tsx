@@ -55,13 +55,15 @@ export default async function AlarmJournalPage({ searchParams }: Props) {
       </div>
 
       <form method="get" action={JOURNAL_PATH} aria-label={copy.filtersLabel} className="flex flex-wrap items-end gap-x-4 gap-y-3">
-        <div className={FIELD}>
-          <Label htmlFor="journal-scope">{copy.scopeLabel}</Label>
-          <NativeSelect id="journal-scope" name="scope" defaultValue={query.scope} className={SELECT}>
-            <NativeSelectOption value="pilot">{pilot === undefined ? copy.scopeAll : stackerLabel(pilot)}</NativeSelectOption>
-            <NativeSelectOption value="all">{copy.scopeAll}</NativeSelectOption>
-          </NativeSelect>
-        </div>
+        {pilot === undefined ? null : (
+          <div className={FIELD}>
+            <Label htmlFor="journal-scope">{copy.scopeLabel}</Label>
+            <NativeSelect id="journal-scope" name="scope" defaultValue={query.scope} className={SELECT}>
+              <NativeSelectOption value="pilot">{stackerLabel(pilot)}</NativeSelectOption>
+              <NativeSelectOption value="all">{copy.scopeAll}</NativeSelectOption>
+            </NativeSelect>
+          </div>
+        )}
         <div className={FIELD}>
           <Label htmlFor="journal-station">{copy.stationLabel}</Label>
           <NativeSelect id="journal-station" name="station" defaultValue={query.station ?? ""} className={SELECT}>

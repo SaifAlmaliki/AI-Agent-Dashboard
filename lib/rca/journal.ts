@@ -24,7 +24,7 @@ export function parseJournalParams(params: Record<string, SearchParam>): Journal
   const station = firstParam(params.station);
   const type = firstParam(params.type);
   const hours = Number(firstParam(params.hours));
-  const q = firstParam(params.q)?.trim().slice(0, JOURNAL_Q_MAX).trim();
+  const q = Array.from(firstParam(params.q)?.trim() ?? "").slice(0, JOURNAL_Q_MAX).join("").trim();
   return {
     scope: firstParam(params.scope) === "all" ? "all" : "pilot",
     station: JOURNAL_STATIONS.find((known) => known === station),

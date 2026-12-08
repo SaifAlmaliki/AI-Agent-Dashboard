@@ -14,6 +14,12 @@ import { cn } from "@/lib/utils"
 
 const copy = plantCopy.journal
 
+class RequestError extends Error {
+  constructor(readonly status: number) {
+    super(String(status))
+  }
+}
+
 /**
  * The journal table: the server-rendered first page, then "Load older" through the BFF. The cursor is the last row's
  * `timestamp` exactly as received. One request at a time; an answer that arrives after the query changed (or the
@@ -24,9 +30,11 @@ export function AlarmJournal({ initial, query, pilot }: { initial: JournalAlarm[
   const [alarms, setAlarms] = React.useState(initial)
   const [more, setMore] = React.useState(() => hasOlderAlarms(initial.length))
   const [loading, setLoading] = React.useState(false)
-  const [failed, setFailed] = React.useState(false)
+  const [failed, setFailed] = React.useState<"failed" | "signed-out" | null>(null)
   const busy = React.useRef(false)
   const activeKey = React.useRef(queryKey)
+  const button = React.useRef<HTMLButtonElement>(null)
+  const table = React.useRef<HTMLDivElement>(null)
 
   React.useEffect(() => {
     activeKey.current = queryKey
@@ -41,18 +49,21 @@ export function AlarmJournal({ initial, query, pilot }: { initial: JournalAlarm[
     busy.current = true
     const askedFor = queryKey
     setLoading(true)
-    setFailed(false)
+    setFailed(null)
     try {
       const response = await fetch(`/api/rca/alarms?${journalApiQuery(query, pilot, last.timestamp)}`, { cache: "no-store" })
-      if (!response.ok) throw new Error(String(response.status))
+      if (!response.ok) throw new RequestError(response.status)
       const page: unknown = await response.json()
-      if (!Array.isArray(page)) throw new Error("unexpected answer")
+      if (!Array.isArray(page)) throw new RequestError(502)
       if (activeKey.current !== askedFor) return
       const merged = mergeAlarmPages(alarms, page as JournalAlarm[])
+      const hasMore = hasOlderAlarms(page.length) && merged.length > alarms.length
+      // The button is about to go: keep a keyboard user's place in the table instead of letting focus fall to the page.
+      if (!hasMore && document.activeElement === button.current) table.current?.focus()
       setAlarms(merged)
-      setMore(hasOlderAlarms(page.length) && merged.length > alarms.length)
-    } catch {
-      if (activeKey.current === askedFor) setFailed(true)
+      setMore(hasMore)
+    } catch (error) {
+      if (activeKey.current === askedFor) setFailed(error instanceof RequestError && error.status === 401 ? "signed-out" : "failed")
     } finally {
       busy.current = false
       if (activeKey.current === askedFor) setLoading(false)
@@ -71,7 +82,7 @@ export function AlarmJournal({ initial, query, pilot }: { initial: JournalAlarm[
 
   return (
     <div className="space-y-3">
-      <div className="rounded-xl border bg-card">
+      <div ref={table} tabIndex={-1} role="region" aria-label={copy.tableLabel} className="rounded-xl border bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring">
         <Table>
           <TableCaption className="sr-only">{copy.tableLabel}</TableCaption>
           <TableHeader>
@@ -90,7 +101,7 @@ export function AlarmJournal({ initial, query, pilot }: { initial: JournalAlarm[
               <TableRow key={alarmKey(alarm)} className={cn(alarm.ignored && "text-muted-foreground")}>
                 <TableCell className="tabular-nums">
                   <time dateTime={alarm.timestamp} title={alarm.timestamp}>
-                    {formatUtcTime(alarm.timestamp)}
+                    {formatUtcTime(alarm.timestamp, { seconds: true })}
                   </time>
                 </TableCell>
                 <TableCell className="tabular-nums">{stackerNumber(alarm.stacker)}</TableCell>
@@ -105,6 +116,7 @@ export function AlarmJournal({ initial, query, pilot }: { initial: JournalAlarm[
                       {copy.ignored}
                     </Badge>
                   ) : null}
+                  {alarm.ignored && alarm.ignore_reason ? <span className="mt-1 block text-xs text-muted-foreground">{alarm.ignore_reason}</span> : null}
                 </TableCell>
               </TableRow>
             ))}
@@ -118,12 +130,12 @@ export function AlarmJournal({ initial, query, pilot }: { initial: JournalAlarm[
 
       {failed ? (
         <p role="alert" className="text-sm text-destructive">
-          {copy.loadError}
+          {failed === "signed-out" ? copy.signedOut : copy.loadError}
         </p>
       ) : null}
 
       {more ? (
-        <Button type="button" variant="outline" className="min-h-11 sm:min-h-0" aria-disabled={loading} onClick={() => void loadOlder()}>
+        <Button ref={button} type="button" variant="outline" className="min-h-11 sm:min-h-0" aria-disabled={loading} onClick={() => void loadOlder()}>
           {loading ? copy.loadingOlder : failed ? copy.retry : copy.loadOlder}
         </Button>
       ) : null}

@@ -71,6 +71,9 @@ test("q is trimmed, an empty q is dropped and a q over 100 characters is cut", (
   assert.equal(parseJournalParams({ q: "x".repeat(150) }).q, "x".repeat(JOURNAL_Q_MAX));
   assert.equal(JOURNAL_Q_MAX, 100);
   assert.equal(parseJournalParams({ q: "%" }).q, "%");
+  const emoji = "x".repeat(JOURNAL_Q_MAX - 1) + "😀😀";
+  assert.equal(parseJournalParams({ q: emoji }).q, "x".repeat(JOURNAL_Q_MAX - 1) + "😀");
+  assert.equal(Array.from(parseJournalParams({ q: "😀".repeat(150) }).q ?? "").length, JOURNAL_Q_MAX);
 });
 
 test("the API query sends stacker only for the pilot scope", () => {
