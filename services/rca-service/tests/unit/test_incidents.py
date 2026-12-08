@@ -619,6 +619,50 @@ def test_a_tick_decides_each_stacker_on_its_own_time(rig: Rig, builder: Incident
     assert [i.stacker for i in result.incidents] == [7]
 
 
+def test_a_replayed_stop_before_a_seeded_later_incident_does_not_join_it(
+    rig: Rig, builder: IncidentBuilder
+):
+    """Catch-up seeds incidents that start after the replay clock (the pre-roll is 2 h): a stop the
+    replay re-derives from before such an incident ended is never its continuation."""
+    later = make_stop(7200, 7431)
+    builder.seed(stored_incident(7200, 7431, status="resolved"), [later])
+    builder.on_stop(StopChange("started", make_stop(0)), at(0))
+    builder.on_stop(StopChange("ended", make_stop(0, 42)), at(42))
+
+    out = rig.collect(builder.on_stop(StopChange("ended", later), at(7431)))
+
+    group = builder._by_incident[incident_id(7, at(7200))]
+    assert list(group.stops) == [later.id]
+    assert all(i.ended_at >= i.started_at and i.stop_count == 1 for i in out.incidents)
+
+
+def test_a_stop_that_starts_inside_the_incident_never_joins_it_but_one_at_its_end_does(
+    rig: Rig, builder: IncidentBuilder
+):
+    builder.seed(stored_incident(100, 140, status="resolved"), [make_stop(100, 140)])
+    group = builder._by_incident[incident_id(7, at(100))]
+
+    assert rig.started(make_stop(139)).incidents == []
+    assert len(group.stops) == 1
+    result = rig.started(make_stop(140, 200))
+
+    assert [i.id for i in result.incidents] == [incident_id(7, at(100))]
+    assert len(group.stops) == 2
+
+
+def test_the_incident_follows_its_stops_by_start_time_not_by_insertion_order(
+    builder: IncidentBuilder,
+):
+    first, second = make_stop(0, 40), make_stop(100, 140)
+    builder.seed(stored_incident(100, 140, status="resolved"), [second])
+    group = builder._by_incident[incident_id(7, at(100))]
+    group.stops[first.id] = first  # inserted last
+
+    derived = builder._derive(group, at(140), reopen=False)
+
+    assert (derived.started_at, derived.ended_at, derived.stop_count) == (at(0), at(140), 2)
+
+
 def test_a_stop_at_the_end_of_the_merge_window_reopens_a_seeded_resolved_incident(
     rig: Rig, builder: IncidentBuilder
 ):

@@ -129,6 +129,18 @@ class InMemoryDerivedStore:
             (s.started_at for s in self._stops.values() if s.stacker == stacker), default=None
         )
 
+    async def stop_spanning(self, stacker: int, at: datetime) -> Stop | None:
+        return next(
+            (
+                s
+                for s in self._stops.values()
+                if s.stacker == stacker
+                and s.started_at < at
+                and (s.ended_at is None or s.ended_at > at)
+            ),
+            None,
+        )
+
     async def dismiss(
         self, id: UUID, by_name: str, by_sub: str, reason: str, at: datetime
     ) -> Incident:

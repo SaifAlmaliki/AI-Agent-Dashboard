@@ -70,6 +70,11 @@ class DerivedStore(Protocol):
 
     async def latest_stop_start(self, stacker: int) -> datetime | None: ...
 
+    async def stop_spanning(self, stacker: int, at: datetime) -> Stop | None:
+        """The stacker's stop that started before `at` and was still running at it (ended after
+        it, or not ended): what a replay starting at `at` would cut in two."""
+        ...
+
     async def dismiss(
         self, id: UUID, by_name: str, by_sub: str, reason: str, at: datetime
     ) -> Incident: ...

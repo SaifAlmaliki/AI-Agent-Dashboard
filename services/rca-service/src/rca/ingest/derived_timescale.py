@@ -217,6 +217,24 @@ class TimescaleDerivedStore:
                 )
             ).scalar()
 
+    async def stop_spanning(self, stacker: int, at: datetime) -> Stop | None:
+        found = await self._select(
+            Stop,
+            # A stacker's stops do not overlap: only the newest one before `at` can span it, so
+            # the index (stacker, started_at) answers this without a scan of the older ones.
+            f"""
+            SELECT {_STOP_COLUMNS} FROM (
+                SELECT {_STOP_COLUMNS} FROM {STOPS}
+                WHERE stacker = :stacker AND started_at < :at
+                ORDER BY started_at DESC
+                LIMIT 1
+            ) AS latest
+            WHERE ended_at IS NULL OR ended_at > :at
+            """,
+            {"stacker": stacker, "at": at},
+        )
+        return found[0] if found else None
+
     async def dismiss(
         self, id: UUID, by_name: str, by_sub: str, reason: str, at: datetime
     ) -> Incident:

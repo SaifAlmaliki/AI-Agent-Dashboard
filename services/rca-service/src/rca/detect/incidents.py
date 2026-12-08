@@ -181,6 +181,11 @@ class IncidentBuilder:
         group = self._latest(stacker)
         if group is None or group.incident.ended_at is None:
             return None
+        if started_at < group.incident.ended_at:
+            # Live and recompute never meet this (a stacker's stops come one after another). A
+            # catch-up does: its seeds can start after the replay clock, and a replay that starts
+            # inside a stored stop re-derives a truncated copy of it. Never a continuation.
+            return None
         if started_at - group.incident.ended_at > self._merge:
             return None
         return group
@@ -250,7 +255,7 @@ class IncidentBuilder:
             group.emitted_at = now
 
     def _derive(self, group: _Group, now: datetime, reopen: bool) -> Incident:
-        stops = list(group.stops.values())
+        stops = sorted(group.stops.values(), key=lambda s: s.started_at)
         first, last = stops[0], stops[-1]
         update: dict[str, Any] = {
             "title": incident_title(first.first_alarm, group.stacker),

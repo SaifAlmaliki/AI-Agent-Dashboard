@@ -220,6 +220,23 @@ async def test_incident_ending_exactly_at_window_start_overlaps(derived):
     assert len(await derived.incidents(7, None, T0 - minutes(30), T0 - minutes(10), 10)) == 0
 
 
+async def test_stop_spanning_is_the_stop_that_is_running_at_an_instant(derived):
+    await derived.upsert_stop(stop(T0, ended_at=T0 + minutes(10), duration_s=600.0))
+    await derived.upsert_stop(stop(T0 + minutes(30)))  # still running
+    await derived.upsert_stop(stop(T0 + minutes(5), stacker=8))
+
+    def start_of(found):
+        return None if found is None else found.started_at
+
+    assert start_of(await derived.stop_spanning(7, T0 + minutes(5))) == T0
+    assert await derived.stop_spanning(7, T0) is None  # it starts there, it does not span it
+    assert await derived.stop_spanning(7, T0 + minutes(10)) is None  # it has ended
+    assert await derived.stop_spanning(7, T0 + minutes(20)) is None
+    assert start_of(await derived.stop_spanning(7, T0 + minutes(500))) == T0 + minutes(30)
+    assert start_of(await derived.stop_spanning(8, T0 + minutes(6))) == T0 + minutes(5)
+    assert await derived.stop_spanning(9, T0 + minutes(6)) is None
+
+
 async def test_latest_stop_start_and_latest_incident(derived):
     assert await derived.latest_stop_start(7) is None
     assert await derived.latest_incident(7, T0 + DAY) is None

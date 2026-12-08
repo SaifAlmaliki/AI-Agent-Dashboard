@@ -217,6 +217,19 @@ async def _emit_start(
     return emit_from
 
 
+async def _replay_start(derived: DerivedStore, stackers: list[int], start: datetime) -> datetime:
+    """Moves `start` back to the start of any stored stop that is running at it, so the detector
+    derives that stop whole, with its real start and id, instead of a truncated copy that matches
+    no stored row (a copy could join the wrong incident). The new start can fall inside the stop
+    of another stacker, so this repeats until it is stable."""
+    while True:
+        spanning = [await derived.stop_spanning(stacker, start) for stacker in stackers]
+        earliest = min((s.started_at for s in spanning if s is not None), default=None)
+        if earliest is None:
+            return start
+        start = earliest
+
+
 async def catch_up(
     pipeline: DetectPipeline,
     store: TimeSeriesStore,
@@ -227,8 +240,9 @@ async def catch_up(
 ) -> ReplayResult:
     """Replays what the stored events say happened since each stacker's latest stored stop (10 min
     before it; an hour before its last event when it has none, and never later than a late alarm
-    can still revise a stop before its last event) and `write`s every change. Events are read up
-    to `now` plus the clock-skew allowance: a stacker's PLC clock may run that far ahead of the
+    can still revise a stop before its last event) and `write`s every change. The replay starts
+    `PRE_ROLL` earlier, or at the start of the stored stop that spans that instant. Events are read
+    up to `now` plus the clock-skew allowance: a stacker's PLC clock may run that far ahead of the
     gateway. Returns the number of events replayed and of those skipped as failing. The pipeline
     needs an event-driven clock; its emit window is reopened afterwards."""
     starts: dict[int, datetime] = {}
@@ -238,7 +252,7 @@ async def catch_up(
             starts[stacker] = start
     if not starts:
         return ReplayResult(0, 0)
-    replay_start = min(starts.values()) - PRE_ROLL
+    replay_start = await _replay_start(derived, list(starts), min(starts.values()) - PRE_ROLL)
     upto = now + MAX_SKEW + MICROSECOND
     for stacker, emit_from in starts.items():
         _apply_seeds(pipeline, await _load_seeds(derived, stacker, replay_start, emit_from, upto))

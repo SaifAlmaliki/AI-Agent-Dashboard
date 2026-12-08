@@ -26,6 +26,7 @@ from rca.core.lock import InMemoryWriterLock
 from rca.core.template import AnomalyConfig, AnomalyRule
 from rca.detect.pipeline import DerivedChanges, DetectPipeline
 from rca.ingest.derived_memory import InMemoryDerivedStore
+from rca.ingest.memory import InMemoryStore
 from rca.workers import detect_replay
 from rca.workers.detect_replay import RecomputeReport, catch_up, recompute, store_changes
 
@@ -158,6 +159,117 @@ async def test_catch_up_applies_a_late_alarm_stored_for_a_stop_before_the_latest
     )
     expected = await snapshot(reference)
     assert expected["stops"][0]["alarm_count"] == 1
+    assert await snapshot(derived) == expected
+
+
+async def restart_leaves_rows_unchanged(template, store, derived, settings, events, *, end: float):
+    """The rows rca-detect wrote live (a recompute of the events stands in for them) must be the
+    same after a restart: a catch-up over the stored events. Returns the replay start used."""
+    await store.write(events)
+    await recompute(
+        settings, template, store, derived, InMemoryWriterLock(), 7, at(-200), at(end + 10_000)
+    )
+    before = await snapshot(derived)
+    assert before["incidents"]
+
+    await run_catch_up(template, store, derived)
+
+    assert await snapshot(derived) == before
+    emit_from = await detect_replay._emit_start(store, derived, 7)
+    return emit_from - detect_replay.PRE_ROLL
+
+
+async def test_a_restart_inside_a_stored_stop_of_an_earlier_incident_changes_no_row(
+    template, store, derived, replay_settings
+):
+    """The replay starts (emit start minus the 2-h pre-roll) in the middle of the stop 600..800 of
+    an earlier incident, while a later resolved incident is the stacker's latest at the emit
+    start: the truncated stop the replay re-derives must not join that later incident."""
+    events = [
+        packml(6, -100),
+        packml(2, 600),
+        packml(2, 710),  # the PLC repeats its state, so the replay window knows it
+        packml(2, 750),
+        packml(6, 800),
+        packml(2, 7850),  # the later incident: its stop spans the emit start (7900)
+        packml(6, 7960),
+        packml(2, 8500),  # the latest stored stop: a short one
+        packml(6, 8510),
+        batch(point("x", 1.0, at(10_000))),
+    ]
+
+    replay_start = await restart_leaves_rows_unchanged(
+        template, store, derived, replay_settings, events, end=10_000
+    )
+
+    assert at(600) < replay_start < at(800)
+
+
+async def test_catch_up_starts_at_the_start_of_a_stored_stop_that_spans_the_pre_roll_start(
+    template, derived, replay_settings
+):
+    """So the detector derives that stop with its real start and id, not a truncated copy."""
+
+    class Recording(InMemoryStore):
+        ranges: list = []
+
+        async def iter_events(self, stackers, start, end):
+            self.ranges.append(start)
+            async for event in super().iter_events(stackers, start, end):
+                yield event
+
+    store = Recording(template)
+    await store.write(
+        [packml(6, -100), packml(2, 600), packml(2, 710), packml(6, 800)]
+        + [packml(2, 7850), packml(6, 7960), packml(2, 8500), packml(6, 8510)]
+        + [batch(point("x", 1.0, at(10_000)))]
+    )
+    await recompute(
+        replay_settings, template, store, derived, InMemoryWriterLock(), 7, at(-200), at(20_000)
+    )
+    store.ranges.clear()
+    emit_from = await detect_replay._emit_start(store, derived, 7)
+    assert at(600) < emit_from - detect_replay.PRE_ROLL < at(800)
+
+    await run_catch_up(template, store, derived)
+
+    assert store.ranges == [at(600)]
+
+
+async def test_a_stop_that_happened_while_down_joins_a_long_incident_the_replay_starts_inside_of(
+    template, store, derived, replay_settings
+):
+    """An incident longer than the pre-roll (80 stops of a minute, every 110 s) is the stacker's
+    latest at the emit start, and one of its stops spans the replay start. A stop 50 s after its
+    last one that rca-detect missed while it was down must extend it, as the live run would have."""
+
+    def cycle(k: int) -> list:
+        start = 110 * k + 7
+        return [*(packml(2, start + s) for s in range(0, 60, 5)), packml(6, start + 60)]
+
+    stored = [packml(6, -100), *(e for k in range(80) for e in cycle(k)), packml(6, 8800)]
+    missed = [*cycle(80), batch(point("x", 1.0, at(12_000)))]
+    lock = InMemoryWriterLock()
+    await store.write(stored)
+    await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(20_000))
+    [before] = await all_incidents(derived)
+    assert (before.stop_count, before.status) == (80, "open")
+    assert (before.ended_at - before.started_at).total_seconds() > 130 * 60
+    await store.write(missed)
+    replay_start = await detect_replay._emit_start(store, derived, 7) - detect_replay.PRE_ROLL
+    spanning = [
+        s
+        for s in await derived.stops(7, at(-1e6), at(1e6), True, 1000)
+        if s.started_at < replay_start < s.ended_at
+    ]
+    assert len(spanning) == 1 and (spanning[0].ended_at - replay_start).total_seconds() >= 30
+
+    await run_catch_up(template, store, derived)
+
+    reference = InMemoryDerivedStore()
+    await recompute(replay_settings, template, store, reference, lock, 7, at(-200), at(20_000))
+    expected = await snapshot(reference)
+    assert [i["stop_count"] for i in expected["incidents"]] == [81]
     assert await snapshot(derived) == expected
 
 
