@@ -6,7 +6,7 @@ from tests.fixtures.builders import T0, alarm, batch, mode, point_on
 from rca.core.models import TagBatch
 from rca.core.template import IgnoreSpec
 from rca.ingest.memory import InMemoryStore
-from rca.ingest.store import TimeSeriesStore
+from rca.ingest.store import LATEST_POINT_LOOKBACK, TimeSeriesStore
 
 M7 = "de.sz/cp/stacking/7/M"
 E7 = "de.sz/cp/stacking/7/E"
@@ -157,6 +157,26 @@ async def test_alarms_newest_first_with_filters(store):
     assert [a.alert_number for a in await store.alarms(None, T0, end, "warning", 10)] == [2]
     assert [a.alert_number for a in await store.alarms(None, T0, end, None, 2)] == [2, 3]
     assert everything[0] == alarm(2, T0 + timedelta(minutes=5), alert_type="warning", event_id="b")
+
+
+async def test_alarms_oldest_first_keeps_the_start_of_the_window(store):
+    end = T0 + timedelta(hours=2)
+    await store.write(
+        [
+            alarm(1, T0 + timedelta(minutes=1), event_id="a"),
+            alarm(2, T0 + timedelta(minutes=5), event_id="b"),
+            alarm(3, T0 + timedelta(minutes=3), event_id="c"),
+            alarm(5, T0 + timedelta(minutes=3), event_id="d"),
+            alarm(4, end, event_id="outside"),
+        ]
+    )
+
+    everything = await store.alarms(None, T0, end, None, 10, oldest_first=True)
+    first_two = await store.alarms(None, T0, end, None, 2, oldest_first=True)
+
+    assert [a.alert_number for a in everything] == [1, 3, 5, 2]
+    assert [a.alert_number for a in first_two] == [1, 3]
+    assert [a.alert_number for a in await store.alarms(None, T0, end, None, 2)] == [2, 3]
 
 
 # The shipped ignore list against texts both regex engines must classify the same way (Python
@@ -525,12 +545,27 @@ async def test_points_and_modes_window(store):
     assert [p.value for p in await store.points(E7, ["x"], T0, end)] == [1, 3]
     assert [p.value for p in await store.points(E7, ["x"], T0, end, limit=1)] == [1]
     assert await store.points(E7, ["missing"], T0, end) == []
+    assert [p.value for p in await store.points(E7, ["x"], T0, end, limit=None)] == [1, 3]
     found_modes = await store.modes(7, T0, end)
     assert [(m.mode, m.timestamp) for m in found_modes] == [
         ("automatic", T0 + timedelta(minutes=4)),
         ("manual", T0 + timedelta(minutes=5)),
     ]
     assert await store.modes(9, T0, end) == []
+
+
+async def test_points_without_a_limit_return_every_row_past_the_default_cap(store):
+    count = 10_003
+    await store.write(
+        [batch(*(point_on(E7, "x", i, T0 + timedelta(milliseconds=i)) for i in range(count)))]
+    )
+    end = T0 + timedelta(hours=1)
+
+    capped = await store.points(E7, ["x"], T0, end)
+    found = await store.points(E7, ["x"], T0, end, limit=None)
+
+    assert len(capped) == 10_000
+    assert [p.value for p in found] == list(range(count))
 
 
 async def test_iter_events_skips_long_empty_spans_and_keeps_order_and_filters(store):
@@ -582,6 +617,17 @@ async def test_latest_point_before_is_the_newest_strictly_earlier_point(store):
     assert await store.latest_point_before(M7, "s", T0 - timedelta(hours=3)) is None
     assert await store.latest_point_before(M7, "missing", T0) is None
     assert await store.latest_point_before("de.sz/cp/stacking/9", "s", T0) is None
+
+
+async def test_latest_point_before_looks_back_a_bounded_time(store):
+    inside = T0 - LATEST_POINT_LOOKBACK + timedelta(minutes=1)
+    outside = T0 - LATEST_POINT_LOOKBACK - timedelta(minutes=1)
+    await store.write([batch(point_on(M7, "s", 6, inside), point_on(M7, "old", 1, outside))])
+
+    found = await store.latest_point_before(M7, "s", T0)
+
+    assert found is not None and found.value == 6
+    assert await store.latest_point_before(M7, "old", T0) is None
 
 
 async def test_drop_raw_before(store):

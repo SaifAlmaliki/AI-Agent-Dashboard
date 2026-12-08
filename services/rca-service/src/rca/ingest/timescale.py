@@ -11,6 +11,7 @@ from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
 from rca.core.template import IgnoreSpec, StackerTemplate
 from rca.ingest.store import (
     EPOCH,
+    LATEST_POINT_LOOKBACK,
     Series,
     StateInputs,
     StateTags,
@@ -306,8 +307,10 @@ class TimescaleStore:
         station: str | None = None,
         text: str | None = None,
         exclude: IgnoreSpec | None = None,
+        oldest_first: bool = False,
     ) -> list[AlarmEvent]:
         not_ignored, ignore_params = _not_ignored(exclude)
+        direction = "ASC" if oldest_first else "DESC"
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 sql_text(
@@ -321,7 +324,7 @@ class TimescaleStore:
                       AND (CAST(:q AS text) IS NULL
                            OR position(lower(CAST(:q AS text)) in lower(text)) > 0)
                       AND {not_ignored}
-                    ORDER BY time DESC, alert_number, event_id COLLATE "C", state
+                    ORDER BY time {direction}, alert_number, event_id COLLATE "C", state
                     LIMIT :limit
                     """
                 ),
@@ -586,7 +589,7 @@ class TimescaleStore:
         tags: list[str],
         start: datetime,
         end: datetime,
-        limit: int = 10_000,
+        limit: int | None = 10_000,
     ) -> list[TagPoint]:
         async with self._engine.connect() as conn:
             return await self._points(
@@ -599,7 +602,7 @@ class TimescaleStore:
         async with self._engine.connect() as conn:
             found = await self._points(
                 conn,
-                EPOCH,
+                before - LATEST_POINT_LOOKBACK,
                 before,
                 prefix=asset_prefix.rstrip("/"),
                 tags=[tag],

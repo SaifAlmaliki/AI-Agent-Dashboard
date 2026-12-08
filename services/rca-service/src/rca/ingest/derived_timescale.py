@@ -193,6 +193,7 @@ class TimescaleDerivedStore:
         end: datetime,
         limit: int,
         tags: list[str] | None = None,
+        oldest_first: bool = False,
     ) -> list[Anomaly]:
         return await self._select(
             Anomaly,
@@ -201,7 +202,7 @@ class TimescaleDerivedStore:
             WHERE (CAST(:stacker AS int) IS NULL OR stacker = :stacker)
               AND (CAST(:tags AS text[]) IS NULL OR tag = ANY(CAST(:tags AS text[])))
               AND {_OVERLAP}
-            ORDER BY started_at DESC, id
+            ORDER BY started_at {"ASC" if oldest_first else "DESC"}, id
             LIMIT :limit
             """,
             {"stacker": stacker, "tags": tags, "start": start, "end": end, "limit": limit},

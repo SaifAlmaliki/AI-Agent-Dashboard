@@ -70,6 +70,7 @@ class IncidentDetail(_Out):
     timeline: list[TimelineItem]
     window_start: AwareDatetime
     window_end: AwareDatetime
+    truncated: bool  # a read hit its cap: the window's alarms or anomalies are not all here
 
 
 class DismissRequest(BaseModel):

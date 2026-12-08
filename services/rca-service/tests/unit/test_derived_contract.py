@@ -274,6 +274,18 @@ async def test_anomalies_filter_by_tags(derived):
     assert len(await derived.anomalies(7, *EVERYTHING, 2)) == 2
 
 
+async def test_anomalies_oldest_first_keeps_the_start_of_the_window(derived):
+    for index, tag in enumerate("abcd"):
+        await derived.upsert_anomaly(anomaly(T0 + minutes(index), tag=tag))
+
+    everything = await derived.anomalies(7, *EVERYTHING, 10, oldest_first=True)
+    first_two = await derived.anomalies(7, *EVERYTHING, 2, oldest_first=True)
+
+    assert [a.tag for a in everything] == ["a", "b", "c", "d"]
+    assert [a.tag for a in first_two] == ["a", "b"]
+    assert [a.tag for a in await derived.anomalies(7, *EVERYTHING, 2)] == ["d", "c"]
+
+
 async def test_anomalies_overlap_window(derived):
     await derived.upsert_anomaly(anomaly(T0 - minutes(10), tag="open"))
     await derived.upsert_anomaly(anomaly(T0 - minutes(10), tag="closed", ended_at=T0 - minutes(5)))

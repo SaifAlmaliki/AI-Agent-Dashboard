@@ -9,6 +9,7 @@ from rca.core.template import IgnoreSpec, StackerTemplate
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 MICROSECOND = timedelta(microseconds=1)
+LATEST_POINT_LOOKBACK = timedelta(days=7)
 
 
 class _Frozen(BaseModel):
@@ -102,9 +103,11 @@ class TimeSeriesStore(Protocol):
         station: str | None = None,
         text: str | None = None,
         exclude: IgnoreSpec | None = None,
+        oldest_first: bool = False,
     ) -> list[AlarmEvent]:
-        """Newest first. `text` is a case-insensitive literal substring; `exclude` drops alarms
-        whose number or text the ignore list matches."""
+        """Newest first, or oldest first with `oldest_first` (then `limit` keeps the start of the
+        window). `text` is a case-insensitive literal substring; `exclude` drops alarms whose
+        number or text the ignore list matches."""
         ...
 
     async def alarm_counts_per_stacker(
@@ -134,13 +137,16 @@ class TimeSeriesStore(Protocol):
         tags: list[str],
         start: datetime,
         end: datetime,
-        limit: int = 10_000,
-    ) -> list[TagPoint]: ...
+        limit: int | None = 10_000,
+    ) -> list[TagPoint]:
+        """Oldest first; `limit=None` reads every row of the window."""
+        ...
 
     async def latest_point_before(
         self, asset_prefix: str, tag: str, before: datetime
     ) -> TagPoint | None:
-        """The newest point of `tag` under `asset_prefix` strictly before `before`, however old."""
+        """The newest point of `tag` under `asset_prefix` strictly before `before`, looking back at
+        most `LATEST_POINT_LOOKBACK` (an older state is not worth a scan to the start of time)."""
         ...
 
     async def modes(self, stacker: int, start: datetime, end: datetime) -> list[ModeEvent]: ...

@@ -16,6 +16,10 @@ def _newest_first(row: Stop | Incident | Anomaly) -> tuple[float, str]:
     return (-row.started_at.timestamp(), str(row.id))
 
 
+def _oldest_first(row: Stop | Incident | Anomaly) -> tuple[float, str]:
+    return (row.started_at.timestamp(), str(row.id))
+
+
 class InMemoryDerivedStore:
     """Reference implementation of DerivedStore; the Timescale store must behave the same."""
 
@@ -108,6 +112,7 @@ class InMemoryDerivedStore:
         end: datetime,
         limit: int,
         tags: list[str] | None = None,
+        oldest_first: bool = False,
     ) -> list[Anomaly]:
         found = [
             a
@@ -116,7 +121,7 @@ class InMemoryDerivedStore:
             and (tags is None or a.tag in tags)
             and overlaps(a.started_at, a.ended_at, start, end)
         ]
-        found.sort(key=_newest_first)
+        found.sort(key=_oldest_first if oldest_first else _newest_first)
         return found[:limit]
 
     async def latest_stop_start(self, stacker: int) -> datetime | None:

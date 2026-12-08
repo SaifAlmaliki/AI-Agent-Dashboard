@@ -1,9 +1,11 @@
 import asyncio
 from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 from tests.fixtures.builders import T0, alarm, anomaly, batch, incident, point
 
+from rca.api.routers import incidents as incidents_router
 from rca.core.models import Anomaly, Incident, ModeEvent, Stop, incident_id, stop_id
 from rca.ingest.hub import IncidentMessage, StreamFilter
 
@@ -191,6 +193,7 @@ async def test_incident_detail_collects_the_stops_anomalies_and_timeline(api, au
     assert [a["tag"] for a in body["anomalies"]] == ["c_stacking_separator_tension"]
     assert body["window_start"] == "2026-11-19T11:50:00Z"
     assert body["window_end"] == "2026-11-19T12:02:45Z"
+    assert body["truncated"] is False
     kinds = [(i["kind"], i["code"]) for i in body["timeline"]]
     assert kinds == [
         ("packml", 6),
@@ -202,6 +205,60 @@ async def test_incident_detail_collects_the_stops_anomalies_and_timeline(api, au
         ("alarm", 51176),
         ("packml", 6),
     ]
+
+
+async def test_incident_detail_keeps_the_lead_up_alarms_and_says_when_it_cut_the_rest(
+    api, auth, seeded, monkeypatch
+):
+    c, _ = api
+    everything = {"show_info": True, "show_ignored": True}
+
+    monkeypatch.setattr(incidents_router, "DETAIL_ALARM_LIMIT", 4)
+    exact = (await c.get(f"/v1/incidents/{INCIDENT.id}", params=everything, headers=auth)).json()
+    monkeypatch.setattr(incidents_router, "DETAIL_ALARM_LIMIT", 3)
+    cut = (await c.get(f"/v1/incidents/{INCIDENT.id}", params=everything, headers=auth)).json()
+
+    assert exact["truncated"] is False
+    assert cut["truncated"] is True
+    codes = [(i["code"], i["alarm_state"]) for i in cut["timeline"] if i["kind"] == "alarm"]
+    assert codes == [(51176, "active"), (60000, "active"), (60001, "active")]
+
+
+async def test_incident_detail_cuts_anomalies_from_the_end_and_flags_it(
+    api, auth, seeded, derived, monkeypatch
+):
+    c, _ = api
+    await derived.upsert_anomaly(
+        anomaly().model_copy(
+            update={"tag": "later_tag", "id": uuid4(), "started_at": T0 + timedelta(seconds=30)}
+        )
+    )
+    monkeypatch.setattr(incidents_router, "DETAIL_ANOMALY_LIMIT", 1)
+
+    body = (await c.get(f"/v1/incidents/{INCIDENT.id}", headers=auth)).json()
+
+    assert body["truncated"] is True
+    assert [a["tag"] for a in body["anomalies"]] == ["c_stacking_separator_tension"]
+
+
+async def test_incident_detail_packml_lane_ends_on_the_last_state_past_the_default_read_cap(
+    api, auth, seeded, store
+):
+    c, _ = api
+    flaps = 10_005
+    await store.write(
+        [
+            batch(point(STATE, 2 if i % 2 else 6, T0 + timedelta(seconds=46, milliseconds=i)))
+            for i in range(flaps)
+        ]
+    )
+
+    body = (await c.get(f"/v1/incidents/{INCIDENT.id}", headers=auth)).json()
+
+    lane = [i for i in body["timeline"] if i["kind"] == "packml"]
+    assert lane[-1]["code"] == (2 if (flaps - 1) % 2 else 6)
+    assert lane[-1]["until"] == body["window_end"]
+    assert body["truncated"] is False
 
 
 async def test_incident_detail_starts_the_packml_lane_with_the_state_from_before_the_window(

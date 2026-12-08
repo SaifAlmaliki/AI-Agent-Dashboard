@@ -32,7 +32,11 @@ class DerivedStore(Protocol):
 
     async def stops(
         self, stacker: int | None, start: datetime, end: datetime, include_short: bool, limit: int
-    ) -> list[Stop]: ...
+    ) -> list[Stop]:
+        """Newest first, the stops that *started* in `[start, end)` (unlike `incidents` and
+        `anomalies`, which also return those still running into the window: the detector's replay
+        deletes and re-derives by start time)."""
+        ...
 
     async def stops_for_incident(self, incident_id: UUID) -> list[Stop]: ...
 
@@ -58,7 +62,11 @@ class DerivedStore(Protocol):
         end: datetime,
         limit: int,
         tags: list[str] | None = None,
-    ) -> list[Anomaly]: ...
+        oldest_first: bool = False,
+    ) -> list[Anomaly]:
+        """Newest first, or oldest first with `oldest_first` (then `limit` keeps the start of the
+        window)."""
+        ...
 
     async def latest_stop_start(self, stacker: int) -> datetime | None: ...
 

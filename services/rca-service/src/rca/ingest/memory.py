@@ -5,7 +5,7 @@ from datetime import datetime
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
 from rca.core.template import IgnoreSpec, StackerTemplate
 from rca.ingest.store import (
-    EPOCH,
+    LATEST_POINT_LOOKBACK,
     Series,
     StateInputs,
     StateTags,
@@ -112,6 +112,7 @@ class InMemoryStore:
         station: str | None = None,
         text: str | None = None,
         exclude: IgnoreSpec | None = None,
+        oldest_first: bool = False,
     ) -> list[AlarmEvent]:
         needle = None if text is None else text.lower()
         rows = [
@@ -123,7 +124,7 @@ class InMemoryStore:
             and (needle is None or needle in a.text.lower())
         ]
         rows.sort(key=lambda a: (a.alert_number, a.event_id, a.state))
-        rows.sort(key=lambda a: a.timestamp, reverse=True)
+        rows.sort(key=lambda a: a.timestamp, reverse=not oldest_first)
         return rows[:limit]
 
     async def alarm_counts_per_stacker(
@@ -245,7 +246,7 @@ class InMemoryStore:
         tags: list[str],
         start: datetime,
         end: datetime,
-        limit: int = 10_000,
+        limit: int | None = 10_000,
     ) -> list[TagPoint]:
         wanted = set(tags)
         found = [
@@ -260,7 +261,7 @@ class InMemoryStore:
     ) -> TagPoint | None:
         found = [
             p
-            for p in self._points_between(EPOCH, before)
+            for p in self._points_between(before - LATEST_POINT_LOOKBACK, before)
             if p.tag == tag and under_prefix(p.asset_path, asset_prefix)
         ]
         if not found:
