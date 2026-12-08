@@ -2,14 +2,15 @@ import math
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime
 
-from rca.api.deps import RuntimeDep
+from rca.api.deps import RuntimeDep, require
 from rca.api.routers.tags import clean_asset
+from rca.core.permissions import Permission
 from rca.ingest.store import Series
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require(Permission.PLANT_READ))])
 
 MAX_TAGS = 10
 MAX_BUCKETS = 5000

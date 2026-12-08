@@ -56,6 +56,16 @@ async def test_acquire_takes_the_advisory_lock_on_a_dedicated_autocommit_connect
     assert not conn.closed
 
 
+async def test_a_given_key_is_locked_and_released_instead_of_the_detect_key():
+    conn = FakeConnection()
+    lock = WriterLock(FakeEngine(conn), key=42)
+
+    await lock.acquire()
+    await lock.release()
+
+    assert [params for _, params in conn.statements] == [{"key": 42}, {"key": 42}]
+
+
 async def test_acquire_gives_the_connection_back_when_the_lock_is_taken():
     conn = FakeConnection(free=False)
     lock = WriterLock(FakeEngine(conn))

@@ -33,8 +33,9 @@ class WriterLock:
     """A session-level Postgres advisory lock on a dedicated connection. The server drops the lock
     when that connection ends, so `check()` failing means the lock is gone."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, key: int = DETECT_LOCK_KEY) -> None:
         self._engine = engine
+        self._key = key
         self._conn: AsyncConnection | None = None
 
     async def acquire(self) -> bool:
@@ -42,9 +43,7 @@ class WriterLock:
         try:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
             held = (
-                await conn.execute(
-                    text("SELECT pg_try_advisory_lock(:key)"), {"key": DETECT_LOCK_KEY}
-                )
+                await conn.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": self._key})
             ).scalar()
         except BaseException:
             await conn.close()
@@ -68,7 +67,7 @@ class WriterLock:
         if conn is None:
             return
         try:
-            await conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": DETECT_LOCK_KEY})
+            await conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": self._key})
         except Exception as exc:
             log.warning("lock_release_failed", error=repr(exc))  # a dead connection has lost it
         finally:

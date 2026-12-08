@@ -1,10 +1,11 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
-from rca.api.deps import RuntimeDep
+from rca.api.deps import RuntimeDep, require
 from rca.api.schemas import AssetOverview, StackerDetail, StackerSummary, StationSummary
+from rca.core.permissions import Permission
 from rca.ingest.store import under_prefix
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require(Permission.PLANT_READ))])
 
 
 @router.get("/assets")

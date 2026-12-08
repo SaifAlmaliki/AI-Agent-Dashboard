@@ -1,16 +1,17 @@
 from typing import Annotated, Literal
 
 import structlog
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime
 
-from rca.api.deps import RuntimeDep
+from rca.api.deps import RuntimeDep, require
 from rca.api.schemas import JournalAlarm, StackerAlarmCount
 from rca.api.windows import JournalHours, StackerFilter, window_before
+from rca.core.permissions import Permission
 from rca.ingest.store import MICROSECOND, TopAlarm
 
 log = structlog.get_logger()
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require(Permission.PLANT_READ))])
 
 MAX_TIED_ROWS = 10_000
 

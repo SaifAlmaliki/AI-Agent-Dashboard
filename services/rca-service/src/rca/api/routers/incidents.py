@@ -3,17 +3,19 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from rca.api.deps import PrincipalDep, RuntimeDep
+from rca.api.deps import RuntimeDep, require
 from rca.api.schemas import DismissRequest, IncidentDetail
 from rca.api.windows import Hours, StackerFilter, resolve_window
+from rca.core.auth import Principal
 from rca.core.models import Incident, IncidentEvent, IncidentStatus
+from rca.core.permissions import Permission
 from rca.detect.timeline import build_timeline, timeline_window
 from rca.ingest.derived import AlreadyDismissed, IncidentNotFound
 from rca.ingest.hub import to_stream_message
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require(Permission.INCIDENTS_READ))])
 
 DETAIL_ANOMALY_LIMIT = 1000
 DETAIL_ALARM_LIMIT = 5000
@@ -102,7 +104,10 @@ async def get_incident(
     responses={**NOT_FOUND, 409: {"description": "Already dismissed"}},
 )
 async def dismiss_incident(
-    id: UUID, body: DismissRequest, runtime: RuntimeDep, principal: PrincipalDep
+    id: UUID,
+    body: DismissRequest,
+    runtime: RuntimeDep,
+    principal: Annotated[Principal, Depends(require(Permission.INCIDENTS_DISMISS))],
 ) -> Incident:
     """The API's only write. rca-detect keeps a dismissal when it updates the incident."""
     try:

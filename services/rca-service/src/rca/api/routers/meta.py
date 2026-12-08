@@ -1,10 +1,11 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from rca import __version__
-from rca.api.deps import RuntimeDep
+from rca.api.deps import RuntimeDep, require
 from rca.api.schemas import Meta
+from rca.core.permissions import Permission
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require(Permission.PLANT_READ))])
 
 
 @router.get("/meta")

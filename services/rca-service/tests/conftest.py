@@ -7,10 +7,12 @@ import httpx
 import pytest
 import structlog
 from fastapi import FastAPI
+from tests.helpers import StaticPrincipals
 
 from rca.api.app import create_app
 from rca.core.auth import Principal, sign_token
 from rca.core.clock import SourceClock
+from rca.core.permissions import ROLES
 from rca.core.settings import Settings
 from rca.core.template import StackerTemplate, load_template
 from rca.detect.state import StateTracker
@@ -81,6 +83,32 @@ def token(test_settings: Settings) -> str:
 @pytest.fixture
 def auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+def session_principal(role: str = "operator", **overrides) -> Principal:
+    fields = {
+        "sub": f"user-{role}",
+        "name": f"Test {role}",
+        "role": role,
+        "kind": "session",
+        "email": f"{role}@example.com",
+        **overrides,
+    }
+    return Principal(**fields)
+
+
+def session_token(role: str = "operator") -> str:
+    return f"session-token-{role}"
+
+
+@pytest.fixture
+def session_auth() -> Callable[..., dict[str, str]]:
+    """`session_auth("admin")` → headers for the fake session token of that role."""
+
+    def headers(role: str = "operator") -> dict[str, str]:
+        return {"Authorization": f"Bearer {session_token(role)}"}
+
+    return headers
 
 
 class FakeBus:
@@ -161,6 +189,9 @@ def build_app(
             "derived": derived,
             "bus_source": bus,
             "template": template,
+            "principals": StaticPrincipals(
+                {session_token(role): session_principal(role) for role in ROLES}
+            ),
             **overrides,
         }
         return create_app(settings or test_settings, **kwargs)

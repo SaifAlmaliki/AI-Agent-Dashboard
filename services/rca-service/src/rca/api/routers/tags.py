@@ -1,11 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from rca.api.deps import RuntimeDep
+from rca.api.deps import RuntimeDep, require
+from rca.core.permissions import Permission
 from rca.ingest.store import TagInfo
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require(Permission.PLANT_READ))])
 
 
 def clean_asset(asset: str) -> str:

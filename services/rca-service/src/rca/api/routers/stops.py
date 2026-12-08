@@ -1,12 +1,13 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
-from rca.api.deps import RuntimeDep
+from rca.api.deps import RuntimeDep, require
 from rca.api.windows import Hours, StackerFilter, resolve_window
 from rca.core.models import Stop
+from rca.core.permissions import Permission
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require(Permission.INCIDENTS_READ))])
 
 
 @router.get("/stops")
