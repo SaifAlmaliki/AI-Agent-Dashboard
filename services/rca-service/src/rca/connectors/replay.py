@@ -20,6 +20,7 @@ import structlog
 
 from rca.core.local_only import require_local_broker
 from rca.core.settings import Settings, get_settings
+from rca.workers.runtime import use_windows_selector_loop
 
 DEFAULT_SOURCE_LIKE = "de.sz.cp:1.stacking:%"
 BATCH_SIZE = 10_000
@@ -174,8 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{rows} rows written to {args.out}")
         return 0
 
-    if sys.platform == "win32":
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    use_windows_selector_loop()
     try:
         sent = asyncio.run(_play_cli(args))
     except KeyboardInterrupt:

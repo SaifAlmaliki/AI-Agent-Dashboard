@@ -1,6 +1,4 @@
 import asyncio
-import sys
-import warnings
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,12 +16,9 @@ from rca.core.template import StackerTemplate, load_template
 from rca.detect.state import StateTracker
 from rca.ingest.derived_memory import InMemoryDerivedStore
 from rca.ingest.memory import InMemoryStore
+from rca.workers.runtime import use_windows_selector_loop
 
-if sys.platform == "win32":
-    with warnings.catch_warnings():
-        # deprecated for removal in 3.16; aiomqtt still needs the selector loop on Windows
-        warnings.simplefilter("ignore", DeprecationWarning)
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+use_windows_selector_loop()  # aiomqtt needs the selector loop on Windows, with its send fix
 
 ROOT = Path(__file__).resolve().parents[1]
 _END = object()

@@ -327,6 +327,10 @@ Integration tests need Docker services and these variables (skipped when unset):
 
 With all three set, `uv run pytest -q` runs 819 tests and skips 1 (the simulator test); without them it skips 4. `uv run pytest -m integration -q` runs 78 and skips 1 without the simulator. The test builders are in `tests/fixtures/builders.py`. Store, API and detection tests use **one fixed epoch** (`T0`, 2026-11-19 12:00 UTC), the date of the replay, not the wall clock. The retention job compares data with its source clock, so a test that starts a retention run with a wall-clock "now" on that data deletes it: pass the clock explicitly (the existing retention tests do).
 
+### Running the Python processes natively on Windows
+
+The compose stack (Linux containers) is the supported way to run rca. If you start a worker or the replay tool directly on a Windows host, they use asyncio's selector event loop (aiomqtt needs it). CPython's selector socket transport has no `sendmsg` there and, in the versions checked (3.13 and 3.14), silently drops a buffer when the socket is full (`_write_send` removes it from its queue before `send()` succeeds; fixed in 3.15). A large database write (asyncpg `executemany`) could lose whole rows without an error. `rca.workers.runtime.use_windows_selector_loop()` therefore replaces that one method, but only when its source is the one that was checked (CPython 3.13.1 and 3.14.6); on any other version it logs `selector_send_fix_skipped` and leaves the loop alone, so check the log after upgrading Python. The tests use the same function (`tests/conftest.py`).
+
 ## Troubleshooting
 
 - **`error during connect` / `The system cannot find the file specified` from docker**: Docker Desktop is not running. Start it and wait until it says "running".

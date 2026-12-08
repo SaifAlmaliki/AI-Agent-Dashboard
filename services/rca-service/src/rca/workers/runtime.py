@@ -2,9 +2,14 @@
 task supervision, a lazily opened bus publisher, the periodic stats log and the entrypoint."""
 
 import asyncio
+import hashlib
+import inspect
 import signal
+import socket
 import sys
+import textwrap
 import warnings
+from asyncio import selector_events
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any, NoReturn, Protocol
@@ -213,13 +218,102 @@ async def run_until_signalled(coro: Coroutine[Any, Any, Any]) -> None:
         pass
 
 
+def use_windows_selector_loop() -> None:
+    """On Windows: the selector event loop (aiomqtt needs add_reader/add_writer, which the proactor
+    loop lacks), with the send fix for its socket transport. Does nothing elsewhere. Every Windows
+    entrypoint (workers, replay tool, tests) calls this one function."""
+    if sys.platform != "win32":
+        return
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)  # removed in 3.16, still needed
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    install_selector_send_fix()
+
+
+# CPython bug: without `socket.sendmsg` (Windows) the selector socket transport sends through
+# `_write_send`, which takes the first buffer out of its queue BEFORE `send()`; when `send()` raises
+# BlockingIOError (socket buffer full) the buffer is dropped. `writelines` calls it at once, so a
+# write bigger than the socket buffer (asyncpg executemany sends 32 KB packets) silently loses
+# whole protocol messages. Fixed upstream in 3.15; replaced here only where the source is the
+# one checked: sha256 of the dedented source of `_write_send` on CPython 3.13.1 and 3.14.6.
+_BUGGY_SEND_SOURCES = {"36c3897e6479e0380b741f5c9be741bf856ff15c65d7ff811bd0ea850b1baae0"}
+_FIXED_SEND_SOURCES = {"bff3796bef137a0d5866dbe730c264251729cda95e63d9620da1273d693ca55e"}  # 3.15
+STOCK_WRITE_SEND: Callable[..., None] | None = None  # the replaced function, once installed
+
+
+def _source_hash(function: Callable[..., Any]) -> str | None:
+    try:
+        source = textwrap.dedent(inspect.getsource(function)).replace("\r\n", "\n")
+    except (OSError, TypeError):
+        return None
+    return hashlib.sha256(source.encode()).hexdigest()
+
+
+def _write_send_keeping_the_buffer(self) -> None:
+    """`_SelectorSocketTransport._write_send` that takes a buffer out of the queue only after
+    `send()` took it (the rest of a partly sent one stays at the head)."""
+    assert self._buffer, "Data should not be empty"
+    if self._conn_lost:
+        return
+    try:
+        buffer = self._buffer[0]
+        n = self._sock.send(buffer)
+        if n == len(buffer):
+            self._buffer.popleft()
+        else:
+            self._buffer[0] = buffer[n:]  # not all data was written
+    except (BlockingIOError, InterruptedError):
+        pass
+    except (SystemExit, KeyboardInterrupt):
+        raise
+    except BaseException as exc:
+        self._loop._remove_writer(self._sock_fd)
+        self._buffer.clear()
+        self._fatal_error(exc, "Fatal write error on socket transport")
+        if self._empty_waiter is not None:
+            self._empty_waiter.set_exception(exc)
+    else:
+        self._maybe_resume_protocol()  # may append to the buffer
+        if not self._buffer:
+            self._loop._remove_writer(self._sock_fd)
+            if self._empty_waiter is not None:
+                self._empty_waiter.set_result(None)
+            if self._closing:
+                self._call_connection_lost(None)
+            elif self._eof:
+                self._sock.shutdown(socket.SHUT_WR)
+
+
+def install_selector_send_fix(transport: type | None = None) -> bool:
+    """Replaces `_write_send` of the selector socket transport (or of `transport`, for tests) with
+    `_write_send_keeping_the_buffer` when its source is the checked, buggy one. Returns whether
+    the fix is in place; an unknown source is left alone with a warning (a known fixed one
+    silently)."""
+    global STOCK_WRITE_SEND
+    cls = transport or selector_events._SelectorSocketTransport
+    current = getattr(cls, "_write_send", None)
+    if current is _write_send_keeping_the_buffer:
+        return True
+    digest = _source_hash(current) if current is not None else None
+    if digest in _FIXED_SEND_SOURCES:
+        return False
+    if digest not in _BUGGY_SEND_SOURCES:
+        log.warning(
+            "selector_send_fix_skipped",
+            python=sys.version.split()[0],
+            reason="_write_send is not the source the fix was checked against",
+        )
+        return False
+    if cls is selector_events._SelectorSocketTransport:
+        STOCK_WRITE_SEND = current
+    cls._write_send = _write_send_keeping_the_buffer
+    return True
+
+
 def run_main(run: Callable[[Settings], Coroutine[Any, Any, int | None]]) -> NoReturn:
     """Entrypoint: selector loop on Windows (aiomqtt needs add_reader/add_writer, which the
     proactor loop lacks), settings, logging, then `run(settings)`; its result is the exit code."""
-    if sys.platform == "win32":
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    use_windows_selector_loop()
     settings = get_settings()
     configure_logging(settings.LOG_LEVEL)
     try:
