@@ -109,6 +109,7 @@ Every event is tagged with its source, and `/v1/meta` reports `source_mode`.
 - Playback speed: `REPLAY_SPEED` (default `10`) from the shell or the root `.env`, for example `$env:REPLAY_SPEED=30; docker compose --profile replay up -d replay` or `make replay SPEED=30`. The pause between two messages is capped at 5 s.
 - Another CSV file name: `REPLAY_CSV` (default `_Clone__MAA_Query.csv`, looked up in `nov 19 all signals/`).
 - "Now" in replay mode is the latest ingested event time, so the UI shows the 2026-11-19 data as current.
+- The recording covers 19 Nov 2026 06:11 to 12:23 UTC (720,776 messages, not a whole day). At 10x the replay takes about 50 minutes and then exits (`replay_done`). The source clock stops at 12:23:44, so an incident that was open at that point stays open until new data arrives.
 - Replay refuses to publish unless `TWIN_SOURCE_MODE=replay` and `REPLAY_BROKER_HOST` is a local broker (`mosquitto`, `localhost`, `127.0.0.1`, `::1`); it also refuses a host equal to `MQTT_LIVE_HOST`. The internal bus publisher has the same local-only rule for `BUS_HOST`. To use another host on purpose (a lab broker, never the plant), set `TWIN_ALLOW_NONLOCAL_BUS=1` in the process environment; it is not read from `.env`.
 - Stop it with `docker compose --profile replay stop replay`. To replay from the start, stop rca-detect and rca-api (they keep state in memory, and rca-detect would write into the tables while you empty them), empty only the plant tables, then start them again and run the script:
 
@@ -148,6 +149,22 @@ instance, or a recompute, cannot write at the same time. If it loses the lock co
   (same first stop, so same id) or dropped (their events are gone). While rca-detect runs it prints
   `stop rca-detect first (docker compose stop rca-detect)` and exits with code 2. Nothing is published on the bus, so
   restart rca-api afterwards if the UI should show the new rows at once.
+- **Live and recompute can differ at the edges.** Recompute reads the stored events in event-time order; the live path
+  processes them in arrival order. On the 19 Nov replay a recompute gave the same 52 stops, 33 long stops, 10 incidents and
+  96 anomalies as the live run, but one incident id and two anomaly ids differed (see the Phase 2 report). Recompute itself is
+  repeatable: two runs give identical rows.
+
+### Check a replay
+
+After a full replay (stop `rca-detect` first for the recompute; the counts work any time):
+
+```powershell
+docker compose exec -T db psql -U postgres -d blyzk -c "SELECT count(*) AS stops, count(*) FILTER (WHERE NOT short) AS long_stops, count(*) FILTER (WHERE data_gap) AS gaps FROM twin.stops WHERE stacker = 7"
+docker compose exec -T db psql -U postgres -d blyzk -c "SELECT count(*), count(*) FILTER (WHERE status = 'open') AS open FROM twin.incidents WHERE stacker = 7"
+docker compose exec -T db psql -U postgres -d blyzk -c "SELECT detector, count(*) FROM twin.anomalies GROUP BY 1"
+```
+
+Expected for the 19 Nov recording: 51 stops +-2, 32 long stops +-2, at most 32 incidents (design section 8). The last run gave 52, 33 and 10.
 
 ## Environment variables
 
@@ -302,6 +319,7 @@ Integration tests need Docker services and these variables (skipped when unset):
 - **`password authentication failed for user "twin_app"` (or `blyzk_owner`)**: the volume was created with an older password, or the password differs between `db.env` and `twin-app.env` / `migrate.env`. See the note under "What runs".
 - **`/v1/assets` shows everything `unconfirmed`**: the replay has not reached those stackers yet, or no PackML message arrived within 300 s of source time. Wait, or raise `REPLAY_SPEED`. Check `docker compose logs ingest-mqtt` for the `ingest_stats` lines (`received`, `skipped`, `written`).
 - **Incidents stay empty or stop growing**: check `docker logs --tail 50 ai-agentic-dashboard-rca-detect-1`. `detect_started` is logged first, then `detect_caught_up`, then `detect_stats` every 60 s (`received`, `fed`, `duplicates`, `skipped`, `written`, `write_dropped`). A `detect_task_died` line means the worker exited and Docker restarts it.
+- **`scripts\dev-replay.ps1` stops with `NativeCommandError` right after "Image ... Building"**: you redirected its output with `2>&1` in Windows PowerShell 5, which turns docker's progress lines (stderr) into errors. Run the script without a redirect.
 - **`docker compose logs` seems to hang** on Windows PowerShell: use `docker logs --tail 50 <container>` instead.
 - **Replay: `refusing to replay`**: `TWIN_SOURCE_MODE` is not `replay`, or `REPLAY_BROKER_HOST` is not a local broker (or equals `MQTT_LIVE_HOST`).
 - **Replay: `prepare` fails or takes very long**: it reads the whole 5 GB CSV. It needs about 4 GB of free memory and disk space for temporary files next to the Parquet file.

@@ -20,9 +20,10 @@ that update on a schedule.
 
 The Plant pages show the stacking area (OP100, stackers 1 to 32) of a battery factory and let you look into one pilot
 stacker (7). A Python service (`services/rca-service`) reads the plant's MQTT stream (and optionally OPC UA), keeps the time
-series in TimescaleDB and tells the app which stackers run, stop or wait. It is **read-only**: nothing is ever written to
-the plant. Until the real broker is connected, a replay of recorded data from 19 Nov 2026 feeds it, and the pages say
-"Replay" in a badge.
+series in TimescaleDB and tells the app which stackers run, stop or wait. A second worker, `rca-detect`, writes the stop log,
+incidents (a stop of 30 s or more, stops within 2 minutes merged) and anomalies of the pilot stacker. The service is
+**read-only towards the plant**: nothing is ever written to it. Until the real broker is connected, a replay of recorded data
+from 19 Nov 2026 feeds it, and the pages say "Replay" in a badge.
 
 Start the stack (Docker Desktop must be running; it needs the git-ignored CSV export in `nov 19 all signals/` for the replay):
 
@@ -33,12 +34,16 @@ npm run dev                     # RCA_API_URL, RCA_WS_PUBLIC_URL, RCA_SHARED_SEC
 
 Pages (sign in first, then use the sidebar group **Plant**):
 
-- `/dashboard/plant`: overview with a tile per stacker, alarm reports per stacker and the top five alarms of stacker 7.
-- `/dashboard/plant/stackers/7`: status, active alarms and the live values of each station.
-- `/dashboard/plant/trends`: live multi-tag trend chart (up to 10 tags, 15 min / 1 h / 6 h).
+- `/dashboard/plant`: overview with a tile per stacker, alarm reports per stacker and the top five alarms of stacker 7. A red **PRIORITY STOP** banner appears while a pilot stacker has an open incident, and "Detection paused" when `rca-detect` has been silent for 5 minutes.
+- `/dashboard/plant/stackers/7`: status, active alarms, the live values of each station and the five latest incidents.
+- `/dashboard/plant/incidents`: incident list (filter by status, stacker and 24 h / 7 d / 30 d). One incident page shows the timeline (PackML states, alarms, anomalies, stops), the stops and the anomalies; **Dismiss** takes a reason (1 to 500 characters) and is kept with who and when.
+- `/dashboard/plant/alarms`: alarm journal with filters (scope, station, type, text), "Show ignored" and "Load older".
+- `/dashboard/plant/trends`: live multi-tag trend chart (up to 10 tags, 15 min / 1 h / 6 h) with anomaly bands; an anomaly link from an incident opens it on the incident's fixed time window.
+
+Reset only the plant data with the steps in the service README (stop `rca-detect` and `rca-api`, `TRUNCATE`, start them); never `docker compose down -v`, which also deletes the app data. Raw data, stops, incidents and anomalies older than `RETENTION_DAYS` (30, source time) are removed by `rca-detect` every hour.
 
 Setup of the secrets, the replay, the real broker and OPC UA: [services/rca-service/README.md](services/rca-service/README.md).
-Design: [docs/rca/PLAN.md](docs/rca/PLAN.md). Phase 1 results: [docs/rca/phase-1-report.md](docs/rca/phase-1-report.md).
+Design: [docs/rca/PLAN.md](docs/rca/PLAN.md). Phase 1 results: [docs/rca/phase-1-report.md](docs/rca/phase-1-report.md). Phase 2 results: [docs/rca/phase-2-report.md](docs/rca/phase-2-report.md).
 
 ## Tech stack
 
