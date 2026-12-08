@@ -46,7 +46,10 @@ from rca.workers.detect_replay import (
 )
 from rca.workers.runtime import (
     BUS_REOPEN_S,
+    DRAIN_TIMEOUT_S,
     MAX_QUEUED_BATCHES,
+    QUEUE_END,
+    WRITE_TIMEOUT_S,
     BusSink,
     PublisherFactory,
     Sleep,
@@ -54,15 +57,13 @@ from rca.workers.runtime import (
     log_stats_every,
     run_main,
     run_until_signalled,
+    shut_down,
     write_with_retry,
 )
 
 DISMISSAL_LOOKBACK = timedelta(days=1)
 GAP_RETRY_S = 5.0
 FEED_CHUNK = 1000
-DRAIN_TIMEOUT_S = 10.0
-WRITE_TIMEOUT_S = 10.0
-_END = object()
 
 log = structlog.get_logger()
 
@@ -241,14 +242,13 @@ class DetectWorker:
             ]
             await asyncio.Event().wait()  # until cancelled: by a dead task or a shutdown signal
         finally:
-            self._supervisor.draining = True
-            for task in (stats, *others):
-                task.cancel()
-            self._queue.put_nowait(_END)
-            _, pending = await asyncio.wait([writer], timeout=self._drain_timeout_s)
-            for task in pending:
-                task.cancel()
-            await asyncio.gather(stats, writer, *others, return_exceptions=True)
+            await shut_down(
+                self._supervisor,
+                helpers=[stats, *others],
+                drain=[writer],
+                finish=lambda: self._queue.put_nowait(QUEUE_END),
+                drain_timeout_s=self._drain_timeout_s,
+            )
             await self._sink.close()
             log.info("detect_stopped", **self.stats)
 
@@ -396,7 +396,7 @@ class DetectWorker:
         self._queue.put_nowait(changes)
 
     async def _write_loop(self) -> None:
-        while (changes := await self._queue.get()) is not _END:
+        while (changes := await self._queue.get()) is not QUEUE_END:
             await self._write_changes(changes)
 
     async def _guard(self, op: Callable[[], Awaitable[Any]], what: str) -> bool:

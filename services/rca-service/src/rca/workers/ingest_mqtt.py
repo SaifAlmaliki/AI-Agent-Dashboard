@@ -16,7 +16,10 @@ from rca.ingest.store import TimeSeriesStore
 from rca.ingest.timescale import TimescaleStore
 from rca.workers.runtime import (
     BUS_REOPEN_S,
+    DRAIN_TIMEOUT_S,
     MAX_QUEUED_BATCHES,
+    QUEUE_END,
+    WRITE_TIMEOUT_S,
     BusSink,
     PublisherFactory,
     Sleep,
@@ -24,15 +27,13 @@ from rca.workers.runtime import (
     log_stats_every,
     run_main,
     run_until_signalled,
+    shut_down,
     write_with_retry,
 )
 
 STATS_INTERVAL_S = 60.0
-DRAIN_TIMEOUT_S = 10.0
-WRITE_TIMEOUT_S = 10.0
 
 log = structlog.get_logger()
-_END = object()
 
 
 class IngestTaskDied(RuntimeError):
@@ -115,17 +116,19 @@ class IngestWorker:
                 async for item in self._source:
                     self._handle(item)
             finally:
-                self._supervisor.draining = True
-                for helper in helpers:
-                    helper.cancel()
-                self._flush()
-                self._write_queue.put_nowait(_END)
-                self._bus_queue.put_nowait(_END)
-                _, pending = await asyncio.wait(tasks, timeout=self._drain_timeout_s)
-                for task in pending:
-                    task.cancel()
-                await asyncio.gather(*tasks, *helpers, return_exceptions=True)
+                await shut_down(
+                    self._supervisor,
+                    helpers=helpers,
+                    drain=tasks,
+                    finish=self._finish,
+                    drain_timeout_s=self._drain_timeout_s,
+                )
                 log.info("ingest_stopped", **self.stats)
+
+    def _finish(self) -> None:
+        self._flush()
+        self._write_queue.put_nowait(QUEUE_END)
+        self._bus_queue.put_nowait(QUEUE_END)
 
     def _handle(self, item: Any) -> None:
         self._received += 1
@@ -166,7 +169,7 @@ class IngestWorker:
                 self._flush()
 
     async def _write_loop(self) -> None:
-        while (batch := await self._write_queue.get()) is not _END:
+        while (batch := await self._write_queue.get()) is not QUEUE_END:
             written = await write_with_retry(
                 lambda batch=batch: self._store.write(batch),
                 sleep=self._sleep,
@@ -180,7 +183,7 @@ class IngestWorker:
 
     async def _bus_loop(self) -> None:
         try:
-            while (batch := await self._bus_queue.get()) is not _END:
+            while (batch := await self._bus_queue.get()) is not QUEUE_END:
                 await self._sink.send(batch)
         finally:
             await self._sink.close()

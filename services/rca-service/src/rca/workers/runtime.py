@@ -19,6 +19,9 @@ from rca.core.settings import Settings, get_settings
 WRITE_RETRY_DELAYS_S = (0.5, 1.0, 2.0)
 BUS_REOPEN_S = 5.0
 MAX_QUEUED_BATCHES = 1000
+DRAIN_TIMEOUT_S = 10.0
+WRITE_TIMEOUT_S = 10.0
+QUEUE_END = object()  # put on a work queue to tell its consumer to finish
 
 log = structlog.get_logger()
 Sleep = Callable[[float], Awaitable[None]]
@@ -93,6 +96,28 @@ class Supervisor:
         self._fatal = exc
         if self._main is not None:
             self._main.cancel()
+
+
+async def shut_down(
+    supervisor: Supervisor,
+    *,
+    helpers: Sequence[asyncio.Task[Any]],
+    drain: Sequence[asyncio.Task[Any]],
+    finish: Callable[[], None],
+    drain_timeout_s: float = DRAIN_TIMEOUT_S,
+) -> None:
+    """The orderly end of a worker's run loop: tasks that die from now on are not fatal, `helpers`
+    are cancelled, `finish` hands what is buffered to the queues (ending them with `QUEUE_END`),
+    and the `drain` tasks get `drain_timeout_s` to work the queues off before they are cancelled
+    too. Returns when every task is done."""
+    supervisor.draining = True
+    for task in helpers:
+        task.cancel()
+    finish()
+    _, pending = await asyncio.wait(drain, timeout=drain_timeout_s)
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*drain, *helpers, return_exceptions=True)
 
 
 class Publisher(Protocol):

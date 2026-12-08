@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from structlog.testing import capture_logs
 
-from rca.workers.runtime import Supervisor, write_with_retry
+from rca.workers.runtime import QUEUE_END, Supervisor, shut_down, write_with_retry
 
 
 class Died(RuntimeError):
@@ -98,3 +98,40 @@ async def test_a_task_that_dies_while_draining_is_logged_but_not_fatal():
             await asyncio.sleep(0)
 
     assert [e["event"] for e in logs] == ["demo_task_died"]
+
+
+async def test_shut_down_cancels_helpers_lets_the_drained_tasks_finish_and_stops_draining_alarms():
+    supervisor = Supervisor("demo", Died)
+    queue: asyncio.Queue = asyncio.Queue()
+    written: list[int] = []
+
+    async def writer() -> None:
+        while (item := await queue.get()) is not QUEUE_END:
+            written.append(item)
+
+    async def helper() -> None:
+        await asyncio.Event().wait()
+
+    queue.put_nowait(1)
+    drain = [asyncio.create_task(writer())]
+    helpers = [asyncio.create_task(helper())]
+
+    await shut_down(
+        supervisor, helpers=helpers, drain=drain, finish=lambda: queue.put_nowait(QUEUE_END)
+    )
+
+    assert written == [1] and supervisor.draining
+    assert helpers[0].cancelled() and drain[0].done() and not drain[0].cancelled()
+
+
+async def test_shut_down_cancels_a_drained_task_that_does_not_finish_in_time():
+    supervisor = Supervisor("demo", Died)
+
+    async def stuck() -> None:
+        await asyncio.Event().wait()
+
+    drain = [asyncio.create_task(stuck())]
+
+    await shut_down(supervisor, helpers=[], drain=drain, finish=lambda: None, drain_timeout_s=0.01)
+
+    assert drain[0].cancelled()
