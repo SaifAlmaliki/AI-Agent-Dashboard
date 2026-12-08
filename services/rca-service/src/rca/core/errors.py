@@ -1,9 +1,12 @@
 """One error body for every non-2xx: `{"detail": "<human message>", "code": "<machine_code>"}`."""
 
+import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+log = structlog.get_logger()
 
 STATUS_CODES = {
     400: "bad_request",
@@ -93,7 +96,15 @@ async def _validation_error(_request: Request, _exc: RequestValidationError) -> 
     return _body(INVALID_REQUEST, STATUS_CODES[422], 422)
 
 
+async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
+    # Starlette's server middleware answers with this body, then re-raises so the server also
+    # logs the traceback; the client never sees it
+    log.error("unhandled_error", error=repr(exc), path=request.url.path)
+    return _body("Something went wrong.", "internal", 500)
+
+
 def install_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(Exception, _unhandled)
     app.add_exception_handler(DomainError, _domain_error)
     app.add_exception_handler(StarletteHTTPException, _http_exception)
     app.add_exception_handler(RequestValidationError, _validation_error)

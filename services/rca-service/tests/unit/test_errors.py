@@ -1,6 +1,7 @@
 import httpx
 import pytest
 from fastapi import FastAPI, HTTPException, Query
+from structlog.testing import capture_logs
 
 from rca.core.errors import (
     STATUS_CODES,
@@ -46,6 +47,10 @@ def make_app() -> FastAPI:
     @app.get("/typed")
     async def typed(n: int = Query()):
         return n
+
+    @app.get("/boom")
+    async def boom():
+        raise RuntimeError("secret internals")
 
     return app
 
@@ -122,6 +127,19 @@ async def test_validation_error_body(client):
     assert body["code"] == "invalid_request"
     assert isinstance(body["detail"], str)
     assert body == {"detail": "The request isn't valid.", "code": "invalid_request"}
+
+
+async def test_unhandled_error_is_one_generic_body_and_is_logged():
+    # the server middleware re-raises after answering; the client must still get the body
+    transport = httpx.ASGITransport(app=make_app(), raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        with capture_logs() as logs:
+            r = await c.get("/boom")
+    assert r.status_code == 500
+    assert r.json() == {"detail": "Something went wrong.", "code": "internal"}
+    assert "secret" not in r.text and "Traceback" not in r.text
+    assert [(e["event"], e["log_level"]) for e in logs] == [("unhandled_error", "error")]
+    assert "secret internals" in logs[0]["error"]
 
 
 def test_status_codes_table():

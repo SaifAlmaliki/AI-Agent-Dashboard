@@ -29,7 +29,13 @@ def run_token(**overrides) -> str:
 
 def add_routes(app) -> None:
     def who(principal: Principal) -> dict:
-        return {"sub": principal.sub, "role": principal.role, "kind": principal.kind}
+        return {
+            "sub": principal.sub,
+            "role": principal.role,
+            "kind": principal.kind,
+            "taskId": principal.task_id,
+            "agentId": principal.agent_id,
+        }
 
     @app.get("/t/agents")
     async def agents(p: Annotated[Principal, Depends(require(Permission.AGENTS_USE))]):
@@ -66,6 +72,51 @@ async def api(build_app):
         yield c
 
 
+class KindlessPrincipals:
+    """A source that never sets `kind` (or sets the wrong one): the dependency must stamp it."""
+
+    async def for_session(self, token: str) -> Principal | None:
+        if token == "plain-session":
+            return Principal(sub="u1", name="Ada", role="operator")
+        if token == "lying-session":
+            return Principal(sub="u1", name="Ada", role="operator", kind="run", task_id="x")
+        return None
+
+    async def for_run(self, claims) -> Principal | None:
+        return Principal(sub=claims.sub, name="Ada", role="operator")
+
+
+@pytest.fixture
+async def kindless_api(build_app):
+    app = build_app(principals=KindlessPrincipals())
+    add_routes(app)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        yield c
+
+
+async def test_the_dependency_stamps_session_kind_whatever_the_source_says(kindless_api):
+    for token in ("plain-session", "lying-session"):
+        r = await kindless_api.get("/t/agents", headers=bearer(token))
+        assert r.status_code == 200, token
+        assert r.json()["kind"] == "session"
+        assert r.json()["taskId"] is None
+
+
+async def test_the_dependency_stamps_run_kind_and_ids_from_the_verified_claims(kindless_api):
+    token = run_token(agent_id="agent-9", task_id="task-9")
+    refused = await kindless_api.get("/t/agents", headers=bearer(token))
+    assert (refused.status_code, refused.json()["code"]) == (403, "run_not_allowed")
+    allowed = await kindless_api.get("/t/run", headers=bearer(token))
+    assert allowed.status_code == 200
+    assert allowed.json() == {
+        "sub": "user-operator",
+        "role": "operator",
+        "kind": "run",
+        "taskId": "task-9",
+        "agentId": "agent-9",
+    }
+
+
 async def test_missing_bearer_is_401(api):
     r = await api.get("/t/agents")
     assert r.status_code == 401
@@ -81,7 +132,7 @@ async def test_unknown_session_token_is_401(api):
 async def test_session_principal_reaches_a_permitted_route(api, session_auth):
     r = await api.get("/t/agents", headers=session_auth("operator"))
     assert r.status_code == 200
-    assert r.json() == {"sub": "user-operator", "role": "operator", "kind": "session"}
+    assert r.json()["kind"] == "session" and r.json()["sub"] == "user-operator"
 
 
 async def test_operator_cannot_manage_users_but_admin_can(api, session_auth):

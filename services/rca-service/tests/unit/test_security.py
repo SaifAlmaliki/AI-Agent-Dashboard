@@ -1,14 +1,18 @@
 import base64
+import hashlib
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from rca.core.auth import AuthError, Principal, sign_token
+from rca.core import security
+from rca.core.auth import AuthError, Principal, sign_token, verify_token
 from rca.core.security import (
-    DUMMY_PASSWORD_HASH,
     RunClaims,
+    dummy_password_hash,
     generate_password,
     hash_password,
     hash_token,
@@ -54,8 +58,60 @@ def test_hash_format():
 
 
 def test_dummy_hash_is_a_valid_hash_nobody_knows():
-    assert len(DUMMY_PASSWORD_HASH.split("$")) == 6
-    assert verify_password("", DUMMY_PASSWORD_HASH) is False
+    dummy = dummy_password_hash()
+    assert len(dummy.split("$")) == 6
+    assert verify_password("", dummy) is False
+    assert dummy_password_hash() == dummy
+
+
+def test_dummy_hash_is_made_once_and_only_when_first_needed(monkeypatch):
+    made = []
+    monkeypatch.setattr(security, "hash_password", lambda plain: made.append(plain) or "scrypt$x")
+    dummy_password_hash.cache_clear()
+    try:
+        assert made == []
+        assert dummy_password_hash() == dummy_password_hash() == "scrypt$x"
+        assert len(made) == 1
+    finally:
+        dummy_password_hash.cache_clear()
+
+
+def test_importing_security_does_not_hash_anything():
+    code = "import rca.core.security as s; print(s.dummy_password_hash.cache_info().currsize)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "0"
+
+
+def stored_hash(n: int, r: int, p: int, key_bytes: int = 64, *, real: bool = True) -> str:
+    """A hash string with the given parameters; `real=False` skips computing the key."""
+    salt = b"0123456789abcdef"
+    key = b"k" * key_bytes
+    if real:
+        key = hashlib.scrypt(b"pw", salt=salt, n=n, r=r, p=p, maxmem=2**28, dklen=key_bytes)
+    return f"scrypt${n}${r}${p}${b64(salt)}${b64(key)}"
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [(2**17, 1, 1, 64), (2**15, 17, 1, 64), (2**10, 8, 5, 64), (2**10, 1, 1, 129)],
+    ids=["N too large", "r too large", "p too large", "key too long"],
+)
+def test_verify_refuses_parameters_beyond_the_bounds_without_computing(monkeypatch, parameters):
+    monkeypatch.setattr(security, "_scrypt", lambda *a: pytest.fail("scrypt must not run"))
+    assert verify_password("pw", stored_hash(*parameters, real=False)) is False
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [(2**16, 2, 1, 64), (2**10, 16, 4, 64), (2**10, 1, 1, 128), (2**10, 1, 1, 1)],
+)
+def test_verify_accepts_parameters_at_the_bounds(parameters):
+    assert verify_password("pw", stored_hash(*parameters)) is True
+    assert verify_password("other", stored_hash(*parameters)) is False
 
 
 @pytest.mark.parametrize(
@@ -125,7 +181,5 @@ def test_stream_token_is_not_a_run_token():
 
 
 def test_run_token_is_not_a_stream_token():
-    from rca.core.auth import verify_token
-
     with pytest.raises(AuthError):
         verify_token(run_token(), SECRET, now=1_001)

@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
+from functools import cache
 
 from rca.core.auth import AuthError, decode_token, issue_token
 
@@ -15,6 +16,12 @@ SCRYPT_P = 1
 SALT_BYTES = 16
 KEY_BYTES = 64
 MAXMEM = 64 * 1024 * 1024
+# What verify accepts from a stored hash, far above what we make: a damaged row can't make a
+# sign-in cost seconds
+MAX_N = 2**16
+MAX_R = 16
+MAX_P = 4
+MAX_KEY_BYTES = 128
 
 MIN_LENGTH = 8
 MAX_LENGTH = 128
@@ -57,17 +64,22 @@ def verify_password(plain: str, stored: str) -> bool:
             return False
         salt_bytes = base64.b64decode(salt, validate=True)
         expected = base64.b64decode(key, validate=True)
-        if not salt_bytes or not expected:
+        if not salt_bytes or not expected or len(expected) > MAX_KEY_BYTES:
             return False
         params = (_parameter(n), _parameter(r), _parameter(p))
+        if any(value > limit for value, limit in zip(params, (MAX_N, MAX_R, MAX_P), strict=True)):
+            return False
         actual = _scrypt(plain, salt_bytes, *params, len(expected))
     except (ValueError, OverflowError):
         return False
     return hmac.compare_digest(actual, expected)
 
 
-# A valid hash of a random value, so an unknown email costs the same as a wrong password.
-DUMMY_PASSWORD_HASH = hash_password(secrets.token_hex(32))
+@cache
+def dummy_password_hash() -> str:
+    """A valid hash of a random value, so an unknown email costs the same as a wrong password.
+    Made on first use: importing this module costs nothing."""
+    return hash_password(secrets.token_hex(32))
 
 
 def password_problem(plain: str) -> str | None:

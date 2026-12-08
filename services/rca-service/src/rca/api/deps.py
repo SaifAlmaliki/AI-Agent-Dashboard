@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Annotated, Protocol
+from typing import Annotated, ClassVar, Protocol
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -11,7 +11,7 @@ from rca.core.auth import AUDIENCE, AuthError, Principal, unverified_audience, v
 from rca.core.clock import SourceClock
 from rca.core.db import ping_engine
 from rca.core.errors import Forbidden, PasswordChangeRequired, Unauthorized
-from rca.core.permissions import Permission
+from rca.core.permissions import Permission, normalise_role
 from rca.core.security import RUN_AUDIENCE, RunClaims, verify_run_token
 from rca.core.settings import Settings
 from rca.core.template import Scope, StackerTemplate
@@ -114,9 +114,7 @@ class NoPrincipals:
 
 def _legacy_principal(token: str, secret: str) -> Principal:
     principal = verify_token(token, secret)
-    if principal.role == "member":  # until Task 5 removes the role
-        principal = principal.model_copy(update={"role": "operator"})
-    return principal
+    return principal.model_copy(update={"role": normalise_role(principal.role)})
 
 
 async def require_principal(
@@ -128,21 +126,49 @@ async def require_principal(
     token = credentials.credentials
     secret = runtime.settings.RCA_SHARED_SECRET.get_secret_value()
     audience = unverified_audience(token) if token.count(".") == 2 else None
+    # The kind is stamped here from how the bearer was verified, never taken from the source
     try:
         if audience == RUN_AUDIENCE:
-            principal = await runtime.principals.for_run(verify_run_token(token, secret))
+            claims = verify_run_token(token, secret)
+            principal = await runtime.principals.for_run(claims)
+            stamp = {"kind": "run", "task_id": claims.task_id, "agent_id": claims.agent_id}
         elif audience == AUDIENCE:
-            principal = _legacy_principal(token, secret)
+            principal, stamp = _legacy_principal(token, secret), {}
         else:
             principal = await runtime.principals.for_session(token)
+            stamp = {"kind": "session", "task_id": None, "agent_id": None}
     except AuthError:
         principal = None
     if principal is None:
         raise Unauthorized(SIGN_IN_AGAIN)
-    return principal
+    return principal.model_copy(update=stamp)
 
 
 PrincipalDep = Annotated[Principal, Depends(require_principal)]
+
+
+@dataclass(frozen=True, eq=False)
+class Requirement:
+    """What an endpoint needs of its caller, as a dependency that returns the `Principal`.
+    `required_permission=None` means any signed-in user. Tests read the fields to check that
+    every route declares one (`require_marker`)."""
+
+    required_permission: Permission | None = None
+    allow_run: bool = False
+    allow_password_change: bool = False
+    require_marker: ClassVar[bool] = True
+
+    def __call__(self, principal: PrincipalDep) -> Principal:
+        if principal.kind == "run" and not self.allow_run:
+            raise Forbidden("Not available to background runs.", code="run_not_allowed")
+        if principal.must_change_password and not self.allow_password_change:
+            raise PasswordChangeRequired("Change your password first.")
+        permission = self.required_permission
+        if permission is not None and permission not in principal.permissions:
+            raise Forbidden(NO_ACCESS)
+        if principal.kind == "stream" and permission not in LEGACY_STREAM_PERMISSIONS:
+            raise Forbidden(NO_ACCESS)
+        return principal
 
 
 def require(
@@ -150,23 +176,6 @@ def require(
     *,
     allow_run: bool = False,
     allow_password_change: bool = False,
-):
-    """A dependency that returns the `Principal` if it may use this endpoint. Every endpoint
-    declares its need here; `permission=None` means any signed-in user."""
-
-    def dependency(principal: PrincipalDep) -> Principal:
-        if principal.kind == "run" and not allow_run:
-            raise Forbidden("Not available to background runs.", code="run_not_allowed")
-        if principal.must_change_password and not allow_password_change:
-            raise PasswordChangeRequired("Change your password first.")
-        if permission is not None and permission not in principal.permissions:
-            raise Forbidden(NO_ACCESS)
-        if principal.kind == "stream" and permission not in LEGACY_STREAM_PERMISSIONS:
-            raise Forbidden(NO_ACCESS)
-        return principal
-
-    dependency.required_permission = permission
-    dependency.allow_run = allow_run
-    dependency.allow_password_change = allow_password_change
-    dependency.require_marker = True
-    return dependency
+) -> Requirement:
+    """Every endpoint declares its need here: `Depends(require(Permission.AGENTS_USE))`."""
+    return Requirement(permission, allow_run, allow_password_change)
