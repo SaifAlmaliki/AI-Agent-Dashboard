@@ -1,0 +1,177 @@
+import pytest
+from tests.fixtures.derived_rows import (
+    all_incidents,
+    row_counts,
+    run_catch_up,
+    snapshot,
+    stop_events,
+    unstamped,
+)
+from tests.fixtures.stacker_events import at, batch, packml, point, scripted_fault
+
+from rca.core.lock import InMemoryWriterLock
+from rca.detect.pipeline import DerivedChanges
+from rca.ingest.derived_memory import InMemoryDerivedStore
+from rca.workers.detect_replay import RecomputeReport, recompute
+
+# A stop 0..45 with an alarm and an anomaly, a second stop 1000..1060, data until 3000.
+EVENTS = [*scripted_fault(), packml(2, 1000), packml(6, 1060), batch(point("x", 1.0, at(3000)))]
+
+
+async def recompute_range(settings, template, store, start: float, end: float):
+    derived = InMemoryDerivedStore()
+    await recompute(settings, template, store, derived, InMemoryWriterLock(), 7, at(start), at(end))
+    return derived
+
+
+@pytest.mark.parametrize(
+    "end",
+    [30, 50, 1030, 1065],
+    ids=["cuts-a-stop", "just-after-incident-end", "cuts-2nd", "2nd-end"],
+)
+async def test_a_sub_range_comes_out_like_the_same_part_of_a_full_recompute(
+    template, store, replay_settings, end
+):
+    await store.write(EVENTS)
+    full = await recompute_range(replay_settings, template, store, -200, 4000)
+    part = await recompute_range(replay_settings, template, store, -200, end)
+
+    expected = await snapshot(full, before=at(end))
+    assert expected["stops"] and expected["incidents"]
+    assert await snapshot(part) == expected
+    assert {i["status"] for i in expected["incidents"]} == {"resolved"}
+
+
+async def test_catch_up_is_idempotent(template, store, derived):
+    await store.write(scripted_fault())
+
+    first_events = await run_catch_up(template, store, derived)
+    first = await row_counts(derived)
+    [incident] = await all_incidents(derived)
+    second_events = await run_catch_up(template, store, derived)
+
+    assert first_events == second_events > 0
+    assert first[:2] == (1, 1) and first[2] >= 1
+    assert await row_counts(derived) == first
+    assert unstamped(await all_incidents(derived)) == unstamped([incident])
+
+
+async def test_catch_up_without_data_does_nothing(template, store, derived):
+    assert await run_catch_up(template, store, derived) == 0
+    assert await row_counts(derived) == (0, 0, 0)
+
+
+async def test_catch_up_ticks_every_5_seconds_of_event_time(template, store, derived):
+    await store.write([packml(6, -100), packml(2, 0), batch(point("x", 1.0, at(200)))])
+    written: list[DerivedChanges] = []
+
+    async def write(changes: DerivedChanges) -> None:
+        written.append(changes)
+
+    await run_catch_up(template, store, derived, write)
+
+    created = [i for c in written for i in c.incidents]
+    # created by the tick at 30 s and re-emitted every 30 s, not once by the event at 200 s
+    assert [i.downtime_s for i in created] == [30, 60, 90, 120, 150, 180]
+    assert all(i.ended_at is None for i in created)
+
+
+async def test_catch_up_keeps_an_incident_that_started_before_the_replay_window(
+    template, store, derived, replay_settings
+):
+    await store.write(stop_events(26))
+    await recompute(
+        replay_settings, template, store, derived, InMemoryWriterLock(), 7, at(-200), at(3000)
+    )
+    [incident] = await all_incidents(derived)
+    assert incident.stop_count == 26 and incident.started_at == at(0)
+
+    await run_catch_up(template, store, derived)
+
+    # the replay starts at 100 s: without the stored incident, later stops form a second one
+    assert unstamped(await all_incidents(derived)) == unstamped([incident])
+    assert len(await derived.stops_for_incident(incident.id)) == 26
+
+
+async def test_recompute_keeps_dismissals_by_first_stop(template, store, derived, replay_settings):
+    await store.write(scripted_fault())
+    lock = InMemoryWriterLock()
+    first = await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(300))
+    [incident] = await all_incidents(derived)
+    await derived.dismiss(incident.id, "Ada", "sub-1", "false alarm", at(60))
+    dismissed = (await all_incidents(derived))[0]
+
+    report = await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(300))
+
+    [again] = await all_incidents(derived)
+    assert again.id == incident.id and again.status == "dismissed"
+    assert (again.dismissed_by, again.dismiss_reason) == ("Ada", "false alarm")
+    assert again.dismissed_at == dismissed.dismissed_at
+    assert (first.stops, first.incidents) == (1, 1) and first.anomalies >= 1
+    assert report == RecomputeReport(1, 0, 1, first.anomalies, 1, 0)
+    assert (report.dismissals_kept, report.dismissals_dropped) == (1, 0)
+    assert not lock.held
+
+
+async def test_recompute_does_not_split_a_dismissed_incident_in_two(
+    template, store, derived, replay_settings
+):
+    await store.write(stop_events(2))  # stops at 0 and 100 merge into one incident
+    lock = InMemoryWriterLock()
+    await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(400))
+    [incident] = await all_incidents(derived)
+    assert incident.stop_count == 2
+    await derived.dismiss(incident.id, "Ada", "sub-1", "known", at(150))
+
+    await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(400))
+
+    [again] = await all_incidents(derived)
+    assert again.status == "dismissed" and again.stop_count == 2
+    assert len(await derived.stops_for_incident(again.id)) == 2
+
+
+async def test_recompute_drops_a_dismissal_whose_events_are_gone(
+    template, store, derived, replay_settings
+):
+    await store.write(scripted_fault())
+    lock = InMemoryWriterLock()
+    await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(300))
+    [incident] = await all_incidents(derived)
+    await derived.dismiss(incident.id, "Ada", "sub-1", "known", at(60))
+    await store.drop_raw_before(at(1000))  # retention removed the events the stop came from
+
+    report = await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(300))
+
+    assert (report.dismissals_kept, report.dismissals_dropped) == (0, 1)
+    assert await all_incidents(derived) == []
+
+
+async def test_recompute_rewrites_the_stop_of_a_dismissed_incident_that_is_still_running(
+    template, store, derived, replay_settings
+):
+    await store.write([packml(6, -100), packml(2, 0), batch(point("x", 1.0, at(80)))])
+    lock = InMemoryWriterLock()
+    await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(300))
+    [incident] = await all_incidents(derived)
+    assert incident.ended_at is None
+    await derived.dismiss(incident.id, "Ada", "sub-1", "known", at(60))
+
+    await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(300))
+
+    [again] = await all_incidents(derived)
+    assert again.status == "dismissed"
+    [stop] = await derived.stops_for_incident(incident.id)
+    assert stop.started_at == at(0) and stop.ended_at is None
+
+
+async def test_recompute_only_touches_its_range(template, store, derived, replay_settings):
+    await store.write(stop_events(1) + [packml(2, 1000), packml(6, 1060)])
+    lock = InMemoryWriterLock()
+    await recompute(replay_settings, template, store, derived, lock, 7, at(-200), at(2000))
+    before = await all_incidents(derived)
+    assert len(before) == 2
+
+    report = await recompute(replay_settings, template, store, derived, lock, 7, at(900), at(2000))
+
+    assert report.incidents == 1
+    assert unstamped(await all_incidents(derived)) == unstamped(before)

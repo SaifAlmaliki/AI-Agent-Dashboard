@@ -228,7 +228,7 @@ async def recompute(
     end: datetime,
 ) -> RecomputeReport:
     """Deletes the stacker's derived rows that started in [start, end) and rebuilds them from the
-    stored events. Dismissed incidents are seeded with their stored stops (read before the delete),
+    stored events (also those after `end`, so nothing is left half-open). Dismissed incidents are seeded with their stored stops (read before the delete),
     so they come back with the same id, dismissal and stops; one the new run no longer produces is
     dropped. Nothing is published on the bus."""
     if not await lock.acquire():
@@ -254,9 +254,12 @@ async def recompute(
         async def write(changes: DerivedChanges) -> None:
             rebuilt.add(await store_changes(derived, changes))
 
+        # A stop or incident that started before `end` is rebuilt with its final state, so the
+        # replay reads on past `end` to the stacker's newest stored event and ticks up to it.
         last_seen = (await store.latest_state_inputs(stacker)).last_seen
-        until = None if last_seen is None else min(end, last_seen)
-        await _replay(pipeline, store.iter_events([stacker], replay_start, end), write, until=until)
+        horizon = end if last_seen is None else max(end, last_seen + _MICROSECOND)
+        events = store.iter_events([stacker], replay_start, horizon)
+        await _replay(pipeline, events, write, until=last_seen)
         kept = 0
         for incident in dismissed:
             stored = await derived.get_incident(incident.id)

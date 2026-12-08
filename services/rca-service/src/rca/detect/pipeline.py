@@ -100,9 +100,10 @@ class DetectPipeline:
     Emit window: outputs that started before `emit_from[stacker]` or at/after `emit_until` are not
     returned, so pre-roll only warms state. Incidents and stops seeded with `seed` or
     `seed_open_stop` (and incidents such a stop creates or joins) are stored ones that later
-    events may extend or end: they are emitted whatever their start, but only while the source
-    clock is inside the window, since before it the replayed pre-roll would only re-derive them
-    from less data than the store has.
+    events may extend or end: they are emitted whatever their start once the source clock has
+    reached `emit_from` (before it the replayed pre-roll would only re-derive them from less data
+    than the store has), as long as they started before `emit_until`; events after `emit_until`
+    still extend them, so they come out with their final state.
     """
 
     def __init__(
@@ -336,10 +337,22 @@ class DetectPipeline:
         )
 
     def _emits(self, seeded: bool, item: Stop | Incident) -> bool:
-        return self._in_window(item.stacker, self._clock.now() if seeded else item.started_at)
+        """A seeded item is a stored one that later events extend, so it is judged by the clock
+        for the lower bound (before it the pre-roll only re-derives it from less data) and by its
+        own start for the upper one: once admitted it is written with its final state, however
+        late that is reached."""
+        if seeded:
+            return self._after_from(item.stacker, self._clock.now()) and self._before_until(
+                item.started_at
+            )
+        return self._in_window(item.stacker, item.started_at)
 
     def _in_window(self, stacker: int, at: datetime) -> bool:
+        return self._after_from(stacker, at) and self._before_until(at)
+
+    def _after_from(self, stacker: int, at: datetime) -> bool:
         low = self._emit_from.get(stacker)
-        if low is not None and at < low:
-            return False
+        return low is None or at >= low
+
+    def _before_until(self, at: datetime) -> bool:
         return self._emit_until is None or at < self._emit_until

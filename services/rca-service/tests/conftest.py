@@ -16,6 +16,7 @@ from rca.core.clock import SourceClock
 from rca.core.settings import Settings
 from rca.core.template import StackerTemplate, load_template
 from rca.detect.state import StateTracker
+from rca.ingest.derived_memory import InMemoryDerivedStore
 from rca.ingest.memory import InMemoryStore
 
 if sys.platform == "win32":
@@ -122,6 +123,11 @@ def bus() -> FakeBus:
 @pytest.fixture
 def store(template: StackerTemplate) -> InMemoryStore:
     return InMemoryStore(template)
+
+
+@pytest.fixture
+def derived() -> InMemoryDerivedStore:
+    return InMemoryDerivedStore()
 
 
 @pytest.fixture

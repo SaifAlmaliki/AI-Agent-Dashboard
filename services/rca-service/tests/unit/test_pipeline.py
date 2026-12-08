@@ -336,11 +336,25 @@ def test_seeded_open_stop_ending_after_emit_from_is_emitted_with_its_incident(te
     assert stop.incident_id == incident.id
 
 
-def test_seeded_open_stop_is_still_bounded_by_emit_until(template, clock):
+def test_seeded_open_stop_that_started_before_emit_until_is_emitted_with_its_final_state(
+    template, clock
+):
     pipeline = make(template, clock, emit_until=at(10))
     pipeline.seed_open_stop(stored_stop(-200))
 
     out = run(pipeline, packml(6, -310), packml(2, -200), packml(6, 20))
+
+    (stop,) = out.stops
+    assert (stop.started_at, stop.ended_at) == (at(-200), at(20))
+    (incident,) = out.incidents
+    assert incident.id == incident_id(7, at(-200)) and incident.ended_at == at(20)
+
+
+def test_stop_that_starts_at_emit_until_is_not_emitted_even_when_seeded(template, clock):
+    pipeline = make(template, clock, emit_until=at(10))
+    pipeline.seed_open_stop(stored_stop(10))
+
+    out = run(pipeline, packml(6, 0), packml(2, 10), packml(6, 60))
 
     assert out.empty
 
