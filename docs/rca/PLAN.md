@@ -121,14 +121,13 @@ All containers run on the laptop. Only OpenRouter and Composio are reached over 
 blyzk is one system: frontend (Next.js), backend (FastAPI), database (one Postgres database `blyzk`).
 - **One database, one migration tool.** Alembic (in `services/rca-service/alembic`) owns every table: app tables in schema
   `public` (converted once from `db/schema.ts`), plant tables in schema `twin`. drizzle-kit is removed. Done in Phase 1 (Task 11b).
-- **Target: only the backend touches the database.** FastAPI becomes the single gateway to all data, and Next.js becomes
-  frontend + a thin API proxy with no database credentials. This is a separate plan, after Phase 2 and before Phase 5 ("Data access
-  moves to FastAPI", written: `docs/superpowers/plans/2026-12-08-fastapi-data-access.md`); until it lands, Next.js still
-  queries `public` through Drizzle as a query library only, with its own limited role.
-- **Roles:** `blyzk_owner` runs migrations; `twin_app` (rca-service runtime) reads and writes `twin` only; `blyzk_app`
-  (Next.js runtime, interim) reads and writes `public` only and is removed by the follow-up plan. Each container receives
-  only its own secret. (The data-access design replaces `twin_app` and `blyzk_app` by one technical login `blyzk_api` for
-  every backend program, DML only.)
+- **Only the backend touches the database (done 2026-12, plan "Data access moves to FastAPI",
+  `docs/superpowers/plans/2026-12-08-fastapi-data-access.md`).** FastAPI is the single gateway to all data; Next.js is
+  frontend + a thin API proxy with no database credentials, no Drizzle and no `postgres` driver (a test,
+  `lib/no-db-access.test.ts`, fails if either comes back).
+- **Roles:** `blyzk_owner` runs migrations; `blyzk_api` is the one technical login of every backend program (`rca-api`,
+  `rca-jobs`, `ingest-mqtt`, `rca-detect`, the collector, replay): DML on `twin` and `public`, no DDL, no access to
+  `alembic_version`. `twin_app` and `blyzk_app` are gone. Each container receives only its own secret.
 
 ### Approaches considered for the Python side
 - **A. One codebase, several processes (chosen 2026-12-07).** One `uv` project in `services/rca-service` with shared
@@ -224,8 +223,9 @@ pgvector, openai (SDK, pointed at OpenRouter), structlog, PyJWT, slowapi, pytest
 · `POST /actions/{id}/approve|reject|done|verify` (comment required on reject) · `POST /docs` (upload), `GET /docs`, `GET /docs/search?q=`.
 
 ### Auth between Next.js and rca-api
-- Server-to-server REST: Next.js route handlers mint a 60 s HS256 JWT per request (`sub`, `name`, `role`) with
-  `RCA_SHARED_SECRET`; rca-api verifies and enforces roles again. rca-api is not exposed beyond the Compose network except `/v1/stream`.
+- Server-to-server REST (as built): Next.js holds no signing secret. After sign-in rca-api issues an opaque session bearer;
+  route handlers forward it, and rca-api resolves the principal and its permissions (`src/rca/core/permissions.py`) on every
+  call. `RCA_SHARED_SECRET` lives only in rca-api and rca-jobs (stream tokens and run tokens).
 - Browser WebSocket: `GET /api/rca/stream-token` returns `{token, url}` — a 60 s token for the signed-in user and the
   stream URL from the server-side `RCA_WS_PUBLIC_URL` (read at runtime; a `NEXT_PUBLIC_` value would be frozen into the
   Docker image at build time). `useRcaStream` connects with it and reconnects with a fresh token.

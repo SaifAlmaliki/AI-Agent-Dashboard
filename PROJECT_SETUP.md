@@ -1,7 +1,22 @@
 # Project Setup Guide — blyzk
 
-This guide gets blyzk running on your machine. There is no browser setup wizard: you start the Docker stack, set the
-environment variables and create the first admin from the command line.
+This guide gets blyzk running on your machine with Docker Compose. There is no browser setup wizard: you fill in the
+environment files, start the stack and create the first admin from the command line.
+
+How it fits together: the Next.js app (`web`) has **no database login**. Every read and write goes through the FastAPI
+service (`rca-api`), which is the only program that talks to Postgres, together with its workers. You never configure a
+database URL for the web app.
+
+| Service | What it does |
+|---------|--------------|
+| `web` | The Next.js app on http://localhost:3000. Talks only to `rca-api` |
+| `rca-api` | FastAPI on `127.0.0.1:8080`: all app and plant data, sign-in, permissions |
+| `rca-jobs` | Worker: starts due widget updates, schedules and background tasks by calling the web app's run route |
+| `db` | TimescaleDB (Postgres 17), one database `blyzk`, volume `blyzk-db` |
+| `mosquitto` | Dev MQTT broker |
+| `migrate` | One-shot Alembic migrations as the owner role; runs on every start |
+| `ingest-mqtt`, `rca-detect` | Plant workers (time series, stops, incidents, anomalies) |
+| `replay`, `opcua-sim`, `collector-opcua` | Optional profiles (CSV replay, OPC UA simulator) |
 
 ---
 
@@ -9,15 +24,16 @@ environment variables and create the first admin from the command line.
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| Node.js | **22.18 or newer** | `npm test` runs `.ts` files directly, which needs Node's built-in type stripping (22.18+, 23.6+). Stagehand 3.7.3 needs ≥ 20.19 |
+| Docker Desktop (or Docker Engine with Compose v2) | current | Must be running before any `docker compose` command |
+| Node.js | **22.18 or newer** | Only for `npm run dev`, `npm test` and `npm run rca:types`. `npm test` runs `.ts` files directly, which needs Node's built-in type stripping (22.18+, 23.6+). Stagehand 3.7.3 needs ≥ 20.19 |
 | npm | 10+ | Comes with Node |
+| [uv](https://docs.astral.sh/uv/) | current | Only to run the Python tests or the OpenAPI export on the host |
 | Git | any | |
 
 Accounts you'll need:
 
 | Service | Needed for | Required? |
 |---------|-----------|-----------|
-| [CloudHike.dev](https://cloudhike.dev) | Postgres database, background jobs | **Yes** |
 | [OpenRouter](https://openrouter.ai) | Agents, web search, cloud browser | **Yes** |
 | [Browserbase](https://browserbase.com) | Cloud browser tools | Optional |
 | [Composio](https://composio.dev) | Connected apps (Gmail, Slack, …) | Optional |
@@ -40,70 +56,65 @@ npm install
 
 ### 3.1 Create the environment files
 
+Every container gets its own secrets file in `infra/env/`, so no container sees a secret it does not need. All of them
+are git-ignored; only the `*.example` files are in git. Never commit real values.
+
+On Windows `scripts\dev-replay.ps1` (on Linux/macOS `make up` in `services/rca-service`) copies every missing
+`*.example` for you and stops while any file still contains `REPLACE_ME`. Or copy them yourself:
+
 ```bash
-cp .env.example .env.local
+cp infra/env/db.env.example infra/env/db.env          # same for mosquitto, migrate, api, jobs, ingest, replay, collector, web
+cp services/rca-service/.env.example services/rca-service/.env
 ```
 
-Keep `NEXT_PUBLIC_APP_URL=http://localhost:3000` in `.env`, and put every secret in `.env.local`.
-Both files are git-ignored. Never commit them.
+| File | Holds | Seen by |
+|------|-------|---------|
+| `infra/env/db.env` | `POSTGRES_PASSWORD`, `BLYZK_OWNER_PASSWORD`, `BLYZK_API_PASSWORD` | `db` |
+| `infra/env/migrate.env` | `BLYZK_OWNER_PASSWORD` | `migrate` |
+| `infra/env/api.env` | `BLYZK_API_PASSWORD`, the one database login of the backend programs | `rca-api`, `rca-jobs`, `rca-detect`, `ingest-mqtt` |
+| `infra/env/jobs.env` | `JOBS_SIGNING_SECRET` and optional `JOBS_TIMEOUT_SECONDS`, `JOBS_POLL_SECONDS`, `JOBS_MAX_RUNNING` | `rca-api`, `rca-jobs`, `web` |
+| `infra/env/web.env` | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `AGENT_SECRETS_KEY`, `BROWSERBASE_API_KEY`, `COMPOSIO_API_KEY` | `web` |
+| `infra/env/mosquitto.env`, `ingest.env`, `replay.env`, `collector.env` | Broker and plant source logins | their own container |
+| `services/rca-service/.env` | Non-secret settings, `RCA_SHARED_SECRET` (signs stream and run tokens; the web app never holds it), `BUS_*`, `RETENTION_DAYS` | the Python services |
 
-### 3.2 Create the CloudHike.dev project
+The same value must appear where the files list the same name (for example `BLYZK_API_PASSWORD` in `db.env` and
+`api.env`); the comments in each example file say which. Generate a secret with
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`. Details for every file:
+[services/rca-service/README.md](services/rca-service/README.md).
 
-1. In the CloudHike dashboard, create a project and deploy **Postgres** (plus **Jobs** if you
-   want scheduled updates and background tasks).
-2. Copy the project's environment values into `.env.local`: `DATABASE_URL` and, for Jobs,
-   `JOBS_API_URL` and `JOBS_API_KEY`. (Optional `DIRECT_URL`: a non-pooled URL.)
+The repo-root `.env` and `.env.local` are only for `npm run dev` on the host (section 3.5). The web app needs no database
+URL anywhere.
 
-> **On a laptop with Docker instead of CloudHike Postgres:** start the local stack
-> (`scripts\dev-replay.ps1`, see [services/rca-service/README.md](services/rca-service/README.md)) and set
-> `DATABASE_URL=postgresql://blyzk_api:<BLYZK_API_PASSWORD from infra/env/api.env>@127.0.0.1:5432/blyzk`.
-> The stack's `migrate` service has then already created the tables.
-
-### 3.3 Add the AI keys and app secret
+### 3.2 Add the AI keys and app secret
 
 ```bash
 # Generate the key that seals approval tokens
 openssl rand -base64 32
 ```
 
-Put it in `AGENT_SECRETS_KEY`, then add `OPENROUTER_API_KEY` and any optional keys.
+Put it in `AGENT_SECRETS_KEY` in `infra/env/web.env`, then add `OPENROUTER_API_KEY` and any optional keys.
 
-### 3.4 Create the database tables
+### 3.3 Start the stack
 
-Alembic (in `services/rca-service`) is the only migration tool. It has two independent branches: `app` creates the app
-tables in schema `public` (plain Postgres is enough), `twin` creates the plant (RCA twin) tables in schema `twin`
-(needs TimescaleDB).
+From the repository root (Windows):
 
-- **Docker stack on your laptop:** `npm run db:migrate` (`docker compose run --rm migrate`) runs `alembic upgrade heads`
-  (both branches) as the owner role. The stack does this on every start.
-- **Another Postgres (CloudHike, a server):** from `services/rca-service`, with [uv](https://docs.astral.sh/uv/) installed and the owner login of an empty database:
+```powershell
+scripts\dev-replay.ps1
+```
 
-  ```bash
-  MIGRATION_DATABASE_URL="postgresql+asyncpg://OWNER:PASSWORD@HOST:PORT/DB?sslmode=require" uv run alembic upgrade app@head
-  ```
+On Linux/macOS: `cd services/rca-service && make replay`. Both start `db`, `mosquitto`, `migrate`, `rca-api`,
+`ingest-mqtt`, `rca-detect`, `rca-jobs` and `web` (`web` only once `infra/env/web.env` has no `REPLACE_ME`) and then the
+CSV replay of the plant data. The `migrate` service creates or upgrades the tables on every start: Alembic (in
+`services/rca-service`) is the only migration tool. Run it alone with `npm run db:migrate`
+(`docker compose run --rm migrate`).
 
-  (`postgresql://` works too.) This creates the app tables only. Do not run `heads` or `twin@head` there unless the
-  database is TimescaleDB and you want the plant tables: migration `0001` needs that extension and fails without it.
+To start only the app and what it needs: `docker compose up -d --build web` (Compose starts `rca-api`, its migrations and
+the broker first; `rca-jobs` and the plant workers are separate services).
 
-> **Adopt an existing database (created by `drizzle-kit push`, for example on CloudHike).** The tables already exist, so
-> do not run `upgrade`. First check that the live tables match `0002_app_schema` (read-only: compare `\d <table>` in
-> `psql` with the SQL in `services/rca-service/alembic/versions/0002_app_schema.py`; Alembic never drops anything here
-> but `CREATE TABLE` would fail on existing tables). Then tell Alembic that the app tables are already in place:
->
-> ```bash
-> # from services/rca-service, with MIGRATION_DATABASE_URL set as above
-> uv run alembic stamp app@head
-> ```
->
-> This only writes the `alembic_version` table; it changes nothing else, and it marks only the `app` branch, never
-> `0001`: on a database without TimescaleDB the plant tables do not exist, so they must not be recorded as applied.
-> Never run destructive SQL against a live database to "fix" a difference. Ask first.
+Never run `docker compose down -v` on a stack you use: the volume `blyzk-db` holds all app data (users, dashboards,
+agents, widgets) as well as the plant data.
 
-> **Upgrading an installation that used the old CloudHike Auth sign-in?** `users.password_hash` and `users.name` are now
-> `NOT NULL`. Clear the users first: run `TRUNCATE users CASCADE;` in the database (this deletes all app data), then
-> adopt or migrate the database as above and create the first admin (section 3.5).
-
-### 3.5 Create the first admin
+### 3.4 Create the first admin
 
 ```bash
 docker compose exec rca-api python -m rca.cli create-admin --email you@example.com --name "Your Name"
@@ -113,58 +124,60 @@ It prints a generated password; pass `--password` to choose one. If the email al
 (`y/N`, `--yes` skips) whether to make that account an admin: it also sets the new password, re-enables the account if it
 was disabled, clears any lockout and signs it out everywhere. The sign-in page shows this command while no admin exists.
 Admins add everyone else in **Settings → Users**. People are forced to change their password on first sign-in.
+Roles are `operator`, `engineer` and `admin`.
 
-### 3.6 Run
+### 3.5 Open the app
 
-**In Docker (the `web` service).** Copy `infra/env/web.env.example` to `infra/env/web.env` and fill in the keys
-(`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `AGENT_SECRETS_KEY`, `BROWSERBASE_API_KEY`, `COMPOSIO_API_KEY`). The container
-also reads `infra/env/jobs.env`. Then:
+**In Docker (the `web` service).** It listens on http://localhost:3000 and finds the API at `http://rca-api:8080` by
+itself; `rca-api` and `rca-jobs` hand background tasks to `http://web:3000`. After editing `infra/env/web.env` or
+`jobs.env`: `docker compose up -d --build web`. `NEXT_PUBLIC_APP_URL` is a build argument (default
+`http://localhost:3000`; set it in the shell or the repo-root `.env` before building for another public URL). Always open
+the app on that same host (`localhost`, not `127.0.0.1`): the session cookie belongs to one host, and the connected-apps
+return URL is built from it. The cookie is marked `Secure`, so use a browser that accepts it over `http://localhost`
+(Chrome, Edge, Firefox), not Safari.
 
-```bash
-docker compose up -d --build web
-```
-
-It listens on http://localhost:3000 and finds the API at `http://rca-api:8080` by itself; `rca-api` and `rca-jobs`
-hand background tasks to `http://web:3000`. `NEXT_PUBLIC_APP_URL` is a build argument (default `http://localhost:3000`;
-set it in the shell or the repo-root `.env` before building for another public URL). Always open the app on that same host
-(`localhost`, not `127.0.0.1`): the session cookie belongs to one host, and the connected-apps return URL is built from it. The cookie is
-marked `Secure`, so use a browser that accepts it over `http://localhost` (Chrome, Edge, Firefox), not Safari.
-
-**On the host (development).** Stop `web` (`docker compose stop web`), point the two containers at the host with the override
-file `docker-compose.host-dev.yml` and start the dev server:
+**On the host (development).** Stop `web`, point the two containers that call the app at the host with the override file
+`docker-compose.host-dev.yml` and start the dev server:
 
 ```powershell
+docker compose stop web
 docker compose -f docker-compose.yml -f docker-compose.host-dev.yml up -d rca-api rca-jobs
 npm run dev
 ```
 
-Use the override file only for this (it also keeps `web` from starting on port 3000). Back to the container: stop `npm run dev` and run
-`docker compose up -d rca-api rca-jobs web` (without the file, which recreates the two with `http://web:3000`).
+Put the app's settings in `.env.local` (copy `.env.example`): `RCA_API_URL` (the dev server calls `http://127.0.0.1:8080`),
+`RCA_WS_PUBLIC_URL`, `JOBS_SIGNING_SECRET` (the same value as in `infra/env/jobs.env`), `OPENROUTER_API_KEY`,
+`AGENT_SECRETS_KEY` and the optional keys. Use the override file only for this (it also keeps `web` from starting on
+port 3000; don't name `web` in a command that uses it, which would start it anyway). Back to the container: stop `npm run dev` and run `docker compose up -d rca-api rca-jobs web` (without the
+file, which recreates the two with `http://web:3000`).
 
 Open http://localhost:3000, sign in and create your first dashboard.
 
 ---
 
-## 5. Environment variables
+## 4. Environment variables of the web app
+
+The web app (container or `npm run dev`) reads only these. None of them is a database URL.
 
 | Variable | Required | Description |
 |----------|:--------:|-------------|
-| `NEXT_PUBLIC_APP_URL` | ✅ | App's public URL (`http://localhost:3000` in dev). Lives in `.env` |
-| `DATABASE_URL` | ✅ | Postgres URL used by the app. On a laptop it is the `blyzk_api` login of the Docker database |
-| `DIRECT_URL` | — | Optional direct (non-pooled) URL |
-| `AGENT_SECRETS_KEY` | ✅ | 32 bytes, base64. Seals approval-card tokens |
+| `RCA_API_URL` | ✅ | Where the server calls `rca-api`. The `web` container gets `http://rca-api:8080` from Compose; `.env.local` for `npm run dev` |
+| `RCA_WS_PUBLIC_URL` | ✅ | WebSocket URL the browser opens for the live plant stream (read at request time) |
+| `NEXT_PUBLIC_APP_URL` | ✅ | The app's public URL (`http://localhost:3000` in dev). Build argument for the container |
+| `AGENT_SECRETS_KEY` | ✅ | 32 bytes, base64. Seals approval-card tokens and encrypts saved model keys |
 | `OPENROUTER_API_KEY` | ✅ | Agents, web search and the cloud browser |
 | `OPENROUTER_MODEL` | — | OpenRouter model slug. Defaults to `anthropic/claude-sonnet-5.5` |
 | `BROWSERBASE_API_KEY` | — | Turns on the cloud browser tools |
 | `COMPOSIO_API_KEY` | — | Turns on connected apps. Must be a **project key (`ak_…`)**, not a consumer key (`ck_…`) |
-| `JOBS_API_URL`, `JOBS_API_KEY` | — | CloudHike Jobs for background tasks and cron schedules |
 | `JOBS_SIGNING_SECRET` | ✅ | Signs the calls from `rca-jobs` / `rca-api` to the run route (≥ 32 characters). `infra/env/jobs.env` for Docker, `.env.local` for `npm run dev` |
-| `JOBS_TARGET_URL` | — | Where `rca-api` and `rca-jobs` find the web app. Set by `docker-compose.yml` to `http://web:3000`; `docker-compose.host-dev.yml` changes it to `http://host.docker.internal:3000` for `npm run dev`. Never set it in `.env` or the shell |
-| `JOBS_TIMEOUT_SECONDS` | — | Optional run time limit in seconds. Defaults to 300, maximum 1800 |
+| `JOBS_TIMEOUT_SECONDS` | — | Optional run time limit in seconds. Defaults to 300, maximum 1800. Must equal the value in `infra/env/jobs.env` |
+
+`JOBS_TARGET_URL` (where `rca-api` and `rca-jobs` find the web app) is set by `docker-compose.yml` to `http://web:3000`
+and by `docker-compose.host-dev.yml` to `http://host.docker.internal:3000`. Never set it in `.env` or the shell.
 
 ---
 
-## 6. Optional features
+## 5. Optional features
 
 ### Cloud browser (Browserbase)
 Add `BROWSERBASE_API_KEY`. Agents then get browser tools, and the agent panel shows a live view. To sign the
@@ -177,43 +190,48 @@ agent in to a site, use **Sign in** on the browser card. Logins are saved per ag
    changing anything shows an approval card first.
 
 ### Scheduled widget updates and tasks (`rca-jobs`)
-The `rca-jobs` worker (Docker Compose) starts due widget updates, schedules and background tasks by calling the web app's
-run route, signed with `JOBS_SIGNING_SECRET`. It reaches the `web` container at `http://web:3000`, or the dev server on the
-host through `docker-compose.host-dev.yml` (see 3.6). No tunnel is needed.
+The `rca-jobs` worker starts due widget updates, schedules and background tasks by calling the web app's run route,
+signed with `JOBS_SIGNING_SECRET`. It reaches the `web` container at `http://web:3000`, or the dev server on the host
+through `docker-compose.host-dev.yml` (see 3.5). No tunnel is needed.
 
 ### A different model
 Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `openai/gpt-5.4`. Agents, web search and the cloud browser all use that model.
 
 ---
 
-## 7. Deploying to production
+## 6. Deploying to production
 
-1. Deploy to a host that allows long requests (agent and job routes can run 5 to 60 minutes).
-   Vercel works if your plan allows long function durations.
-2. Set every variable from section 5 in the host's settings. Set `NEXT_PUBLIC_APP_URL` to `https://blyzk.com`.
-3. Run the Alembic migrations once against the production database (section 3.4: `uv run alembic upgrade app@head`
-   from `services/rca-service` with `MIGRATION_DATABASE_URL` set), or adopt an existing database with `alembic stamp app@head`.
-4. Create the first admin once with `python -m rca.cli create-admin` inside the rca-api container (section 3.5).
+1. Run the same Compose services (or equivalent containers) on a host that allows long requests (agent and job routes can
+   run 5 to 60 minutes). `web` needs `rca-api` reachable at `RCA_API_URL`, and `rca-api` and `rca-jobs` need the web
+   app at `JOBS_TARGET_URL`.
+2. Fill in every env file from section 3.1 with real secrets. Set `NEXT_PUBLIC_APP_URL` (build argument) to
+   `https://blyzk.com`.
+3. The `migrate` service applies the Alembic migrations on every start (`alembic upgrade heads`, owner role
+   `blyzk_owner`). The database must be TimescaleDB (the plant tables need it).
+4. Create the first admin once with `python -m rca.cli create-admin` inside the `rca-api` container (section 3.4).
 5. Configure everything through env vars.
 
 ---
 
-## 8. Troubleshooting
+## 7. Troubleshooting
 
 | Problem | Fix |
 |---------|-----|
-| Home page says the copy isn't set up | `RCA_API_URL` is missing from `.env.local`. Restart `npm run dev` after editing it |
+| Home page says the copy isn't set up | `RCA_API_URL` is missing (`.env.local` for `npm run dev`, restart it after editing). In Docker check `docker compose ps web` |
+| "The service isn't reachable. Try again." | `rca-api` is not running or not healthy: `docker compose ps rca-api`, `docker compose logs rca-api` |
 | Can't sign in | Ask an admin to reset your password in **Settings → Users**. After 5 wrong passwords an account is locked for 15 minutes. No admin yet? Run `docker compose exec rca-api python -m rca.cli create-admin --email … --name …` |
+| `web` didn't start with `scripts\dev-replay.ps1` | `infra/env/web.env` still has `REPLACE_ME`. Fill it in, then `docker compose up -d --build web` |
 | Apps page says "not set up" | `COMPOSIO_API_KEY` is missing or is a `ck_` consumer key. Use an `ak_` project key |
 | No browser tools in chat | `BROWSERBASE_API_KEY` isn't set, or `OPENROUTER_API_KEY` is missing |
-| Widgets or tasks don't run on their own | `rca-jobs` is not running, or cannot reach the web app: with `npm run dev` on the host, start `rca-api` and `rca-jobs` with `docker-compose.host-dev.yml` (see 3.6); with the `web` container check `docker compose logs rca-jobs` and that `JOBS_SIGNING_SECRET` is the same in `infra/env/jobs.env` and `.env.local` |
+| Widgets or tasks don't run on their own | `rca-jobs` is not running, or cannot reach the web app: with `npm run dev` on the host, start `rca-api` and `rca-jobs` with `docker-compose.host-dev.yml` (see 3.5); with the `web` container check `docker compose logs rca-jobs` and that `JOBS_SIGNING_SECRET` is the same in `infra/env/jobs.env` and `.env.local` |
 | `npm run lint` fails | Next 16 removed `next lint`. Run `npx eslint .` instead |
 | Stagehand warns about Node version | Upgrade to Node 22.18 or newer |
 
 ---
 
-## 9. Next steps
+## 8. Next steps
 
 - [README.md](README.md): overview and features
-- [PROMPTS.md](PROMPTS.md): how the app was built, step by step
+- [services/rca-service/README.md](services/rca-service/README.md): the Python services, env files, replay and OPC UA
+- [PROMPTS.md](PROMPTS.md): how the app was built, step by step (historical)
 - [CLAUDE.md](CLAUDE.md): file map, conventions and known issues

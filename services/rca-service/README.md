@@ -28,11 +28,11 @@ replace every `REPLACE_ME`:
 | `infra/env/mosquitto.env` | `MOSQUITTO_USERNAME`, `MOSQUITTO_PASSWORD` | `mosquitto` only |
 | `infra/env/migrate.env` | `BLYZK_OWNER_PASSWORD` (`RETENTION_DAYS` only matters for a downgrade) | `migrate` only |
 | `infra/env/api.env` | `BLYZK_API_PASSWORD` | `rca-api`, `rca-jobs`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
-| `infra/env/jobs.env` | `JOBS_SIGNING_SECRET` (the `web` container reads this file too; for `npm run dev` the same value goes in `.env.local`), optional `JOBS_TIMEOUT_SECONDS`, `JOBS_POLL_SECONDS`, `JOBS_MAX_RUNNING`. `JOBS_TARGET_URL` is set by `docker-compose.yml` (`http://web:3000`; override from the shell for `npm run dev`) | `rca-api`, `rca-jobs`, `web` |
+| `infra/env/jobs.env` | `JOBS_SIGNING_SECRET` (the `web` container reads this file too; for `npm run dev` the same value goes in `.env.local`), optional `JOBS_TIMEOUT_SECONDS`, `JOBS_POLL_SECONDS`, `JOBS_MAX_RUNNING`. `JOBS_TARGET_URL` is set by `docker-compose.yml` (`http://web:3000`; `docker-compose.host-dev.yml` changes it to the host for `npm run dev`) | `rca-api`, `rca-jobs`, `web` |
 | `infra/env/ingest.env` | `MQTT_*`: source broker host, login, TLS files | `ingest-mqtt` only |
 | `infra/env/collector.env` | `OPCUA_*`: security policy, certificates, read-only account | `collector-opcua` only |
 | `infra/env/replay.env` | `REPLAY_BROKER_*`: dev broker login for the replay | `replay` only |
-| `services/rca-service/.env` | non-secret settings, `RCA_SHARED_SECRET` (at least 32 characters; signs rca-api's stream tokens and rca-jobs' run tokens, the Next.js app never holds it), `BUS_*` (dev broker login of the internal bus), `RETENTION_DAYS` | `rca-api`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
+| `services/rca-service/.env` | non-secret settings, `RCA_SHARED_SECRET` (at least 32 characters; signs rca-api's stream tokens and rca-jobs' run tokens, the Next.js app never holds it), `BUS_*` (dev broker login of the internal bus), `RETENTION_DAYS` | `rca-api`, `rca-jobs`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
 
 The source credentials (plant broker, OPC UA account) are kept out of `services/rca-service/.env` on purpose: `rca-api` is the
 container the browser talks to, and it never needs them.
@@ -69,19 +69,20 @@ $token = (Invoke-RestMethod -Method Post -ContentType application/json -Body $bo
 curl.exe -H "Authorization: Bearer $token" http://127.0.0.1:8080/v1/assets
 ```
 
-The Next.js app runs on the host (`npm run dev`) and reads `RCA_API_URL` and `RCA_WS_PUBLIC_URL` from its own `.env`; it holds no secret that signs tokens.
+The Next.js app is the `web` service (`infra/env/web.env`, http://localhost:3000), or runs on the host (`npm run dev` with the override file `docker-compose.host-dev.yml`, see PROJECT_SETUP.md 3.5) and reads `RCA_API_URL` and `RCA_WS_PUBLIC_URL`. It has no database login and holds no secret that signs tokens.
 
 ## What runs
 
 | Service | Profile | Purpose |
 | --- | --- | --- |
-| `db` | | `timescale/timescaledb-ha:pg17`, `127.0.0.1:5432`, volume `blyzk-db`. First start (`infra/db/10-init.sh`, which runs `apply-roles.sh`) creates the one database `blyzk` and two login roles (`infra/db/roles.sql`, `infra/db/grants.sql`): `blyzk_owner` (owns the database and the schemas, runs the migrations) and `blyzk_api` (read/write on schemas `twin` and `public`; no DDL, no access to `alembic_version`; used by every backend program, and by the Next.js app until FastAPI is its only database client). `CONNECT` is revoked from `PUBLIC`, and so is `CREATE` on `public`. The extensions `timescaledb` and `vector` are created by the superuser. |
+| `db` | | `timescale/timescaledb-ha:pg17`, `127.0.0.1:5432`, volume `blyzk-db`. First start (`infra/db/10-init.sh`, which runs `apply-roles.sh`) creates the one database `blyzk` and two login roles (`infra/db/roles.sql`, `infra/db/grants.sql`): `blyzk_owner` (owns the database and the schemas, runs the migrations) and `blyzk_api` (read/write on schemas `twin` and `public`; no DDL, no access to `alembic_version`; used by every backend program; the Next.js app has no database login). `CONNECT` is revoked from `PUBLIC`, and so is `CREATE` on `public`. The extensions `timescaledb` and `vector` are created by the superuser. |
 | `mosquitto` | | Dev broker, `127.0.0.1:1883`, no anonymous access. The password file is generated at start from `MOSQUITTO_USERNAME` / `MOSQUITTO_PASSWORD`. |
 | `migrate` | | One-shot `alembic upgrade heads` as `blyzk_owner`. Two independent branches: `twin` (`0001`, plant tables in schema `twin`, needs TimescaleDB) and `app` (`0002` app tables in `public`, `0005` their CHECK constraints, indexes and task dispatch columns; plain Postgres). The only login that can change the schema. |
 | `rca-api` | | FastAPI on `127.0.0.1:8080`. |
 | `ingest-mqtt` | | Subscribes to the source broker (read-only), writes time series, publishes events on the internal bus. |
 | `rca-detect` | | The only writer of stops, incidents and anomalies (schema `twin`). Takes the advisory lock, catches up on the stored events after a start, then follows the internal bus and publishes incidents, anomalies and a heartbeat on it. Runs the retention job every hour. No ports; only one instance can run (see "Detection"). |
 | `rca-jobs` | | The background-task worker. Every `JOBS_POLL_SECONDS` (15) it ends runs that died (running past `JOBS_TIMEOUT_SECONDS` + 60 s), queues due work (every widget whose update time has passed and every scheduled task that has come due, one run at a time per widget and per schedule; a one-time schedule is finished as soon as it is due; the first tick after an upgrade or an outage may queue all overdue widgets and schedules at once, and the cap below still limits how many run together) and hands queued tasks to the web app's run route (`POST {JOBS_TARGET_URL}/api/jobs/agent-tasks`, signed with `JOBS_SIGNING_SECRET`) while fewer than `JOBS_MAX_RUNNING` are running. A task the web app did not take is sent again after 60 s, three times at most, then failed. One instance at a time (advisory lock; a second one logs `jobs_lock_busy` and waits). No ports. |
+| `web` | | The Next.js app (image from `Dockerfile.web`), `127.0.0.1:3000`. Calls `rca-api` at `http://rca-api:8080`; reads `infra/env/web.env` (optional file) and `jobs.env`. No database login. Started by `scripts\dev-replay.ps1` / `make up` once `web.env` has no `REPLACE_ME`. |
 | `replay` | `replay` | Plays the CSV export into the dev broker. |
 | `opcua-sim`, `collector-opcua` | `opcua` | IndustriAgents mock plant on `127.0.0.1:4840` and the read-only collector pointed at it. |
 
@@ -107,8 +108,7 @@ do this once (your data stays; never `down -v`):
 4. `docker compose run --rm --build migrate` rebuilds the image (so `alembic/env.py` re-applies the grants after every
    upgrade) and checks the migrations.
 5. `docker compose up -d --build` restarts the services with the new login.
-6. The Next.js app (until it stops using the database) connects as `blyzk_api` too: set `DATABASE_URL` in its `.env.local`
-   (or `.env`) to `postgresql://blyzk_api:<BLYZK_API_PASSWORD>@127.0.0.1:5432/blyzk`.
+6. The Next.js app needs nothing: it has no database login. Delete any `DATABASE_URL` / `DIRECT_URL` line left in its `.env` or `.env.local`.
 
 > **Warning: `docker compose down -v` deletes the whole database volume.** `blyzk-db` holds the app data too (users,
 > sessions, dashboards, agents, widgets), not only the plant time series. Do not use `-v` to reset the twin; use

@@ -5,7 +5,7 @@ import { isValidTimeZone } from "../widgets/format.ts";
 
 /**
  * When something runs, shared by the server and the browser. Regular schedules and widget updates both use this.
- * A rule is stored as data and turned into cron only when it goes to CloudHike Jobs.
+ * A rule is stored as data; rca-api (`rca/domains/schedules/rule.py`) decides when it is due.
  */
 
 export const INTERVAL_MINUTES = [15, 30, 60, 120, 360, 720] as const;

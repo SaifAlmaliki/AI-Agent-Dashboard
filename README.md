@@ -11,7 +11,7 @@ that update on a schedule.
 - **Cloud browser**: agents browse in a real browser (Browserbase). You can watch live and sign in to sites for them.
 - **Connected apps**: 26 apps through Composio. Agents can read freely, but anything that changes data needs your approval first.
 - **Live widgets**: an agent offers designs built from real data. You pick one, then drag, resize and restyle it on your dashboard.
-- **Scheduling**: widget updates and recurring tasks run on CloudHike Jobs cron schedules. Nothing starts until you confirm it.
+- **Scheduling**: widget updates and recurring tasks are started by the `rca-jobs` worker when they are due. Nothing starts until you confirm it.
 - **Usage**: token usage reports for chats, widgets, schedules and background tasks.
 - **Accounts**: email and password sign-in. Admins add people in Settings → Users (roles operator, engineer and admin); there is no public sign-up.
 - **First admin**: `docker compose exec rca-api python -m rca.cli create-admin --email … --name …` (the sign-in page shows it while no admin exists).
@@ -34,7 +34,7 @@ docker compose up -d --build web   # the app on http://localhost:3000 (infra/env
 
 For development on the host instead: `docker compose stop web`, start the two containers that call the app with the override file
 (`docker compose -f docker-compose.yml -f docker-compose.host-dev.yml up -d rca-api rca-jobs`), then `npm run dev`
-(`RCA_API_URL`, `RCA_WS_PUBLIC_URL` in `.env`, see `.env.example`). Details: [PROJECT_SETUP.md](PROJECT_SETUP.md) (3.6).
+(`RCA_API_URL`, `RCA_WS_PUBLIC_URL` in `.env`, see `.env.example`). Details: [PROJECT_SETUP.md](PROJECT_SETUP.md) (3.5).
 
 Pages (sign in first, then use the sidebar group **Plant**):
 
@@ -49,7 +49,7 @@ Reset only the plant data with the steps in the service README (stop `rca-detect
 If the app is served behind a TLS reverse proxy, the proxy must pass `X-Forwarded-Proto` and `X-Forwarded-Host` (the public scheme and host; without them the origin the browser sends, `https://…`, differs from the one Next.js sees): the Dismiss route compares the browser's `Origin` header with the site's own origin and answers 403 for any other.
 
 Setup of the secrets, the replay, the real broker and OPC UA: [services/rca-service/README.md](services/rca-service/README.md).
-Design: [docs/rca/PLAN.md](docs/rca/PLAN.md). Phase 1 results: [docs/rca/phase-1-report.md](docs/rca/phase-1-report.md). Phase 2 results: [docs/rca/phase-2-report.md](docs/rca/phase-2-report.md). Next: the plan that makes FastAPI the only database client ([docs/superpowers/plans/2026-12-08-fastapi-data-access.md](docs/superpowers/plans/2026-12-08-fastapi-data-access.md)), before Phase 5.
+Design: [docs/rca/PLAN.md](docs/rca/PLAN.md). Phase 1 results: [docs/rca/phase-1-report.md](docs/rca/phase-1-report.md). Phase 2 results: [docs/rca/phase-2-report.md](docs/rca/phase-2-report.md). Data access: FastAPI is the only database client ([docs/superpowers/plans/2026-12-08-fastapi-data-access.md](docs/superpowers/plans/2026-12-08-fastapi-data-access.md)); Phase 3 is next.
 
 ## Tech stack
 
@@ -57,12 +57,12 @@ Design: [docs/rca/PLAN.md](docs/rca/PLAN.md). Phase 1 results: [docs/rca/phase-1
 |------|------------|
 | Framework | Next.js 16 (App Router, RSC), React 19, TypeScript |
 | UI | Tailwind CSS 4, shadcn/ui (base-nova, @base-ui/react), lucide-react, recharts, react-grid-layout |
-| Database | One PostgreSQL database (TimescaleDB in Docker on a laptop, Postgres on CloudHike.dev); tables by Alembic, Drizzle ORM as the query library |
+| Database | One PostgreSQL database (TimescaleDB in Docker); tables by Alembic. Only `rca-api` and its workers talk to it; the Next.js app has no database access |
 | Auth | In-app email and password (scrypt hashes, database sessions) |
 | Agents | OpenAI Agents SDK through OpenRouter (default model `anthropic/claude-sonnet-5.5`) |
 | Browser | Browserbase + Stagehand 3.7.3 |
 | Apps | Composio (hosted MCP) |
-| Background jobs | CloudHike Jobs |
+| Background jobs | `rca-jobs` worker (Python) in Docker Compose |
 | Plant twin | Python (FastAPI, Alembic, aiomqtt, asyncua), TimescaleDB, Mosquitto, Docker Compose (`services/rca-service`) |
 
 ## Quick start
@@ -89,14 +89,13 @@ For the full guide, including setup, every environment variable, deployment and 
 | `npm run build` | Production build |
 | `npm run start` | Run the production build |
 | `npm test` | Run the unit tests |
-| `npm run db:migrate` | Create or update the database tables with Alembic (`docker compose run --rm migrate`). Tables are defined by the migrations in `services/rca-service/alembic/versions/`; `db/schema.ts` is only the typed query layer |
+| `npm run db:migrate` | Create or update the database tables with Alembic (`docker compose run --rm migrate`). Tables are defined by the migrations in `services/rca-service/alembic/versions/` and queried in Python (`services/rca-service/src/rca/db/app_tables.py`) |
 
 ## Project structure
 
 ```
 app/            Routes: landing, auth, dashboard (workspace), API routes
 components/     UI: dashboard, widgets, schedules, apps, settings, landing, ui (shadcn)
-db/             Drizzle schema and client
 lib/            Server logic: agent-runtime, widgets, schedules, apps, usage
 hooks/          React hooks
 services/       rca-service: the plant twin backend (Python, Docker)
