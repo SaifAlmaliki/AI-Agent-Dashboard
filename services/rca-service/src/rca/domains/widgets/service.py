@@ -283,6 +283,10 @@ async def claim_overdue_widgets(engine: AsyncEngine, now: datetime) -> int:
         if due is None or now <= due:
             return False
         async with engine.begin() as conn:
-            return await tasks.claim_widget_update(conn, row) is not None
+            # what was listed may have been paused, run or deleted since: the locked row decides
+            current = await repository.lock_due_widget(conn, row)
+            return (
+                current is not None and await tasks.claim_widget_update(conn, current) is not None
+            )
 
     return await claim_each(candidates, claim, event="widget_overdue_failed")

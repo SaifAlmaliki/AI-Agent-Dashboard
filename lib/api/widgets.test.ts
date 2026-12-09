@@ -155,15 +155,24 @@ test("a pick sends the resolved design and the dashboard, and answers with the w
   assert.deepEqual(await selectWidgetDesign(AUTH, "p1", { design: 9, resolvedDesign: DESIGN }), { ok: false, status: 400, code: "invalid_request", detail: DESIGN_UNAVAILABLE });
 });
 
-test("writing data posts the flags with it, and throws when rca-api refuses", async () => {
+test("writing data posts the flags with it; a widget that is gone is false, any other refusal throws", async () => {
   reply(null, 204);
-  await writeWidgetData(AUTH, "w 1", DATA as never, { isPrivate: true, appendSeries: false });
+  assert.equal(await writeWidgetData(AUTH, "w 1", DATA as never, { isPrivate: true, appendSeries: false }), true);
   assert.deepEqual([calls[0].init.method, calls[0].url], ["POST", "http://rca.test/v1/widgets/w%201/data"]);
   assert.deepEqual(JSON.parse(calls[0].init.body as string), { data: DATA, isPrivate: true, appendSeries: false });
 
   mock.restoreAll();
   refusal(404, "This widget no longer exists.", "not_found");
-  await assert.rejects(writeWidgetData(AUTH, "w1", DATA as never, { isPrivate: false, appendSeries: true }), (error: unknown) => error instanceof ApiError && error.status === 404);
+  assert.equal(await writeWidgetData(AUTH, "w1", DATA as never, { isPrivate: false, appendSeries: true }), false);
+
+  mock.restoreAll();
+  refusal(500, "Something went wrong.", "internal");
+  await assert.rejects(writeWidgetData(AUTH, "w1", DATA as never, { isPrivate: false, appendSeries: true }), (error: unknown) => error instanceof ApiError && error.status === 500);
+  mock.restoreAll();
+  mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("fetch failed");
+  });
+  await assert.rejects(writeWidgetData(AUTH, "w1", DATA as never, { isPrivate: false, appendSeries: false }), (error: unknown) => error instanceof ApiError && error.status === 503);
 });
 
 test("a schedule change answers with what moved, and rca-api's 422 is today's 400 message", async () => {

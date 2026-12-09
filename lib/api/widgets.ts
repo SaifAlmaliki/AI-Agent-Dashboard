@@ -71,10 +71,13 @@ export async function selectWidgetDesign(
   return result.ok ? { ok: true, data: { kind: result.data.kind, widget: asRecord(result.data.widget) } } : result;
 }
 
-/** Puts new data on an active widget. `appendSeries` adds the chart's points to its history. Throws an ApiError when rca-api refuses or can't answer. */
-export async function writeWidgetData(auth: ApiAuth, id: string, data: WidgetData, options: { isPrivate: boolean; appendSeries: boolean }): Promise<void> {
+/** Puts new data on an active widget. `appendSeries` adds the chart's points to its history. False when the widget is gone (deleted since it was read); throws an ApiError when rca-api refuses otherwise or can't answer. */
+export async function writeWidgetData(auth: ApiAuth, id: string, data: WidgetData, options: { isPrivate: boolean; appendSeries: boolean }): Promise<boolean> {
   const body = { data, ...options } as unknown as Schemas["WriteDataIn"];
-  expectOk(await api(auth, "post", "/v1/widgets/{id}/data", { params: { id }, body }));
+  const result = await api(auth, "post", "/v1/widgets/{id}/data", { params: { id }, body });
+  if (result.ok) return true;
+  if (result.status === 404) return false;
+  throw new ApiError(result);
 }
 
 /** Changes when a widget updates, or pauses or resumes it. `moved` and `enabledChanged` say what happened, for the message to the chat. */

@@ -4,6 +4,7 @@ import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -152,6 +153,9 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
         c, "u1", UUID(int=1)
     ),
     "widgets.overdue_candidates": lambda c: widgets_repository.overdue_candidates(c),
+    "widgets.lock_due_widget": lambda c: widgets_repository.lock_due_widget(
+        c, SimpleNamespace(id=UUID(int=1), last_run_at=None)
+    ),
     "usage.insert_usage": lambda c: _insert_usage(c),
     "usage.totals": lambda c: usage_repository.totals(c, "u1", _START),
     "usage.tokens_per_day": lambda c: usage_repository.tokens_per_day(c, "u1", _START),

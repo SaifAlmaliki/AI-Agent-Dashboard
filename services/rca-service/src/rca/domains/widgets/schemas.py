@@ -10,6 +10,7 @@ from rca.domains.widgets.layout import WidgetBox, WidgetSize
 from rca.domains.widgets.schemas_data import WidgetAppearance, WidgetData, WidgetDesign
 
 MAX_LAYOUT_ITEMS = 200
+MAX_TIMEZONE_LENGTH = 64
 
 WidgetStatus = Literal["proposed", "active", "applied"]
 
@@ -114,7 +115,7 @@ class ProposeWidgetIn(AppModel):
     designs: Annotated[list[WidgetDesign], Field(min_length=1, max_length=MAX_PROPOSED_DESIGNS)]
     schedule: ScheduleRule | None
     refresh_brief: str | None
-    timezone: str
+    timezone: Annotated[str, Field(max_length=MAX_TIMEZONE_LENGTH)]
     is_private: StrictBool
     edit: EditTarget | None = None
 
@@ -148,7 +149,7 @@ class WriteDataIn(AppModel):
 
 class PatchScheduleIn(AppModel):
     rule: ScheduleRule | None = None
-    timezone: Annotated[str, Field(max_length=64)] | None = None
+    timezone: Annotated[str, Field(max_length=MAX_TIMEZONE_LENGTH)] | None = None
     enabled: StrictBool | None = None
 
 

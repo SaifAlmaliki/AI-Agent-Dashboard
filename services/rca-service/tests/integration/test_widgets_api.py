@@ -1066,6 +1066,7 @@ async def test_proposal_refuses_what_cannot_be_proposed(
         {"edit": {"widgetId": mine_elsewhere, "fields": ["colour"]}},
         {"isPrivate": "no"},
         {"data": {"headline": 5}},
+        {"timezone": "x" * 65},
     ):
         r = await post(**bad)
         assert (r.status_code, r.json()["code"]) == (422, "invalid_request"), bad
@@ -1128,6 +1129,37 @@ async def test_select_activates_once(api_client, api_engine, user, agent, dashbo
     assert await count(api_engine, "SELECT count(*) FROM widgets WHERE status = 'active'") == 24
     again = await api_client.post(path, headers=headers, json=pick(dashboard))
     assert (again.status_code, again.json()["detail"]) == (409, PICKED)
+
+
+async def test_two_picks_of_one_proposal_wait_for_the_agents_widgets_and_one_wins(
+    api_client, api_engine, user, agent, dashboard
+):
+    """Deterministic version of the double click: a test-owned transaction holds the agent's
+    active widgets locked, so both picks get past the first checks and wait on it; when it lets
+    go the proposal is taken once and the other pick is 409."""
+    me, headers = user
+    await seed_many(api_engine, me, agent, 3)
+    created = await propose(api_client, headers, agent)
+    path = f"/v1/widgets/{created}/select"
+
+    async with api_engine.connect() as holder:
+        async with holder.begin():
+            await holder.execute(
+                text("SELECT id FROM widgets WHERE agent_id = :a AND status = 'active' FOR UPDATE"),
+                {"a": UUID(agent)},
+            )
+            requests = [
+                asyncio.create_task(api_client.post(path, headers=headers, json=pick(dashboard)))
+                for _ in range(2)
+            ]
+            done, _ = await asyncio.wait(requests, timeout=1.5)
+            assert not done, "the picks did not wait for the agent's locked widgets"
+        answers = await asyncio.wait_for(asyncio.gather(*requests), timeout=10)
+
+    assert sorted(a.status_code for a in answers) == [200, 409]
+    loser = next(a for a in answers if a.status_code == 409)
+    assert loser.json() == {"detail": PICKED, "code": "already_picked"}
+    assert await count(api_engine, "SELECT count(*) FROM widgets WHERE status = 'active'") == 4
 
 
 async def test_select_takes_the_second_design(api_client, api_engine, user, agent, dashboard):

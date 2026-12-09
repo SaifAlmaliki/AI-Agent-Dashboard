@@ -694,6 +694,64 @@ async def test_a_widget_that_never_ran_counts_from_its_creation(api_engine, user
     assert await claim_overdue_widgets(api_engine, created + timedelta(hours=7)) == 1
 
 
+def changing_after_the_listing(monkeypatch, sql: str, **params) -> None:
+    """The widgets are listed, then `sql` runs (someone paused, updated or deleted one), then the
+    sweep goes on to claim: the window the claim has to re-check."""
+    from rca.domains.widgets import repository
+
+    real = repository.overdue_candidates
+
+    async def listed_then_changed(conn):
+        found = await real(conn)
+        async with conn.engine.begin() as other:
+            await other.execute(text(sql), params)
+        return found
+
+    monkeypatch.setattr(repository, "overdue_candidates", listed_then_changed)
+
+
+async def test_a_widget_paused_after_the_listing_is_skipped(api_engine, user, agent, monkeypatch):
+    one = await seed_updating_widget(api_engine, user, agent)
+    changing_after_the_listing(
+        monkeypatch, "UPDATE widgets SET schedule_enabled = false WHERE id = :i", i=UUID(one)
+    )
+    assert await claim_overdue_widgets(api_engine, datetime.now(UTC)) == 0
+    assert await update_tasks(api_engine) == []
+
+
+async def test_a_widget_updated_after_the_listing_is_skipped(api_engine, user, agent, monkeypatch):
+    """An update that was queued (or "Update now") between the listing and the claim moved
+    `last_run_at`: the due time was worked out from the old one, so the widget is not due."""
+    one = await seed_updating_widget(api_engine, user, agent)
+    changing_after_the_listing(
+        monkeypatch, "UPDATE widgets SET last_run_at = now() WHERE id = :i", i=UUID(one)
+    )
+    assert await claim_overdue_widgets(api_engine, datetime.now(UTC)) == 0
+    assert await update_tasks(api_engine) == []
+
+
+async def test_a_widget_deleted_after_the_listing_is_skipped_without_an_error(
+    api_engine, user, agent, monkeypatch
+):
+    one = await seed_updating_widget(api_engine, user, agent)
+    other = await seed_updating_widget(api_engine, user, agent)
+    changing_after_the_listing(monkeypatch, "DELETE FROM widgets WHERE id = :i", i=UUID(one))
+    with capture_logs() as logs:
+        assert await claim_overdue_widgets(api_engine, datetime.now(UTC)) == 1
+    assert [e for e in logs if e["log_level"] == "error"] == []
+    (task,) = await update_tasks(api_engine)
+    assert task["widget_id"] == UUID(other)
+
+
+async def test_the_listing_leaves_out_what_the_sweep_does_not_need(api_engine, user, agent):
+    from rca.domains.widgets import repository
+
+    await seed_updating_widget(api_engine, user, agent)
+    async with api_engine.connect() as conn:
+        (row,) = await repository.overdue_candidates(conn)
+    assert "data" not in row._fields and "design" not in row._fields
+
+
 async def test_one_unreadable_widget_does_not_stop_the_sweep(api_engine, user, agent):
     odd_zone = await seed_updating_widget(api_engine, user, agent, timezone="Mars/Olympus")
     not_a_rule = await seed_updating_widget(api_engine, user, agent, schedule={"kind": "x"})

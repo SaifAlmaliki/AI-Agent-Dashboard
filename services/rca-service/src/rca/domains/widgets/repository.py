@@ -25,6 +25,19 @@ from rca.db.app_tables import agent_tasks, users, widgets
 ACTIVE_TASKS = ("queued", "running")
 # Designs nobody picked: their cards say so once these are gone
 PROPOSAL_AGE = timedelta(days=7)
+# What the overdue sweep reads of a widget: its schedule and when it last ran, and what a queued
+# update names (see `tasks.repository.claim_widget_update`)
+_DUE_COLUMNS = (
+    widgets.c.id,
+    widgets.c.user_id,
+    widgets.c.agent_id,
+    widgets.c.title,
+    widgets.c.refresh_brief,
+    widgets.c.schedule,
+    widgets.c.timezone,
+    widgets.c.last_run_at,
+    widgets.c.created_at,
+)
 # `job_schedule_ids` belongs to the retired CloudHike schedules and is never read
 _COLUMNS = tuple(column for column in widgets.c if column.name != "job_schedule_ids")
 _COPIED = (
@@ -272,12 +285,13 @@ async def set_layout(
 
 async def overdue_candidates(conn: AsyncConnection) -> list[Row]:
     """Every owner's active widgets that update on a schedule, are not paused and have no update
-    queued or running; the service decides which of them are due. Leaves out disabled owners."""
+    queued or running (only what working out when each is due needs, not its data); the service
+    decides which of them are due. Leaves out disabled owners."""
     updating = exists().where(
         agent_tasks.c.widget_id == widgets.c.id, agent_tasks.c.status.in_(ACTIVE_TASKS)
     )
     result = await conn.execute(
-        select(*_COLUMNS)
+        select(*_DUE_COLUMNS)
         .join(users, users.c.id == widgets.c.user_id)
         .where(
             widgets.c.status == "active",
@@ -291,3 +305,22 @@ async def overdue_candidates(conn: AsyncConnection) -> list[Row]:
         .order_by(widgets.c.created_at, widgets.c.id)
     )
     return list(result.all())
+
+
+async def lock_due_widget(conn: AsyncConnection, widget: Row) -> Row | None:
+    """The widget as the sweep listed it, locked until the transaction ends, or None when it has
+    changed since: gone, no longer active, without a brief, paused, or run (its `last_run_at` is no
+    longer the one its due time was worked out from)."""
+    result = await conn.execute(
+        select(*_DUE_COLUMNS)
+        .where(
+            widgets.c.id == widget.id,
+            widgets.c.status == "active",
+            widgets.c.refresh_brief.is_not(None),
+            widgets.c.refresh_brief != "",
+            widgets.c.schedule_enabled.is_(True),
+            widgets.c.last_run_at.is_not_distinct_from(widget.last_run_at),
+        )
+        .with_for_update()
+    )
+    return result.first()

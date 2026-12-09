@@ -257,7 +257,8 @@ export function createWidgetTools({
       if (!widget?.design || widget.agentId !== owner.agentId) return failure("not_found", "That widget doesn't exist.", "Use an id from your list of widgets.");
       const data = cleanWidgetData(rawData);
       if (!dataHasContent(data)) return failure("no_data", "The update has no data in it.", "Send the values you fetched.");
-      await writeWidgetData(owner.auth, widget.id, mergeWidgetData(widget.data, data), { isPrivate: isPrivate() || widget.privateData, appendSeries: false });
+      const saved = await writeWidgetData(owner.auth, widget.id, mergeWidgetData(widget.data, data), { isPrivate: isPrivate() || widget.privateData, appendSeries: false });
+      if (!saved) return failure("not_found", "That widget doesn't exist.", "Use an id from your list of widgets.");
       emit({ type: "widget_updated", widgetId: widget.id });
       return JSON.stringify({ ok: true, next: "The widget now shows this. Don't mention it unless they asked." });
     },
@@ -364,7 +365,8 @@ export function createWidgetUpdateTool({ widgetId, auth, guard, emit }: { widget
       if (!dataHasContent(data)) return failure("no_data", "The update has no data in it.", "Get the real values. If you can't, don't call this, and say why.");
 
       // A source can be missing one field today, and asking for it anyway is how charts end up padded with made-up points.
-      await writeWidgetData(auth, widget.id, mergeWidgetData(widget.data, data), { isPrivate: guard.onPrivateData, appendSeries: append_to_chart });
+      const saved = await writeWidgetData(auth, widget.id, mergeWidgetData(widget.data, data), { isPrivate: guard.onPrivateData, appendSeries: append_to_chart });
+      if (!saved) return failure("not_found", "This widget was deleted.", "Stop here. There's nothing left to update.");
       emit({ type: "widget_updated", widgetId: widget.id });
       return JSON.stringify({ ok: true, next: "Saved. Finish with one short line." });
     },
