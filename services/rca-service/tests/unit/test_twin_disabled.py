@@ -46,6 +46,10 @@ async def test_twin_disabled_skips_plant_routes_and_bus(disabled: Settings):
         "/v1/agents/{id}/tasks",
         "/v1/tasks/{id}/claim",
         "/v1/tasks/{id}/finish",
+        "/v1/widgets",
+        "/v1/widgets/{id}",
+        "/v1/widgets/{id}/duplicate",
+        "/v1/dashboards/{id}/layout",
     }
 
     async with app.router.lifespan_context(app):

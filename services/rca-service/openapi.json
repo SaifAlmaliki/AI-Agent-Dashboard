@@ -1012,6 +1012,31 @@
         "title": "CurrentUrlIn",
         "type": "object"
       },
+      "Daily": {
+        "properties": {
+          "kind": {
+            "const": "daily",
+            "title": "Kind",
+            "type": "string"
+          },
+          "times": {
+            "items": {
+              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Times",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "times"
+        ],
+        "title": "Daily",
+        "type": "object"
+      },
       "DailyRule": {
         "additionalProperties": true,
         "properties": {
@@ -1206,6 +1231,23 @@
           "reason"
         ],
         "title": "DismissRequest",
+        "type": "object"
+      },
+      "DuplicateWidgetIn": {
+        "description": "Where the copy goes; no `layout` lets the grid place it.",
+        "properties": {
+          "layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WidgetBox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "DuplicateWidgetIn",
         "type": "object"
       },
       "ExpiredOutcome": {
@@ -1667,6 +1709,33 @@
         "title": "IncidentMessage",
         "type": "object"
       },
+      "Interval": {
+        "properties": {
+          "kind": {
+            "const": "interval",
+            "title": "Kind",
+            "type": "string"
+          },
+          "minutes": {
+            "enum": [
+              15,
+              30,
+              60,
+              120,
+              360,
+              720
+            ],
+            "title": "Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "minutes"
+        ],
+        "title": "Interval",
+        "type": "object"
+      },
       "IntervalRule": {
         "additionalProperties": true,
         "properties": {
@@ -1843,6 +1912,24 @@
           "dropped"
         ],
         "title": "LaggedMessage",
+        "type": "object"
+      },
+      "LayoutItem": {
+        "properties": {
+          "box": {
+            "$ref": "#/components/schemas/WidgetBox"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "box"
+        ],
+        "title": "LayoutItem",
         "type": "object"
       },
       "LeaseIn": {
@@ -2540,6 +2627,33 @@
         "title": "ModelUsage",
         "type": "object"
       },
+      "Monthly": {
+        "properties": {
+          "day": {
+            "maximum": 28.0,
+            "minimum": 1.0,
+            "title": "Day",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "monthly",
+            "title": "Kind",
+            "type": "string"
+          },
+          "time": {
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "day",
+          "time"
+        ],
+        "title": "Monthly",
+        "type": "object"
+      },
       "MonthlyRule": {
         "additionalProperties": true,
         "properties": {
@@ -2565,6 +2679,33 @@
         "title": "MonthlyRule",
         "type": "object"
       },
+      "Once": {
+        "description": "Mirrors `scheduleRuleSchema` in lib/schedules/rule.ts, which is what's stored in `rule`.",
+        "properties": {
+          "date": {
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+            "title": "Date",
+            "type": "string"
+          },
+          "kind": {
+            "const": "once",
+            "title": "Kind",
+            "type": "string"
+          },
+          "time": {
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "date",
+          "time"
+        ],
+        "title": "Once",
+        "type": "object"
+      },
       "OnceRule": {
         "additionalProperties": true,
         "properties": {
@@ -2588,6 +2729,50 @@
           "time"
         ],
         "title": "OnceRule",
+        "type": "object"
+      },
+      "PatchWidgetIn": {
+        "description": "What to change; `appearance: null` goes back to the design as picked. At least one field.",
+        "properties": {
+          "appearance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WidgetAppearance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "locked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "enum": [
+                  "small",
+                  "medium",
+                  "large"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          }
+        },
+        "title": "PatchWidgetIn",
         "type": "object"
       },
       "Ready": {
@@ -2713,6 +2898,23 @@
           "card"
         ],
         "title": "ResultChatCard",
+        "type": "object"
+      },
+      "SaveLayoutIn": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutItem"
+            },
+            "maxItems": 200,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SaveLayoutIn",
         "type": "object"
       },
       "SaveMessagesIn": {
@@ -4749,6 +4951,38 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "Weekly": {
+        "properties": {
+          "days": {
+            "items": {
+              "maximum": 6.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "title": "Days",
+            "type": "array"
+          },
+          "kind": {
+            "const": "weekly",
+            "title": "Kind",
+            "type": "string"
+          },
+          "time": {
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "days",
+          "time"
+        ],
+        "title": "Weekly",
+        "type": "object"
+      },
       "WeeklyRule": {
         "additionalProperties": true,
         "properties": {
@@ -4795,6 +5029,206 @@
           "chosen"
         ],
         "title": "WidgetAdded",
+        "type": "object"
+      },
+      "WidgetAppearance": {
+        "description": "How the user restyled a widget. Each field has a default, so a saved appearance missing a\nnewer field still reads, and a partial one fills in.",
+        "properties": {
+          "background": {
+            "default": {
+              "kind": "theme"
+            },
+            "discriminator": {
+              "mapping": {
+                "gradient": "#/components/schemas/GradientBackground",
+                "image": "#/components/schemas/ImageBackground",
+                "solid": "#/components/schemas/SolidBackground",
+                "theme": "#/components/schemas/ThemeBackground"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThemeBackground"
+              },
+              {
+                "$ref": "#/components/schemas/SolidBackground"
+              },
+              {
+                "$ref": "#/components/schemas/GradientBackground"
+              },
+              {
+                "$ref": "#/components/schemas/ImageBackground"
+              }
+            ],
+            "title": "Background"
+          },
+          "borderColor": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bordercolor"
+          },
+          "borderWidth": {
+            "anyOf": [
+              {
+                "maximum": 4.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Borderwidth"
+          },
+          "fontFamily": {
+            "default": "sans",
+            "enum": [
+              "sans",
+              "serif",
+              "mono"
+            ],
+            "title": "Fontfamily",
+            "type": "string"
+          },
+          "fontScale": {
+            "default": 1,
+            "maximum": 1.4,
+            "minimum": 0.8,
+            "title": "Fontscale",
+            "type": "number"
+          },
+          "headerAlign": {
+            "default": "start",
+            "enum": [
+              "start",
+              "center",
+              "end"
+            ],
+            "title": "Headeralign",
+            "type": "string"
+          },
+          "padding": {
+            "default": 12,
+            "maximum": 28.0,
+            "minimum": 4.0,
+            "title": "Padding",
+            "type": "integer"
+          },
+          "radius": {
+            "default": 16,
+            "maximum": 32.0,
+            "minimum": 0.0,
+            "title": "Radius",
+            "type": "integer"
+          },
+          "shadow": {
+            "default": "theme",
+            "enum": [
+              "theme",
+              "none",
+              "soft",
+              "medium",
+              "large",
+              "floating"
+            ],
+            "title": "Shadow",
+            "type": "string"
+          },
+          "showIcon": {
+            "default": true,
+            "title": "Showicon",
+            "type": "boolean"
+          },
+          "showTitle": {
+            "default": true,
+            "title": "Showtitle",
+            "type": "boolean"
+          },
+          "showUpdated": {
+            "default": true,
+            "title": "Showupdated",
+            "type": "boolean"
+          },
+          "textColor": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Textcolor"
+          },
+          "titleItalic": {
+            "default": false,
+            "title": "Titleitalic",
+            "type": "boolean"
+          },
+          "titleUppercase": {
+            "default": false,
+            "title": "Titleuppercase",
+            "type": "boolean"
+          },
+          "titleWeight": {
+            "default": "semibold",
+            "enum": [
+              "medium",
+              "semibold",
+              "bold",
+              "extrabold"
+            ],
+            "title": "Titleweight",
+            "type": "string"
+          }
+        },
+        "title": "WidgetAppearance",
+        "type": "object"
+      },
+      "WidgetBox": {
+        "description": "Mirrors `boxSchema` in lib/widgets/layout.ts.",
+        "properties": {
+          "h": {
+            "maximum": 8.0,
+            "minimum": 2.0,
+            "title": "H",
+            "type": "integer"
+          },
+          "w": {
+            "maximum": 12.0,
+            "minimum": 2.0,
+            "title": "W",
+            "type": "integer"
+          },
+          "x": {
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "title": "WidgetBox",
         "type": "object"
       },
       "WidgetData": {
@@ -5006,6 +5440,267 @@
           "proposal"
         ],
         "title": "WidgetDesignsCard",
+        "type": "object"
+      },
+      "WidgetDetail": {
+        "description": "Every column of the owner's (or the run's) widget, whatever its status: what the agent's\ntools read. `design` is None until a proposal is picked.",
+        "properties": {
+          "agentId": {
+            "format": "uuid",
+            "title": "Agentid",
+            "type": "string"
+          },
+          "appearance": {
+            "$ref": "#/components/schemas/WidgetAppearance"
+          },
+          "chosenDesign": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosendesign"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "dashboardId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dashboardid"
+          },
+          "data": {
+            "$ref": "#/components/schemas/WidgetData"
+          },
+          "dataUpdatedAt": {
+            "format": "date-time",
+            "title": "Dataupdatedat",
+            "type": "string"
+          },
+          "design": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WidgetDesign"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "editFields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Editfields"
+          },
+          "editsWidgetId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Editswidgetid"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lastRunAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastrunat"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WidgetBox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "privateBrief": {
+            "title": "Privatebrief",
+            "type": "boolean"
+          },
+          "privateData": {
+            "title": "Privatedata",
+            "type": "boolean"
+          },
+          "proposedDesigns": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetDesign"
+            },
+            "title": "Proposeddesigns",
+            "type": "array"
+          },
+          "refreshBrief": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshbrief"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "daily": "#/components/schemas/Daily",
+                    "interval": "#/components/schemas/Interval",
+                    "monthly": "#/components/schemas/Monthly",
+                    "once": "#/components/schemas/Once",
+                    "weekly": "#/components/schemas/Weekly"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Once"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Interval"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Daily"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Weekly"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Monthly"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "scheduleEnabled": {
+            "title": "Scheduleenabled",
+            "type": "boolean"
+          },
+          "size": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Size",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "proposed",
+              "active",
+              "applied"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "syncError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syncerror"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "dashboardId",
+          "status",
+          "editsWidgetId",
+          "editFields",
+          "title",
+          "subtitle",
+          "data",
+          "proposedDesigns",
+          "chosenDesign",
+          "design",
+          "size",
+          "layout",
+          "appearance",
+          "locked",
+          "schedule",
+          "scheduleEnabled",
+          "refreshBrief",
+          "timezone",
+          "privateBrief",
+          "privateData",
+          "dataUpdatedAt",
+          "lastRunAt",
+          "syncError",
+          "createdAt"
+        ],
+        "title": "WidgetDetail",
         "type": "object"
       },
       "WidgetEdit": {
@@ -5615,6 +6310,166 @@
           "schedule"
         ],
         "title": "WidgetProposal",
+        "type": "object"
+      },
+      "WidgetRecord": {
+        "description": "A widget as the browser gets it: `WidgetRecord` in lib/widgets/spec.ts, plus when it next\nupdates. `schedule` is None for a snapshot that never updates.",
+        "properties": {
+          "agentId": {
+            "format": "uuid",
+            "title": "Agentid",
+            "type": "string"
+          },
+          "appearance": {
+            "$ref": "#/components/schemas/WidgetAppearance"
+          },
+          "data": {
+            "$ref": "#/components/schemas/WidgetData"
+          },
+          "dataUpdatedAt": {
+            "format": "date-time",
+            "title": "Dataupdatedat",
+            "type": "string"
+          },
+          "design": {
+            "$ref": "#/components/schemas/WidgetDesign"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WidgetBox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "nextRunAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextrunat"
+          },
+          "refreshing": {
+            "title": "Refreshing",
+            "type": "boolean"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "daily": "#/components/schemas/Daily",
+                    "interval": "#/components/schemas/Interval",
+                    "monthly": "#/components/schemas/Monthly",
+                    "once": "#/components/schemas/Once",
+                    "weekly": "#/components/schemas/Weekly"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Once"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Interval"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Daily"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Weekly"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Monthly"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "scheduleEnabled": {
+            "title": "Scheduleenabled",
+            "type": "boolean"
+          },
+          "size": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Size",
+            "type": "string"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "syncError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syncerror"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "title",
+          "subtitle",
+          "design",
+          "data",
+          "size",
+          "layout",
+          "appearance",
+          "locked",
+          "schedule",
+          "scheduleEnabled",
+          "timezone",
+          "dataUpdatedAt",
+          "syncError",
+          "refreshing",
+          "nextRunAt"
+        ],
+        "title": "WidgetRecord",
         "type": "object"
       },
       "WidgetSeries": {
@@ -7649,6 +8504,60 @@
         ]
       }
     },
+    "/v1/dashboards/{id}/layout": {
+      "put": {
+        "description": "Saves where the dashboard's widgets sit. Ids that aren't active widgets of yours on this\ndashboard are ignored.",
+        "operationId": "save_layout_v1_dashboards__id__layout_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveLayoutIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such dashboard of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Layout",
+        "tags": [
+          "widgets"
+        ]
+      }
+    },
     "/v1/health": {
       "get": {
         "operationId": "health_v1_health_get",
@@ -8797,6 +9706,300 @@
         "summary": "Reset Password",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/v1/widgets": {
+      "get": {
+        "description": "Your active widgets, newest first: all of them, or those of one agent and/or dashboard. A\npure read.",
+        "operationId": "list_widgets_v1_widgets_get",
+        "parameters": [
+          {
+            "description": "Only this agent's widgets",
+            "in": "query",
+            "name": "agentId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this agent's widgets",
+              "title": "Agentid"
+            }
+          },
+          {
+            "description": "Only the widgets on this dashboard",
+            "in": "query",
+            "name": "dashboardId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the widgets on this dashboard",
+              "title": "Dashboardid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WidgetRecord"
+                  },
+                  "title": "Response List Widgets V1 Widgets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Widgets",
+        "tags": [
+          "widgets"
+        ]
+      }
+    },
+    "/v1/widgets/{id}": {
+      "delete": {
+        "operationId": "delete_widget_v1_widgets__id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such widget of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Widget",
+        "tags": [
+          "widgets"
+        ]
+      },
+      "get": {
+        "description": "The widget with everything an agent reads, in any status.",
+        "operationId": "get_widget_v1_widgets__id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WidgetDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such widget of yours, or of another agent than the run's"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Widget",
+        "tags": [
+          "widgets"
+        ]
+      },
+      "patch": {
+        "description": "Changes the size, the restyling (`appearance: null` goes back to the design as picked) or\nthe lock of an active widget.",
+        "operationId": "update_widget_v1_widgets__id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchWidgetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WidgetRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such widget of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Widget",
+        "tags": [
+          "widgets"
+        ]
+      }
+    },
+    "/v1/widgets/{id}/duplicate": {
+      "post": {
+        "description": "Copies an active widget onto its dashboard, into `layout` or the original's size.",
+        "operationId": "duplicate_widget_v1_widgets__id__duplicate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateWidgetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WidgetRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such widget of yours"
+          },
+          "409": {
+            "description": "`limit_reached`: the agent has 24 widgets"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Duplicate Widget",
+        "tags": [
+          "widgets"
         ]
       }
     }

@@ -4,18 +4,10 @@ the key lists (themes, icons, forms) live in the web app and are only strings he
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import Field, field_validator
 
-from rca.core.app_model import AppModel
-
-Number = int | float
-
-
-class Stored(AppModel):
-    """A payload kept as saved. Fields this API doesn't know (`cadence`, `layouts`, `medium` on
-    cards saved before they were dropped) are kept and handed back unchanged."""
-
-    model_config = ConfigDict(extra="allow")
+from rca.core.app_model import Stored
+from rca.domains.widgets.schemas_data import WidgetData, WidgetDesign
 
 
 class LabelValue(Stored):
@@ -107,89 +99,6 @@ class ResultCard(Stored):
     summary: str | None
     app: str | None
     blocks: list[ResultBlock]
-
-
-class WidgetFigure(Stored):
-    label: str
-    value: str
-    delta: str | None
-    direction: str | None
-    sentiment: str | None
-    icon: str | None = None
-
-
-class WidgetItem(Stored):
-    """Everything after `icon` is missing on items saved before it existed."""
-
-    title: str
-    subtitle: str | None
-    meta: str | None
-    url: str | None
-    icon: str | None
-    value: str | None = None
-    delta: str | None = None
-    direction: str | None = None
-    sentiment: str | None = None
-    status: str | None = None
-    done: bool | None = None
-    trend: list[Number] | None = None
-    logo: str | None = None
-
-
-class SeriesPoint(Stored):
-    label: str
-    value: Number
-
-
-class WidgetSeries(Stored):
-    label: str
-    points: list[SeriesPoint]
-
-
-class WidgetPart(Stored):
-    label: str
-    value: Number
-    display: str | None
-
-
-class WidgetProgress(Stored):
-    label: str
-    value: Number
-    max: Number
-    caption: str | None
-
-
-class WidgetGoal(Stored):
-    label: str
-    value: Number
-    max: Number
-    display: str | None
-    icon: str | None
-
-
-class WidgetData(Stored):
-    headline: WidgetFigure | None
-    stats: list[WidgetFigure]
-    series: WidgetSeries | None
-    items: list[WidgetItem]
-    parts: list[WidgetPart]
-    progress: WidgetProgress | None
-    goals: list[WidgetGoal] | None = None
-    note: str | None
-
-
-class WidgetDesign(Stored):
-    """`form`, `style` and `illustration` are missing on designs saved before they existed, which
-    may also still hold `layouts` and `medium` (kept as extra fields)."""
-
-    name: str
-    form: str | None = None
-    style: str | None = None
-    theme: str
-    icon: str
-    illustration: str | None = None
-    logo: str | None
-    pattern: str
 
 
 class OnceRule(Stored):

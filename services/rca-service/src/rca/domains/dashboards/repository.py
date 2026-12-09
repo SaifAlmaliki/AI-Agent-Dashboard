@@ -29,6 +29,15 @@ async def list_dashboards(conn: AsyncConnection, user_id: str) -> list[Row]:
     return list(result.all())
 
 
+async def dashboard_exists(conn: AsyncConnection, user_id: str, dashboard_id: UUID) -> bool:
+    result = await conn.execute(
+        select(dashboards.c.id).where(
+            dashboards.c.id == dashboard_id, dashboards.c.user_id == user_id
+        )
+    )
+    return result.first() is not None
+
+
 async def insert_dashboard(
     conn: AsyncConnection, user_id: str, *, name: str, icon: str, color: str, template: str
 ) -> Row:

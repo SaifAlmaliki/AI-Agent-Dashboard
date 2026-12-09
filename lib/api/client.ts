@@ -65,6 +65,11 @@ export function userMessage(failure: Pick<ApiFailure, "status" | "detail">): str
   return failure.status === 503 ? UNREACHABLE_MESSAGE : failure.detail;
 }
 
+/** rca-api answers 422 for a body its models refuse; the route or form shows today's 400 `message` for it. Any other result passes through. */
+export function asBadRequest<T>(result: ApiResult<T>, message: string): ApiResult<T> {
+  return result.ok || result.status !== 422 ? result : { ...result, status: 400, detail: message };
+}
+
 export type TryApi<T> = { ok: true; value: T } | { ok: false; message: string; status: number };
 
 /** Runs `load`. An `ApiError` becomes `{ ok: false, message, status }` (`message` = `userMessage`); other errors are rethrown. */

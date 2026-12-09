@@ -504,6 +504,27 @@ export interface paths {
         patch: operations["set_appearance_v1_dashboards__id__appearance_patch"];
         trace?: never;
     };
+    "/v1/dashboards/{id}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Layout
+         * @description Saves where the dashboard's widgets sit. Ids that aren't active widgets of yours on this
+         *     dashboard are ignored.
+         */
+        put: operations["save_layout_v1_dashboards__id__layout_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/health": {
         parameters: {
             query?: never;
@@ -839,6 +860,73 @@ export interface paths {
         put?: never;
         /** Reset Password */
         post: operations["reset_password_v1_users__id__reset_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/widgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Widgets
+         * @description Your active widgets, newest first: all of them, or those of one agent and/or dashboard. A
+         *     pure read.
+         */
+        get: operations["list_widgets_v1_widgets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/widgets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Widget
+         * @description The widget with everything an agent reads, in any status.
+         */
+        get: operations["get_widget_v1_widgets__id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Widget */
+        delete: operations["delete_widget_v1_widgets__id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Widget
+         * @description Changes the size, the restyling (`appearance: null` goes back to the design as picked) or
+         *     the lock of an active widget.
+         */
+        patch: operations["update_widget_v1_widgets__id__patch"];
+        trace?: never;
+    };
+    "/v1/widgets/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duplicate Widget
+         * @description Copies an active widget onto its dashboard, into `layout` or the original's size.
+         */
+        post: operations["duplicate_widget_v1_widgets__id__duplicate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1232,6 +1320,16 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** Daily */
+        Daily: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "daily";
+            /** Times */
+            times: string[];
+        };
         /** DailyRule */
         DailyRule: {
             /**
@@ -1325,6 +1423,13 @@ export interface components {
         DismissRequest: {
             /** Reason */
             reason: string;
+        };
+        /**
+         * DuplicateWidgetIn
+         * @description Where the copy goes; no `layout` lets the grid place it.
+         */
+        DuplicateWidgetIn: {
+            layout?: components["schemas"]["WidgetBox"] | null;
         };
         /** ExpiredOutcome */
         ExpiredOutcome: {
@@ -1510,6 +1615,19 @@ export interface components {
              */
             type: "incident";
         };
+        /** Interval */
+        Interval: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "interval";
+            /**
+             * Minutes
+             * @enum {integer}
+             */
+            minutes: 15 | 30 | 60 | 120 | 360 | 720;
+        };
         /** IntervalRule */
         IntervalRule: {
             /**
@@ -1594,6 +1712,15 @@ export interface components {
              * @enum {string}
              */
             type: "lagged";
+        };
+        /** LayoutItem */
+        LayoutItem: {
+            box: components["schemas"]["WidgetBox"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /**
          * LeaseIn
@@ -1846,6 +1973,18 @@ export interface components {
             /** Totaltokens */
             totalTokens: number;
         };
+        /** Monthly */
+        Monthly: {
+            /** Day */
+            day: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "monthly";
+            /** Time */
+            time: string;
+        };
         /** MonthlyRule */
         MonthlyRule: {
             /** Day */
@@ -1860,6 +1999,21 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * Once
+         * @description Mirrors `scheduleRuleSchema` in lib/schedules/rule.ts, which is what's stored in `rule`.
+         */
+        Once: {
+            /** Date */
+            date: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "once";
+            /** Time */
+            time: string;
+        };
         /** OnceRule */
         OnceRule: {
             /** Date */
@@ -1873,6 +2027,17 @@ export interface components {
             time: string;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * PatchWidgetIn
+         * @description What to change; `appearance: null` goes back to the design as picked. At least one field.
+         */
+        PatchWidgetIn: {
+            appearance?: components["schemas"]["WidgetAppearance"] | null;
+            /** Locked */
+            locked?: boolean | null;
+            /** Size */
+            size?: ("small" | "medium" | "large") | null;
         };
         /** Ready */
         Ready: {
@@ -1909,6 +2074,11 @@ export interface components {
             kind: "result";
         } & {
             [key: string]: unknown;
+        };
+        /** SaveLayoutIn */
+        SaveLayoutIn: {
+            /** Items */
+            items: components["schemas"]["LayoutItem"][];
         };
         /** SaveMessagesIn */
         SaveMessagesIn: {
@@ -2656,6 +2826,18 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** Weekly */
+        Weekly: {
+            /** Days */
+            days: number[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "weekly";
+            /** Time */
+            time: string;
+        };
         /** WeeklyRule */
         WeeklyRule: {
             /** Days */
@@ -2681,6 +2863,104 @@ export interface components {
             status: "added";
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * WidgetAppearance
+         * @description How the user restyled a widget. Each field has a default, so a saved appearance missing a
+         *     newer field still reads, and a partial one fills in.
+         */
+        WidgetAppearance: {
+            /**
+             * Background
+             * @default {
+             *       "kind": "theme"
+             *     }
+             */
+            background: components["schemas"]["ThemeBackground"] | components["schemas"]["SolidBackground"] | components["schemas"]["GradientBackground"] | components["schemas"]["ImageBackground"];
+            /** Bordercolor */
+            borderColor?: string | null;
+            /** Borderwidth */
+            borderWidth?: number | null;
+            /**
+             * Fontfamily
+             * @default sans
+             * @enum {string}
+             */
+            fontFamily: "sans" | "serif" | "mono";
+            /**
+             * Fontscale
+             * @default 1
+             */
+            fontScale: number;
+            /**
+             * Headeralign
+             * @default start
+             * @enum {string}
+             */
+            headerAlign: "start" | "center" | "end";
+            /**
+             * Padding
+             * @default 12
+             */
+            padding: number;
+            /**
+             * Radius
+             * @default 16
+             */
+            radius: number;
+            /**
+             * Shadow
+             * @default theme
+             * @enum {string}
+             */
+            shadow: "theme" | "none" | "soft" | "medium" | "large" | "floating";
+            /**
+             * Showicon
+             * @default true
+             */
+            showIcon: boolean;
+            /**
+             * Showtitle
+             * @default true
+             */
+            showTitle: boolean;
+            /**
+             * Showupdated
+             * @default true
+             */
+            showUpdated: boolean;
+            /** Textcolor */
+            textColor?: string | null;
+            /**
+             * Titleitalic
+             * @default false
+             */
+            titleItalic: boolean;
+            /**
+             * Titleuppercase
+             * @default false
+             */
+            titleUppercase: boolean;
+            /**
+             * Titleweight
+             * @default semibold
+             * @enum {string}
+             */
+            titleWeight: "medium" | "semibold" | "bold" | "extrabold";
+        };
+        /**
+         * WidgetBox
+         * @description Mirrors `boxSchema` in lib/widgets/layout.ts.
+         */
+        WidgetBox: {
+            /** H */
+            h: number;
+            /** W */
+            w: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
         };
         /** WidgetData */
         WidgetData: {
@@ -2737,6 +3017,79 @@ export interface components {
             proposal: components["schemas"]["WidgetProposal"];
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * WidgetDetail
+         * @description Every column of the owner's (or the run's) widget, whatever its status: what the agent's
+         *     tools read. `design` is None until a proposal is picked.
+         */
+        WidgetDetail: {
+            /**
+             * Agentid
+             * Format: uuid
+             */
+            agentId: string;
+            appearance: components["schemas"]["WidgetAppearance"];
+            /** Chosendesign */
+            chosenDesign: number | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Dashboardid */
+            dashboardId: string | null;
+            data: components["schemas"]["WidgetData"];
+            /**
+             * Dataupdatedat
+             * Format: date-time
+             */
+            dataUpdatedAt: string;
+            design: components["schemas"]["WidgetDesign"] | null;
+            /** Editfields */
+            editFields: string[] | null;
+            /** Editswidgetid */
+            editsWidgetId: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Lastrunat */
+            lastRunAt: string | null;
+            layout: components["schemas"]["WidgetBox"] | null;
+            /** Locked */
+            locked: boolean;
+            /** Privatebrief */
+            privateBrief: boolean;
+            /** Privatedata */
+            privateData: boolean;
+            /** Proposeddesigns */
+            proposedDesigns: components["schemas"]["WidgetDesign"][];
+            /** Refreshbrief */
+            refreshBrief: string | null;
+            /** Schedule */
+            schedule: (components["schemas"]["Once"] | components["schemas"]["Interval"] | components["schemas"]["Daily"] | components["schemas"]["Weekly"] | components["schemas"]["Monthly"]) | null;
+            /** Scheduleenabled */
+            scheduleEnabled: boolean;
+            /**
+             * Size
+             * @enum {string}
+             */
+            size: "small" | "medium" | "large";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "proposed" | "active" | "applied";
+            /** Subtitle */
+            subtitle: string | null;
+            /** Syncerror */
+            syncError: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
         };
         /** WidgetEdit */
         WidgetEdit: {
@@ -2914,6 +3267,55 @@ export interface components {
             title: string;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * WidgetRecord
+         * @description A widget as the browser gets it: `WidgetRecord` in lib/widgets/spec.ts, plus when it next
+         *     updates. `schedule` is None for a snapshot that never updates.
+         */
+        WidgetRecord: {
+            /**
+             * Agentid
+             * Format: uuid
+             */
+            agentId: string;
+            appearance: components["schemas"]["WidgetAppearance"];
+            data: components["schemas"]["WidgetData"];
+            /**
+             * Dataupdatedat
+             * Format: date-time
+             */
+            dataUpdatedAt: string;
+            design: components["schemas"]["WidgetDesign"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            layout: components["schemas"]["WidgetBox"] | null;
+            /** Locked */
+            locked: boolean;
+            /** Nextrunat */
+            nextRunAt: string | null;
+            /** Refreshing */
+            refreshing: boolean;
+            /** Schedule */
+            schedule: (components["schemas"]["Once"] | components["schemas"]["Interval"] | components["schemas"]["Daily"] | components["schemas"]["Weekly"] | components["schemas"]["Monthly"]) | null;
+            /** Scheduleenabled */
+            scheduleEnabled: boolean;
+            /**
+             * Size
+             * @enum {string}
+             */
+            size: "small" | "medium" | "large";
+            /** Subtitle */
+            subtitle: string | null;
+            /** Syncerror */
+            syncError: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
         };
         /** WidgetSeries */
         WidgetSeries: {
@@ -4258,6 +4660,46 @@ export interface operations {
             };
         };
     };
+    save_layout_v1_dashboards__id__layout_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveLayoutIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such dashboard of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_v1_health_get: {
         parameters: {
             query?: never;
@@ -4981,6 +5423,205 @@ export interface operations {
             };
             /** @description No such user */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_widgets_v1_widgets_get: {
+        parameters: {
+            query?: {
+                /** @description Only this agent's widgets */
+                agentId?: string | null;
+                /** @description Only the widgets on this dashboard */
+                dashboardId?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WidgetRecord"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_widget_v1_widgets__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WidgetDetail"];
+                };
+            };
+            /** @description No such widget of yours, or of another agent than the run's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_widget_v1_widgets__id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such widget of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_widget_v1_widgets__id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchWidgetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WidgetRecord"];
+                };
+            };
+            /** @description No such widget of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    duplicate_widget_v1_widgets__id__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateWidgetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WidgetRecord"];
+                };
+            };
+            /** @description No such widget of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `limit_reached`: the agent has 24 widgets */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

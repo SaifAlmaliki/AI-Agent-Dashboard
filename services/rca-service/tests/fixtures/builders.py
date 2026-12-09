@@ -22,7 +22,7 @@ from rca.core.models import (
     anomaly_id,
     incident_id,
 )
-from rca.db.app_tables import agent_schedules, agent_tasks, agents, widgets
+from rca.db.app_tables import agent_schedules, agent_tasks, agents, dashboards, widgets
 
 T0 = datetime(2026, 11, 19, 12, 0, 0, tzinfo=UTC)
 STATE = "machine_packml_state"
@@ -161,6 +161,18 @@ async def seed_agent(engine: AsyncEngine, owner_id: str, name: str = "Ada") -> s
     return await _insert_row(
         engine, agents, user_id=owner_id, name=name, avatar="bot", color="red", instructions=None
     )
+
+
+async def seed_dashboard(engine: AsyncEngine, owner_id: str, **over) -> str:
+    values = {
+        "user_id": owner_id,
+        "name": "Seeded",
+        "icon": "bot",
+        "color": "red",
+        "template": "blank",
+        **over,
+    }
+    return await _insert_row(engine, dashboards, **values)
 
 
 async def seed_widget(engine: AsyncEngine, owner_id: str, agent_id: str, **over) -> str:

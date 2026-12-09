@@ -8,8 +8,8 @@ import { BUILTIN_MODEL_LABEL } from "@/lib/agent-runtime/model";
 import { getUserAgent } from "@/lib/api/agents";
 import { tryApi } from "@/lib/api/client";
 import { getMessagePage } from "@/lib/api/conversation";
-import { requireApiAuth, requireUser } from "@/lib/session";
-import { listWidgets } from "@/lib/widgets/store";
+import { listWidgets } from "@/lib/api/widgets";
+import { requireApiAuth } from "@/lib/session";
 
 type Props = { params: Promise<{ agentId: string }> };
 
@@ -21,14 +21,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function AgentPage({ params }: Props) {
-  const [{ agentId }, user, auth] = await Promise.all([params, requireUser(), requireApiAuth()]);
+  const [{ agentId }, auth] = await Promise.all([params, requireApiAuth()]);
   const loaded = await tryApi(() => getUserAgent(auth, agentId));
   if (!loaded.ok) return <ServiceUnavailable message={loaded.message} />;
   const agent = loaded.value;
   if (!agent) notFound();
 
-  const [history, widgets] = await Promise.all([tryApi(() => getMessagePage(auth, agent.id)), listWidgets(user.id, { agentId: agent.id })]);
+  const [history, widgets] = await Promise.all([tryApi(() => getMessagePage(auth, agent.id)), tryApi(() => listWidgets(auth, { agentId: agent.id }))]);
   if (!history.ok) return <ServiceUnavailable message={history.message} />;
+  if (!widgets.ok) return <ServiceUnavailable message={widgets.message} />;
   const identity = { name: agent.name, avatar: agent.avatar, color: agent.color };
   const modelName = BUILTIN_MODEL_LABEL;
   const panel = (
@@ -51,7 +52,7 @@ export default async function AgentPage({ params }: Props) {
           agent={{ ...identity, id: agent.id }}
           modelName={modelName}
           history={history.value}
-          widgets={widgets}
+          widgets={widgets.value}
           toolbar={
             <div className="lg:hidden">
               <AgentDetailsSheet>{panel}</AgentDetailsSheet>

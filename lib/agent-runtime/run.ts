@@ -16,7 +16,7 @@ import { userModelParts, type PreparedAttachment } from "@/lib/chat-files";
 import { fittingForms, resolveWidgetForm, type WidgetRecord } from "@/lib/widgets/spec";
 import { createUsageMeter, type UsageSource } from "@/lib/usage/meter";
 import { recordUsage } from "@/lib/api/usage";
-import { listWidgets } from "@/lib/widgets/store";
+import { listWidgets } from "@/lib/api/widgets";
 
 // Traces hold conversation text, which shouldn't be stored with OpenAI.
 setTracingDisabled(true);
@@ -83,7 +83,7 @@ export async function* streamAgentReply(
   const agentUsage = { kind: "agent", model: modelName } as const;
   const runRecord = { runId: randomUUID(), agentId: agent.id, source: options.source ?? (options.mode === "chat" ? "chat" : "task") } as const;
   const savedLoginHosts = options.useBrowser && isBrowserAvailable() ? await getSavedLoginHosts(options.auth, agent.id) : [];
-  const widgets = options.mode === "chat" ? await listWidgets(agent.userId, { agentId: agent.id }) : [];
+  const widgets = options.mode === "chat" ? await listWidgets(options.auth, { agentId: agent.id }) : [];
   const schedules = options.mode === "chat" ? await listActiveSchedules(agent.userId, agent.id) : [];
   const toolset = createAgentToolset(
     { userId: agent.userId, agentId: agent.id, auth: options.auth },

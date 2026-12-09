@@ -1,5 +1,5 @@
 // Server-only: the dashboard endpoints of rca-api. Import from Server Components, Server Actions and route handlers.
-import { api, userMessage, type ApiAuth, type ApiFailure, type ApiResult } from "./client.ts";
+import { api, asBadRequest, userMessage, type ApiAuth, type ApiFailure, type ApiResult } from "./client.ts";
 import type { components } from "./types.ts";
 
 export type DashboardInput = components["schemas"]["CreateDashboardIn"];
@@ -30,7 +30,5 @@ export async function setDashboardAppearance(
   id: string,
   appearance: DashboardAppearanceBody,
 ): Promise<ApiResult<undefined>> {
-  const result = await api(auth, "patch", "/v1/dashboards/{id}/appearance", { params: { id }, body: { appearance } });
-  if (result.ok || result.status !== 422) return result;
-  return { ...result, status: 400, detail: INVALID_APPEARANCE_MESSAGE };
+  return asBadRequest(await api(auth, "patch", "/v1/dashboards/{id}/appearance", { params: { id }, body: { appearance } }), INVALID_APPEARANCE_MESSAGE);
 }

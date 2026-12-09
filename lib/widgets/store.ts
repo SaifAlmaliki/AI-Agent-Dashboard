@@ -1,9 +1,9 @@
 import { and, count, desc, eq, inArray, lt } from "drizzle-orm";
 import { agentTasks, db, widgets, type Widget } from "@/db";
 import type { ScheduleRule } from "@/lib/schedules/rule";
-import { readWidgetAppearance, type WidgetAppearance } from "@/lib/widgets/appearance";
-import { readBox, sizeForBox, type WidgetBox } from "@/lib/widgets/layout";
-import type { WidgetData, WidgetDesign, WidgetEditField, WidgetRecord, WidgetSize } from "@/lib/widgets/spec";
+import { readWidgetAppearance } from "@/lib/widgets/appearance";
+import { readBox } from "@/lib/widgets/layout";
+import type { WidgetData, WidgetDesign, WidgetEditField, WidgetRecord } from "@/lib/widgets/spec";
 
 type Owner = { userId: string; agentId: string };
 
@@ -61,10 +61,6 @@ export async function listWidgetRows(userId: string, scope: { agentId?: string; 
 export async function toWidgetRecords(rows: Widget[]): Promise<WidgetRecord[]> {
   const refreshing = await refreshingIds(rows.map((row) => row.id));
   return rows.map((row) => toRecord(row, refreshing));
-}
-
-export async function listWidgets(userId: string, scope: { agentId?: string; dashboardId?: string }): Promise<WidgetRecord[]> {
-  return toWidgetRecords(await listWidgetRows(userId, scope));
 }
 
 export async function getWidgetRow(id: string): Promise<Widget | undefined> {
@@ -136,84 +132,6 @@ export async function commitWidgetEdit(proposalId: string, userId: string, chose
       .returning();
     return row;
   });
-}
-
-export async function setWidgetSize(id: string, userId: string, size: WidgetSize): Promise<boolean> {
-  const rows = await db
-    .update(widgets)
-    .set({ size })
-    .where(and(eq(widgets.id, id), eq(widgets.userId, userId), eq(widgets.status, "active")))
-    .returning({ id: widgets.id });
-  return rows.length > 0;
-}
-
-/**
- * Saves where widgets sit after a drag, a resize or a change of size. Each box also sets the size its forms draw at, so the
- * chat's strip matches. Only the owner's live widgets on this dashboard change; any other id is ignored.
- */
-export async function saveWidgetLayouts(userId: string, dashboardId: string, items: { id: string; box: WidgetBox }[]): Promise<void> {
-  if (items.length === 0) return;
-  await db.transaction(async (tx) => {
-    for (const { id, box } of items) {
-      await tx
-        .update(widgets)
-        .set({ layout: box, size: sizeForBox(box) })
-        .where(and(eq(widgets.id, id), eq(widgets.userId, userId), eq(widgets.dashboardId, dashboardId), eq(widgets.status, "active")));
-    }
-  });
-}
-
-/** The user's restyling and lock. A null appearance goes back to the design as picked. */
-export async function setWidgetCustomization(id: string, userId: string, change: { appearance?: WidgetAppearance | null; locked?: boolean }): Promise<Widget | undefined> {
-  const [row] = await db
-    .update(widgets)
-    .set(change)
-    .where(and(eq(widgets.id, id), eq(widgets.userId, userId), eq(widgets.status, "active")))
-    .returning();
-  return row;
-}
-
-/**
- * A copy of a live widget on the same dashboard, with its data, design, restyling and update task. It gets its own Jobs
- * schedule from the caller, and starts unlocked so it can be moved straight away.
- */
-export async function duplicateWidgetRow(source: Widget, layout: WidgetBox | null): Promise<Widget> {
-  const [row] = await db
-    .insert(widgets)
-    .values({
-      userId: source.userId,
-      agentId: source.agentId,
-      dashboardId: source.dashboardId,
-      status: "active",
-      title: source.title,
-      subtitle: source.subtitle,
-      data: source.data,
-      proposedDesigns: source.proposedDesigns,
-      chosenDesign: source.chosenDesign,
-      design: source.design,
-      size: layout ? sizeForBox(layout) : source.size,
-      layout,
-      appearance: source.appearance,
-      locked: false,
-      schedule: source.schedule,
-      scheduleEnabled: source.scheduleEnabled,
-      refreshBrief: source.refreshBrief,
-      timezone: source.timezone,
-      privateBrief: source.privateBrief,
-      privateData: source.privateData,
-      dataUpdatedAt: source.dataUpdatedAt,
-      lastRunAt: source.lastRunAt,
-    })
-    .returning();
-  return row;
-}
-
-export async function deleteWidgetRow(id: string, userId: string): Promise<Widget | undefined> {
-  const [row] = await db
-    .delete(widgets)
-    .where(and(eq(widgets.id, id), eq(widgets.userId, userId)))
-    .returning();
-  return row;
 }
 
 /** Puts new data on a widget. The design stays exactly as the user picked it. `append` adds to a chart's history instead of replacing it. */

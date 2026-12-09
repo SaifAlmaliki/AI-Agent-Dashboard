@@ -20,6 +20,7 @@ from rca.domains.messages import repository as messages_repository
 from rca.domains.tasks import repository as tasks_repository
 from rca.domains.usage import repository as usage_repository
 from rca.domains.users import repository as users_repository
+from rca.domains.widgets import repository as widgets_repository
 
 pytestmark = pytest.mark.integration
 
@@ -116,6 +117,28 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "dashboards.insert_dashboard": lambda c: _insert_dashboard(c),
     "dashboards.set_appearance": lambda c: dashboards_repository.set_appearance(
         c, "u1", UUID(int=1), {"pattern": "dots"}
+    ),
+    "dashboards.dashboard_exists": lambda c: dashboards_repository.dashboard_exists(
+        c, "u1", UUID(int=1)
+    ),
+    "widgets.list_widgets": lambda c: widgets_repository.list_widgets(
+        c, "u1", UUID(int=1), UUID(int=2)
+    ),
+    "widgets.refreshing_ids": lambda c: widgets_repository.refreshing_ids(c, [UUID(int=1)]),
+    "widgets.find_widget": lambda c: widgets_repository.find_widget(c, "u1", UUID(int=1)),
+    "widgets.update_widget": lambda c: widgets_repository.update_widget(
+        c, "u1", UUID(int=1), {"size": "large", "appearance": None, "locked": True}
+    ),
+    "widgets.delete_widget": lambda c: widgets_repository.delete_widget(c, "u1", UUID(int=1)),
+    "widgets.lock_agent_widgets": lambda c: widgets_repository.lock_agent_widgets(
+        c, "u1", UUID(int=1)
+    ),
+    "widgets.count_active": lambda c: widgets_repository.count_active(c, "u1", UUID(int=1)),
+    "widgets.copy_widget": lambda c: widgets_repository.copy_widget(
+        c, "u1", UUID(int=1), layout={"x": 0, "y": 0, "w": 4, "h": 2}, size="medium"
+    ),
+    "widgets.set_layout": lambda c: widgets_repository.set_layout(
+        c, "u1", UUID(int=1), UUID(int=2), {"x": 0, "y": 0, "w": 4, "h": 2}, "medium"
     ),
     "usage.insert_usage": lambda c: _insert_usage(c),
     "usage.totals": lambda c: usage_repository.totals(c, "u1", _START),

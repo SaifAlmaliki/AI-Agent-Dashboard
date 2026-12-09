@@ -382,6 +382,8 @@ export type WidgetRecord = {
   dataUpdatedAt: string;
   syncError: string | null;
   refreshing: boolean;
+  /** When it next updates, from rca-api; missing on records built from a database row (the select and schedule routes). */
+  nextRunAt?: string | null;
 };
 
 export type WidgetEditField = "title" | "subtitle" | "data" | "design" | "schedule";

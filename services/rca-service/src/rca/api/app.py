@@ -40,6 +40,7 @@ from rca.domains.messages import router as messages_router
 from rca.domains.tasks import router as tasks_router
 from rca.domains.usage import router as usage_router
 from rca.domains.users import router as users_router
+from rca.domains.widgets import router as widgets_router
 from rca.ingest.bus import bus_subscribe
 from rca.ingest.derived import DerivedStore
 from rca.ingest.derived_timescale import TimescaleDerivedStore
@@ -163,6 +164,7 @@ def create_app(
     app.include_router(messages_router.router, prefix="/v1")
     app.include_router(usage_router.router, prefix="/v1")
     app.include_router(tasks_router.router, prefix="/v1")
+    app.include_router(widgets_router.router, prefix="/v1")
     if twin:
         app.include_router(stream.router, prefix="/v1")
         for router in (meta, assets, tags, series, alarms, stops, incidents, anomalies):

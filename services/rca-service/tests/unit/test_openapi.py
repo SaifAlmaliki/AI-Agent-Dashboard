@@ -119,6 +119,23 @@ def test_task_endpoints_document_their_conflicts_and_the_run_payload():
     assert schemas["StartTaskIn"]["properties"]["title"]["maxLength"] == 120
 
 
+def test_widget_endpoints_have_camel_case_queries_and_document_their_errors():
+    spec = build_openapi()
+    listing = spec["paths"]["/v1/widgets"]["get"]
+    assert [p["name"] for p in listing["parameters"]] == ["agentId", "dashboardId"]
+    assert set(spec["paths"]["/v1/widgets/{id}"]) == {"get", "patch", "delete"}
+    assert "404" in spec["paths"]["/v1/widgets/{id}"]["patch"]["responses"]
+    assert "204" in spec["paths"]["/v1/widgets/{id}"]["delete"]["responses"]
+    duplicate = spec["paths"]["/v1/widgets/{id}/duplicate"]["post"]["responses"]
+    assert "201" in duplicate and "409" in duplicate
+    layout = spec["paths"]["/v1/dashboards/{id}/layout"]["put"]["responses"]
+    assert "204" in layout and "404" in layout
+    schemas = spec["components"]["schemas"]
+    assert "nextRunAt" in schemas["WidgetRecord"]["required"]
+    assert schemas["SaveLayoutIn"]["properties"]["items"]["maxItems"] == 200
+    assert {"WidgetData", "WidgetDesign", "WidgetBox", "WidgetAppearance"} <= set(schemas)
+
+
 def test_contract_lists_every_v1_route_with_bearer_security():
     spec = build_openapi()
     assert set(spec["paths"]) == {
@@ -154,6 +171,10 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/agents/{id}/tasks",
         "/v1/tasks/{id}/claim",
         "/v1/tasks/{id}/finish",
+        "/v1/widgets",
+        "/v1/widgets/{id}",
+        "/v1/widgets/{id}/duplicate",
+        "/v1/dashboards/{id}/layout",
         "/v1/meta",
         "/v1/assets",
         "/v1/assets/{stacker}",

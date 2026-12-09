@@ -15,6 +15,14 @@ class AppModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
 
 
+class Stored(AppModel):
+    """A payload kept as saved (chat cards, a widget's data and design). Fields this API doesn't
+    know (`cadence`, `layouts`, `medium` on payloads saved before they were dropped) are kept and
+    handed back unchanged."""
+
+    model_config = ConfigDict(extra="allow")
+
+
 def query_alias(name: str, default: Any = PydanticUndefined, **kwargs: Any) -> Any:
     """A query parameter that is camelCase on the wire and snake_case in Python. Used inside
     `Annotated`, the repo's style: `user_id: Annotated[str | None, query_alias("user_id")] = None`

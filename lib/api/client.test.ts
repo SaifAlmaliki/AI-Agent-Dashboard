@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { api, ApiError, expectOk, nullOnApiError, orFailure, tryApi, userMessage } from "./client.ts";
+import { api, ApiError, asBadRequest, expectOk, nullOnApiError, orFailure, tryApi, userMessage } from "./client.ts";
 
 const BASE = "http://rca.test";
 let calls: { url: string; init: RequestInit }[] = [];
@@ -170,4 +170,14 @@ test("nullOnApiError reads an unreachable service as nothing, and rethrows anyth
     }),
     /boom/,
   );
+});
+
+test("asBadRequest turns rca-api's 422 into a 400 with the given message and leaves everything else alone", () => {
+  const message = "Some of those settings aren't valid.";
+  const refused = { ok: false, status: 422, code: "invalid_request", detail: "The request isn't valid." } as const;
+  assert.deepEqual(asBadRequest(refused, message), { ok: false, status: 400, code: "invalid_request", detail: message });
+  const gone = { ok: false, status: 404, code: "not_found", detail: "Gone." } as const;
+  assert.equal(asBadRequest(gone, message), gone);
+  const fine = { ok: true, data: 1 } as const;
+  assert.equal(asBadRequest(fine, message), fine);
 });

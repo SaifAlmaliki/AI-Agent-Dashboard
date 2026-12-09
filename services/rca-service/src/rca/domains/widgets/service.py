@@ -1,0 +1,230 @@
+"""A user's widgets: reading them, the user's own changes (size, restyling, lock, place), copying
+and deleting. Their data and designs come from the agent (a later task)."""
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+import structlog
+from pydantic import TypeAdapter, ValidationError
+from sqlalchemy import Row
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from rca.core.auth import Principal
+from rca.core.errors import LimitReached, NotFound
+from rca.core.ids import parse_uuid
+from rca.domains.dashboards import repository as dashboards
+from rca.domains.dashboards.service import MISSING_DASHBOARD
+from rca.domains.schedules.rule import next_run_after
+from rca.domains.schedules.schemas import ScheduleRule
+from rca.domains.widgets import repository
+from rca.domains.widgets.layout import WidgetBox, clamp_box, read_box, size_for_box
+from rca.domains.widgets.schemas import (
+    LayoutItem,
+    PatchWidgetIn,
+    WidgetDetail,
+    WidgetRecord,
+)
+from rca.domains.widgets.schemas_data import WidgetAppearance, WidgetData, WidgetDesign
+
+MAX_WIDGETS_PER_AGENT = 24
+
+MISSING_WIDGET = "This widget no longer exists."
+LIMIT_REACHED = "This agent already has as many widgets as it can keep. Delete one first."
+
+log = structlog.get_logger()
+_rule = TypeAdapter(ScheduleRule)
+
+
+def utc_now() -> datetime:
+    """The "now" of a widget's next run; tests replace it so they never depend on the wall clock."""
+    return datetime.now(UTC)
+
+
+def _read_rule(raw: object) -> ScheduleRule | None:
+    """What a `schedule` column holds, read leniently: a value that isn't a rule is no schedule."""
+    if raw is None:
+        return None
+    try:
+        return _rule.validate_python(raw)
+    except ValidationError:
+        return None
+
+
+def _next_run(row: Row, rule: ScheduleRule | None, now: datetime) -> datetime | None:
+    """When the widget next updates: it needs an update task and a schedule that isn't paused."""
+    if rule is None or not row.schedule_enabled:
+        return None
+    try:
+        return next_run_after(rule, row.timezone, str(row.id), now)
+    except ValueError:  # a timezone the server doesn't know
+        return None
+
+
+def _record(row: Row, refreshing: bool, now: datetime) -> WidgetRecord:
+    rule = _read_rule(row.schedule) if row.refresh_brief else None
+    return WidgetRecord(
+        id=row.id,
+        agent_id=row.agent_id,
+        title=row.title,
+        subtitle=row.subtitle,
+        design=WidgetDesign.model_validate(row.design),
+        data=WidgetData.model_validate(row.data),
+        size=row.size,
+        layout=read_box(row.layout),
+        appearance=WidgetAppearance.read(row.appearance),
+        locked=row.locked,
+        schedule=rule,
+        schedule_enabled=row.schedule_enabled,
+        timezone=row.timezone,
+        data_updated_at=row.data_updated_at,
+        sync_error=row.sync_error,
+        refreshing=refreshing,
+        next_run_at=_next_run(row, rule, now),
+    )
+
+
+def _detail(row: Row) -> WidgetDetail:
+    return WidgetDetail(
+        id=row.id,
+        agent_id=row.agent_id,
+        dashboard_id=row.dashboard_id,
+        status=row.status,
+        edits_widget_id=row.edits_widget_id,
+        edit_fields=row.edit_fields,
+        title=row.title,
+        subtitle=row.subtitle,
+        data=WidgetData.model_validate(row.data),
+        proposed_designs=[WidgetDesign.model_validate(d) for d in row.proposed_designs],
+        chosen_design=row.chosen_design,
+        design=None if row.design is None else WidgetDesign.model_validate(row.design),
+        size=row.size,
+        layout=read_box(row.layout),
+        appearance=WidgetAppearance.read(row.appearance),
+        locked=row.locked,
+        schedule=_read_rule(row.schedule),
+        schedule_enabled=row.schedule_enabled,
+        refresh_brief=row.refresh_brief,
+        timezone=row.timezone,
+        private_brief=row.private_brief,
+        private_data=row.private_data,
+        data_updated_at=row.data_updated_at,
+        last_run_at=row.last_run_at,
+        sync_error=row.sync_error,
+        created_at=row.created_at,
+    )
+
+
+def _widget_id(value: str) -> UUID:
+    found = parse_uuid(value)
+    if found is None:
+        raise NotFound(MISSING_WIDGET)
+    return found
+
+
+async def list_widgets(
+    engine: AsyncEngine, user_id: str, agent_id: str | None, dashboard_id: str | None
+) -> list[WidgetRecord]:
+    """The user's active widgets, newest first, from one agent and/or on one dashboard (all of
+    them with neither). An id that can't be one finds nothing. A widget whose stored data can't
+    be read is left out and logged, so one bad row doesn't hide the rest."""
+    agent = None if agent_id is None else parse_uuid(agent_id)
+    dashboard = None if dashboard_id is None else parse_uuid(dashboard_id)
+    if (agent_id is not None and agent is None) or (dashboard_id is not None and dashboard is None):
+        return []
+    async with engine.connect() as conn:
+        rows = await repository.list_widgets(conn, user_id, agent, dashboard)
+        refreshing = await repository.refreshing_ids(conn, [row.id for row in rows])
+    now = utc_now()
+    records = []
+    for row in rows:
+        try:
+            records.append(_record(row, row.id in refreshing, now))
+        except ValidationError as exc:
+            log.error("widget_unreadable", widget_id=str(row.id), error=str(exc))
+    return records
+
+
+async def get_widget(engine: AsyncEngine, principal: Principal, widget_id: str) -> WidgetDetail:
+    """The owner's widget, or a background run's widget of its own agent."""
+    found = _widget_id(widget_id)
+    async with engine.connect() as conn:
+        row = await repository.find_widget(conn, principal.sub, found)
+    if row is None or (principal.kind == "run" and principal.agent_id != str(row.agent_id)):
+        raise NotFound(MISSING_WIDGET)
+    return _detail(row)
+
+
+async def update_widget(
+    engine: AsyncEngine, user_id: str, widget_id: str, body: PatchWidgetIn
+) -> WidgetRecord:
+    """Saves the size, the restyling (null: back to the design as picked) and the lock in one
+    statement. The appearance is stored with every default filled in, as the zod-parsed object
+    always was."""
+    found = _widget_id(widget_id)
+    changes: dict = {}
+    if body.size is not None:
+        changes["size"] = body.size
+    if "appearance" in body.model_fields_set:
+        appearance = body.appearance
+        changes["appearance"] = (
+            None if appearance is None else appearance.model_dump(mode="json", by_alias=True)
+        )
+    if body.locked is not None:
+        changes["locked"] = body.locked
+    async with engine.begin() as conn:
+        row = await repository.update_widget(conn, user_id, found, changes)
+        if row is None:
+            raise NotFound(MISSING_WIDGET)
+        refreshing = await repository.refreshing_ids(conn, [row.id])
+    return _record(row, row.id in refreshing, utc_now())
+
+
+async def delete_widget(engine: AsyncEngine, user_id: str, widget_id: str) -> None:
+    found = _widget_id(widget_id)
+    async with engine.begin() as conn:
+        if not await repository.delete_widget(conn, user_id, found):
+            raise NotFound(MISSING_WIDGET)
+
+
+async def duplicate_widget(
+    engine: AsyncEngine, user_id: str, widget_id: str, box: WidgetBox | None
+) -> WidgetRecord:
+    """Copies a widget onto the same dashboard, into `box` or the original's size. The copy counts
+    toward the agent's cap: the agent's widgets are locked while they are counted, so two copies
+    made at once can't both take the last place."""
+    found = _widget_id(widget_id)
+    async with engine.begin() as conn:
+        source = await repository.lock_agent_widgets(conn, user_id, found)
+        if source is None:
+            raise NotFound(MISSING_WIDGET)
+        if await repository.count_active(conn, user_id, source.agent_id) >= MAX_WIDGETS_PER_AGENT:
+            raise LimitReached(LIMIT_REACHED)
+        row = await repository.copy_widget(
+            conn,
+            user_id,
+            found,
+            layout=None if box is None else box.model_dump(),
+            size=None if box is None else size_for_box(box.w, box.h),
+        )
+        if row is None:
+            raise NotFound(MISSING_WIDGET)
+    return _record(row, False, utc_now())
+
+
+async def save_layout(
+    engine: AsyncEngine, user_id: str, dashboard_id: str, items: list[LayoutItem]
+) -> None:
+    """Saves where widgets sit after a drag, a resize or a change of size, all or none. Each box
+    also sets the size the widget's forms draw at. Only the user's active widgets on this
+    dashboard change; any other id is ignored."""
+    found = parse_uuid(dashboard_id)
+    if found is None:
+        raise NotFound(MISSING_DASHBOARD)
+    async with engine.begin() as conn:
+        if not await dashboards.dashboard_exists(conn, user_id, found):
+            raise NotFound(MISSING_DASHBOARD)
+        for item in items:
+            box = clamp_box(item.box)
+            await repository.set_layout(
+                conn, user_id, found, item.id, box.model_dump(), size_for_box(box.w, box.h)
+            )
