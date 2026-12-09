@@ -14,7 +14,9 @@ from tests.fixtures.builders import (
 from tests.helpers import assert_not_found_for_bad_ids
 
 from rca.core.security import sign_run_token
-from rca.domains.schedules import service
+from rca.domains.schedules import repository, service, service_runs
+from rca.domains.schedules.service_runs import claim_due_schedules
+from rca.domains.tasks import repository as tasks_repository
 from rca.domains.widgets import service as widgets_service
 
 pytestmark = pytest.mark.integration
@@ -111,7 +113,11 @@ def run_headers(user_id: str, agent_id: str, task_id: str = "task-1") -> dict[st
 class Kicks:
     """Stands in for the dispatcher: counts the kicks instead of dispatching."""
 
-    def kick(self) -> None: ...
+    def __init__(self) -> None:
+        self.kicks = 0
+
+    def kick(self) -> None:
+        self.kicks += 1
 
 
 async def schedule(engine, owner: dict, agent_id: str, **over) -> str:
@@ -189,6 +195,7 @@ async def test_every_route_needs_a_signed_in_user(api_client):
         ("GET", f"/v1/agents/{one}/scheduling", None),
         ("GET", f"/v1/schedules/{one}", None),
         ("POST", f"/v1/schedules/{one}/confirm", {"answer": "decline"}),
+        ("POST", f"/v1/schedules/{one}/run", None),
         ("PATCH", f"/v1/schedules/{one}", {"enabled": False}),
         ("DELETE", f"/v1/schedules/{one}", None),
     ):
@@ -206,6 +213,7 @@ async def test_a_background_run_may_not_touch_schedules(api_client, api_engine, 
         ("GET", f"/v1/agents/{agent}/scheduling", None),
         ("GET", f"/v1/schedules/{one}", None),
         ("POST", f"/v1/schedules/{one}/confirm", {"answer": "decline"}),
+        ("POST", f"/v1/schedules/{one}/run", None),
         ("PATCH", f"/v1/schedules/{one}", {"enabled": False}),
         ("DELETE", f"/v1/schedules/{one}", None),
     ):
@@ -970,6 +978,7 @@ async def test_malformed_and_foreign_ids_are_404(api_client, api_engine, user, m
         ("DELETE", "/v1/schedules/{id}", None, GONE),
         ("POST", "/v1/schedules/{id}/confirm", {"answer": "decline"}, EXPIRED),
         ("POST", "/v1/schedules/{id}/confirm", confirm(), EXPIRED),
+        ("POST", "/v1/schedules/{id}/run", None, GONE),
         ("GET", "/v1/agents/{id}/schedules", None, "This agent no longer exists."),
         ("GET", "/v1/agents/{id}/scheduling", None, "This agent no longer exists."),
     ):
@@ -1433,3 +1442,308 @@ async def test_confirm_for_a_widget_that_is_being_deleted_says_it_is_gone(
 
     assert (answer.status_code, answer.json()) == (400, {"detail": NO_WIDGET, "code": "no_widget"})
     assert (await stored(api_engine, created))["status"] == "proposed"
+
+
+# ---- running: "Run now" and the worker ----
+
+BERLIN_MORNING = {"kind": "daily", "times": ["08:07"]}
+ONCE_AT_NINE = {"kind": "once", "date": "2026-12-09", "time": "09:00"}
+
+
+async def fetch(engine, sql: str, **params) -> list[dict]:
+    async with engine.connect() as conn:
+        return [dict(r) for r in (await conn.execute(text(sql), params)).mappings()]
+
+
+async def run_tasks(engine) -> list[dict]:
+    return await fetch(engine, "SELECT * FROM agent_tasks WHERE source = 'schedule'")
+
+
+async def test_run_now_queues_once_and_dispatches(api_client, api_engine, user, agent, api_app):
+    me, headers = user
+    api_app.state.runtime.jobs = jobs = Kicks()
+    paused = await schedule(api_engine, me, agent, enabled=False, due_since=LONG_AGO)
+
+    r = await api_client.post(f"/v1/schedules/{paused}/run", headers=headers)
+
+    assert (r.status_code, r.json()) == (202, {"queued": True})
+    (task,) = await run_tasks(api_engine)
+    assert (task["status"], str(task["schedule_id"]), task["user_id"], str(task["agent_id"])) == (
+        "queued",
+        paused,
+        me["id"],
+        agent,
+    )
+    assert (task["title"], task["prompt"]) == ("Morning report", "Summarise the news.")
+    row = await stored(api_engine, paused)
+    assert (row["status"], row["enabled"]) == (
+        "active",
+        False,
+    )  # asking for a run changes nothing else
+    assert row["due_since"] > LONG_AGO
+    assert jobs.kicks == 1
+
+    again = await api_client.post(f"/v1/schedules/{paused}/run", headers=headers)
+    assert (again.status_code, again.json()) == (202, {"queued": False})
+    assert len(await run_tasks(api_engine)) == 1
+    assert jobs.kicks == 1  # nothing new to dispatch
+
+
+async def test_run_now_works_on_a_finished_schedule_and_not_on_a_card(
+    api_client, api_engine, user, agent, api_app
+):
+    me, headers = user
+    api_app.state.runtime.jobs = Kicks()
+    finished = await schedule(api_engine, me, agent, status="finished")
+    r = await api_client.post(f"/v1/schedules/{finished}/run", headers=headers)
+    assert (r.status_code, r.json()) == (202, {"queued": True})
+    for status in ("proposed", "declined"):
+        card = await schedule(api_engine, me, agent, status=status)
+        r = await api_client.post(f"/v1/schedules/{card}/run", headers=headers)
+        assert (r.status_code, r.json()) == (404, {"detail": GONE, "code": "not_found"}), status
+    assert len(await run_tasks(api_engine)) == 1
+
+
+async def test_run_now_for_a_schedule_being_deleted_is_gone_not_a_server_error(
+    api_client, api_engine, user, agent, api_app
+):
+    """The schedule row is locked before the run is inserted: a test-owned transaction deletes it
+    (not yet committed), the request waits, and answers 404 once it is gone."""
+    me, headers = user
+    api_app.state.runtime.jobs = Kicks()
+    doomed = await schedule(api_engine, me, agent)
+    async with api_engine.connect() as holder:
+        async with holder.begin():
+            await holder.execute(
+                text("DELETE FROM agent_schedules WHERE id = :i"), {"i": UUID(doomed)}
+            )
+            request = asyncio.create_task(
+                api_client.post(f"/v1/schedules/{doomed}/run", headers=headers)
+            )
+            done, _ = await asyncio.wait({request}, timeout=1.5)
+            assert not done, "the run did not wait for the schedule"
+        answer = await asyncio.wait_for(request, timeout=10)
+    assert (answer.status_code, answer.json()["detail"]) == (404, GONE)
+    assert await run_tasks(api_engine) == []
+
+
+@pytest.mark.parametrize(
+    ("after", "due"),
+    [
+        # winter: 08:07 in Berlin is 07:07 UTC
+        (datetime(2026, 12, 8, 10, 0, tzinfo=UTC), datetime(2026, 12, 9, 7, 7, tzinfo=UTC)),
+        # the day the clocks go forward: 08:07 is already summer time, 06:07 UTC
+        (datetime(2026, 3, 28, 10, 0, tzinfo=UTC), datetime(2026, 3, 29, 6, 7, tzinfo=UTC)),
+    ],
+    ids=["winter", "dst-change-day"],
+)
+async def test_due_schedule_is_claimed_by_the_worker(api_engine, user, agent, after, due):
+    me, _ = user
+    one = await schedule(
+        api_engine, me, agent, rule=BERLIN_MORNING, timezone="Europe/Berlin", due_since=after
+    )
+
+    assert await claim_due_schedules(api_engine, due - timedelta(seconds=1)) == 0
+    assert await run_tasks(api_engine) == []
+
+    assert await claim_due_schedules(api_engine, due) == 1  # due at the very moment counts
+    (task,) = await run_tasks(api_engine)
+    assert (task["status"], str(task["schedule_id"]), task["user_id"]) == ("queued", one, me["id"])
+    assert (task["title"], task["prompt"]) == ("Morning report", "Summarise the news.")
+    row = await stored(api_engine, one)
+    assert row["due_since"] > after  # counting starts again from this run
+    assert row["status"] == "active"
+
+    # a run is going: the schedule is still due, but its one slot is taken
+    assert await claim_due_schedules(api_engine, due + timedelta(minutes=5)) == 0
+    assert len(await run_tasks(api_engine)) == 1
+
+
+async def test_once_schedule_finishes_when_due_even_if_busy(api_engine, user, agent):
+    me, _ = user
+    free = await schedule(api_engine, me, agent, rule=ONCE_AT_NINE, due_since=LONG_AGO)
+    other_agent = await seed_agent(api_engine, me["id"], "Bo")
+    busy = await schedule(api_engine, me, other_agent, rule=ONCE_AT_NINE, due_since=LONG_AGO)
+    await seed_task(
+        api_engine,
+        me["id"],
+        other_agent,
+        source="schedule",
+        schedule_id=UUID(busy),
+        status="running",
+    )
+
+    assert await claim_due_schedules(api_engine, FROZEN) == 1  # only the free one queued a run
+
+    assert (await stored(api_engine, free))["status"] == "finished"
+    assert (await stored(api_engine, busy))["status"] == "finished"
+    assert [str(t["schedule_id"]) for t in await run_tasks(api_engine)].count(busy) == 1
+    assert [str(t["schedule_id"]) for t in await run_tasks(api_engine)].count(free) == 1
+    assert await claim_due_schedules(api_engine, FROZEN) == 0  # finished ones are never due again
+
+
+async def test_a_once_schedule_that_is_not_due_yet_stays_active(api_engine, user, agent):
+    me, _ = user
+    later = await schedule(
+        api_engine,
+        me,
+        agent,
+        rule={"kind": "once", "date": "2026-12-09", "time": "11:00"},
+        due_since=LONG_AGO,
+    )
+    assert await claim_due_schedules(api_engine, FROZEN) == 0
+    assert (await stored(api_engine, later))["status"] == "active"
+    assert await run_tasks(api_engine) == []
+
+
+async def test_paused_schedule_is_not_claimed(api_engine, user, agent, make_user):
+    me, _ = user
+    over = {"due_since": LONG_AGO}
+    await schedule(api_engine, me, agent, enabled=False, **over)
+    await schedule(api_engine, me, agent, status="finished", **over)
+    await schedule(api_engine, me, agent, status="proposed", **over)
+    await schedule(api_engine, me, agent, status="declined", **over)
+    await schedule(api_engine, me, agent, due_since=FROZEN)  # not due: counted from now
+    asleep = await make_user(disabled=True)
+    asleep_agent = await seed_agent(api_engine, asleep["id"])
+    await schedule(api_engine, asleep, asleep_agent, **over)
+
+    assert await claim_due_schedules(api_engine, FROZEN) == 0
+    assert await run_tasks(api_engine) == []
+
+
+async def test_scheduled_run_result_reaches_chat_and_linked_widget(
+    api_client, api_engine, user, agent, api_app
+):
+    """The whole path: the worker queues the run, the web app claims and finishes it with its run
+    token, the report joins the conversation and the widget the schedule feeds is queued."""
+    me, _ = user
+    api_app.state.runtime.jobs = Kicks()
+    widget = await seed_widget(api_engine, me["id"], agent, schedule=RULE, last_run_at=FROZEN)
+    one = await schedule(api_engine, me, agent, widget_id=UUID(widget), due_since=LONG_AGO)
+
+    assert await claim_due_schedules(api_engine, FROZEN) == 1
+    (task,) = await run_tasks(api_engine)
+    run = str(task["id"])
+    headers = run_headers(me["id"], agent, run)
+    claimed = await api_client.post(f"/v1/tasks/{run}/claim", headers=headers)
+    assert claimed.status_code == 200 and claimed.json()["schedule"]["id"] == one
+    finished = await api_client.post(
+        f"/v1/tasks/{run}/finish", headers=headers, json={**FINISHED_RUN, "result": "All quiet."}
+    )
+    assert finished.status_code == 204
+
+    (message,) = await fetch(api_engine, "SELECT * FROM agent_messages")
+    assert message["content"] == 'Scheduled task "Morning report" finished:\n\nAll quiet.'
+    assert (message["failed"], message["role"]) == (False, "agent")
+    (update,) = await fetch(api_engine, "SELECT * FROM agent_tasks WHERE source = 'widget'")
+    assert (update["status"], str(update["widget_id"])) == ("queued", widget)
+
+
+def changing_after_the_listing(monkeypatch, sql: str, **params) -> None:
+    """The schedules are listed, then `sql` runs (someone paused, edited or deleted one), then the
+    sweep goes on to claim: the window the claim has to re-check."""
+    real = repository.due_candidates
+
+    async def listed_then_changed(conn):
+        found = await real(conn)
+        async with conn.engine.begin() as other:
+            await other.execute(text(sql), params)
+        return found
+
+    monkeypatch.setattr(repository, "due_candidates", listed_then_changed)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE agent_schedules SET enabled = false WHERE id = :i",
+        "UPDATE agent_schedules SET status = 'finished' WHERE id = :i",
+        "UPDATE agent_schedules SET due_since = now() WHERE id = :i",  # edited, resumed or run
+        "DELETE FROM agent_schedules WHERE id = :i",
+    ],
+    ids=["paused", "finished", "counting-restarted", "deleted"],
+)
+async def test_a_schedule_changed_after_the_listing_is_skipped(
+    api_engine, user, agent, monkeypatch, change
+):
+    me, _ = user
+    one = await schedule(api_engine, me, agent, due_since=LONG_AGO)
+    changing_after_the_listing(monkeypatch, change, i=UUID(one))
+    with capture_logs() as logs:
+        assert await claim_due_schedules(api_engine, FROZEN) == 0
+    assert await run_tasks(api_engine) == []
+    assert [e for e in logs if e["log_level"] == "error"] == []
+
+
+async def test_a_run_takes_the_title_and_brief_the_schedule_has_now(
+    api_engine, user, agent, monkeypatch
+):
+    """Edited between the listing and the claim (the times unchanged): the run is made from the
+    locked row, so it carries what the schedule says now."""
+    me, _ = user
+    one = await schedule(api_engine, me, agent, due_since=LONG_AGO)
+    changing_after_the_listing(
+        monkeypatch,
+        "UPDATE agent_schedules SET title = 'Evening report', brief = 'Look again.' WHERE id = :i",
+        i=UUID(one),
+    )
+    assert await claim_due_schedules(api_engine, FROZEN) == 1
+    (task,) = await run_tasks(api_engine)
+    assert (task["title"], task["prompt"]) == ("Evening report", "Look again.")
+
+
+async def test_one_unreadable_schedule_does_not_stop_the_sweep(api_engine, user, agent):
+    me, _ = user
+    odd_zone = await schedule(api_engine, me, agent, timezone="Mars/Olympus", due_since=LONG_AGO)
+    not_a_rule = await schedule(api_engine, me, agent, rule={"kind": "yearly"}, due_since=LONG_AGO)
+    fine = await schedule(api_engine, me, agent, due_since=LONG_AGO)
+
+    with capture_logs() as logs:
+        assert await claim_due_schedules(api_engine, FROZEN) == 1
+
+    (task,) = await run_tasks(api_engine)
+    assert str(task["schedule_id"]) == fine
+    failed = {e["row"]: e["error"] for e in logs if e["event"] == "schedule_claim_failed"}
+    assert set(failed) == {odd_zone, not_a_rule}
+    assert "ValueError" in failed[odd_zone] and "ValueError" in failed[not_a_rule]
+
+
+async def test_two_sweeps_at_once_claim_a_due_schedule_once(api_engine, user, agent):
+    me, _ = user
+    await schedule(api_engine, me, agent, due_since=LONG_AGO)
+    counts = await asyncio.gather(*(claim_due_schedules(api_engine, FROZEN) for _ in range(4)))
+    assert sum(counts) == 1
+    assert len(await run_tasks(api_engine)) == 1
+
+
+async def test_a_due_claim_waits_for_an_agent_delete_instead_of_deadlocking(
+    api_engine, user, agent
+):
+    """The claim holds the agent before it locks the schedule and inserts a task that names the
+    agent. A delete of the agent locks the agent and then its schedules: once the claim holds the
+    agent the delete waits, and nobody is chosen as a deadlock victim."""
+    me, _ = user
+    await schedule(api_engine, me, agent, due_since=LONG_AGO)
+    async with api_engine.connect() as claimer:
+        async with claimer.begin():
+            (listed,) = await repository.due_candidates(claimer)
+            current = await repository.lock_due_schedule(claimer, listed)
+            assert current is not None
+            delete = asyncio.create_task(delete_agent(api_engine, agent))
+            done, _ = await asyncio.wait({delete}, timeout=1.5)
+            assert not done, "the delete did not wait for the claim"
+            assert await tasks_repository.claim_schedule_run(claimer, current) is not None
+        await asyncio.wait_for(delete, timeout=10)
+    assert await fetch(api_engine, "SELECT id FROM agents") == []
+
+
+async def delete_agent(engine, agent_id: str) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(text("DELETE FROM agents WHERE id = :i"), {"i": UUID(agent_id)})
+
+
+def test_the_worker_claims_due_schedules():
+    from rca.domains.jobs.service import DUE_WORK
+
+    assert service_runs.claim_due_schedules in DUE_WORK

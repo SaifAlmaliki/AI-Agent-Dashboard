@@ -119,7 +119,7 @@ export const agentBrowsers = pgTable("agent_browsers", {
  * the data and never touches the design. It starts as "proposed", holding the two designs on its chat card, and
  * becomes "active" when the user picks one, which is also what makes picking single-use.
  *
- * `schedule` and `refreshBrief` are its scheduled task, and `jobScheduleIds` are that schedule in CloudHike Jobs.
+ * `schedule` and `refreshBrief` are its scheduled task.
  * Both private flags keep private data away from web tools: `privateBrief` starts each update with those tools off,
  * and `privateData` keeps the current values out of the next update's prompt.
  */
@@ -163,8 +163,6 @@ export const widgets = pgTable(
     timezone: text("timezone").notNull().default("UTC"),
     privateBrief: boolean("private_brief").notNull().default(false),
     privateData: boolean("private_data").notNull().default(false),
-    /** More than one when its times can't share a cron line, such as 8:00 and 18:30. */
-    jobScheduleIds: text("job_schedule_ids").array().notNull().default([]),
     dataUpdatedAt: timestamp("data_updated_at", { withTimezone: true }).defaultNow().notNull(),
     /** When an update last started. A widget that's overdue by this gets caught up when someone views it. */
     lastRunAt: timestamp("last_run_at", { withTimezone: true }),
@@ -209,7 +207,6 @@ export const agentSchedules = pgTable(
     widgetId: uuid("widget_id").references(() => widgets.id, { onDelete: "set null" }),
     /** The schedule this takes over from when confirmed. */
     replacesScheduleId: uuid("replaces_schedule_id").references((): AnyPgColumn => agentSchedules.id, { onDelete: "set null" }),
-    jobScheduleIds: text("job_schedule_ids").array().notNull().default([]),
     /** The next run counts from here: when it was confirmed or resumed, or its last run. */
     dueSince: timestamp("due_since", { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -217,7 +214,7 @@ export const agentSchedules = pgTable(
   (t) => [index("agent_schedules_agent_id_idx").on(t.agentId, t.status)],
 );
 
-/** A long agent run that CloudHike Jobs carries out in the background. */
+/** A long agent run that rca-jobs hands to the web app in the background. */
 export const agentTasks = pgTable(
   "agent_tasks",
   {
@@ -235,7 +232,6 @@ export const agentTasks = pgTable(
     result: text("result"),
     /** Written for the end user. */
     error: text("error"),
-    jobRunId: text("job_run_id"),
     /** "chat" for work the agent handed off, "widget" for a widget's update, which stays out of the chat and the task list, "schedule" for a run of a scheduled task. */
     source: text("source").notNull().default("chat"),
     widgetId: uuid("widget_id").references(() => widgets.id, { onDelete: "set null" }),

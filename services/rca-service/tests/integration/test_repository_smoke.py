@@ -164,6 +164,10 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "schedules.find_schedule": lambda c: schedules_repository.find_schedule(c, "u1", UUID(int=1)),
     "schedules.find_confirmed": lambda c: schedules_repository.find_confirmed(c, "u1", UUID(int=1)),
     "schedules.lock_confirmed": lambda c: schedules_repository.lock_confirmed(c, "u1", UUID(int=1)),
+    "schedules.due_candidates": lambda c: schedules_repository.due_candidates(c),
+    "schedules.lock_due_schedule": lambda c: schedules_repository.lock_due_schedule(
+        c, SimpleNamespace(id=UUID(int=1), agent_id=UUID(int=2), due_since=None)
+    ),
     "schedules.list_schedules": lambda c: schedules_repository.list_schedules(
         c, "u1", UUID(int=1), ("active", "finished")
     ),
@@ -227,7 +231,7 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
         c, "u1", UUID(int=1), "problem"
     ),
     "tasks.linked_widget": lambda c: tasks_repository.linked_widget(c, "u1", UUID(int=1)),
-    "tasks.active_schedule_run": lambda c: tasks_repository.active_schedule_run(c, UUID(int=1)),
+    "tasks.active_run": lambda c: tasks_repository.active_run(c, UUID(int=1)),
     "tasks.claim_widget_update": lambda c: _claim_widget_update(c),
     "tasks.claim_schedule_run": lambda c: _claim_schedule_run(c),
     "tasks.task_for_run": lambda c: tasks_repository.task_for_run(c, UUID(int=1)),

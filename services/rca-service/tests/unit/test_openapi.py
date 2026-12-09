@@ -172,6 +172,7 @@ def test_schedule_endpoints_are_documented():
     assert "409" in paths["/v1/agents/{id}/schedule-proposals"]["post"]["responses"]
     confirm = paths["/v1/schedules/{id}/confirm"]["post"]["responses"]
     assert {"200", "404", "409"} <= set(confirm)
+    assert {"202", "404"} <= set(paths["/v1/schedules/{id}/run"]["post"]["responses"])
     assert "409" in paths["/v1/schedules/{id}"]["patch"]["responses"]
     assert "204" in paths["/v1/schedules/{id}"]["delete"]["responses"]
     runs = next(
@@ -235,6 +236,7 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/agents/{id}/scheduling",
         "/v1/schedules/{id}",
         "/v1/schedules/{id}/confirm",
+        "/v1/schedules/{id}/run",
         "/v1/meta",
         "/v1/assets",
         "/v1/assets/{stacker}",

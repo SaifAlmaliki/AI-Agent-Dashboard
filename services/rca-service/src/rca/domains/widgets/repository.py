@@ -39,8 +39,7 @@ _DUE_COLUMNS = (
     widgets.c.last_run_at,
     widgets.c.created_at,
 )
-# `job_schedule_ids` belongs to the retired CloudHike schedules and is never read
-_COLUMNS = tuple(column for column in widgets.c if column.name != "job_schedule_ids")
+_COLUMNS = tuple(widgets.c)
 _COPIED = (
     "user_id",
     "agent_id",

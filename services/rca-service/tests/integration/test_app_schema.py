@@ -274,7 +274,7 @@ async def test_0005_downgrades_and_upgrades_again(plain_owner_url):
             assert left.one() == (0, 0, 0)
     finally:
         await asyncio.to_thread(upgrade, plain_owner_url, "app@head")
-        assert await versions_in(owner) == {"0006"}
+        assert await versions_in(owner) == {"0007"}
         await owner.dispose()
 
 
@@ -319,5 +319,60 @@ async def test_0006_turns_member_rows_into_operators(plain_owner_url):
             await conn.execute(text("DELETE FROM users WHERE email LIKE 'm0006-%'"))
     finally:
         await asyncio.to_thread(upgrade, plain_owner_url, "app@head")
+        assert await versions_in(owner) == {"0007"}
+        await owner.dispose()
+
+
+CLOUDHIKE_COLUMNS = (
+    ("agent_tasks", "job_run_id"),
+    ("widgets", "job_schedule_ids"),
+    ("agent_schedules", "job_schedule_ids"),
+)
+
+
+async def cloudhike_columns_left(engine) -> set[tuple[str, str]]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT table_name, column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' "
+                "AND column_name IN ('job_run_id', 'job_schedule_ids')"
+            )
+        )
+        return {(table, column) for table, column in rows}
+
+
+async def test_cloudhike_columns_are_gone(owner):
+    assert await cloudhike_columns_left(owner) == set()
+    for table, column in CLOUDHIKE_COLUMNS:
+        assert column not in app_tables.metadata.tables[table].c
+
+
+async def test_0007_downgrades_with_the_old_defaults_and_upgrades_again(plain_owner_url):
+    """On the plain database: going back to 0006 puts the three columns back as 0002 had them
+    (the text lists empty and not null), and going forward drops them again."""
+    owner = create_engine(plain_owner_url)
+    try:
+        await asyncio.to_thread(downgrade, plain_owner_url, "0006")
         assert await versions_in(owner) == {"0006"}
+        assert await cloudhike_columns_left(owner) == set(CLOUDHIKE_COLUMNS)
+        async with owner.connect() as conn:
+            columns = {
+                (r[0], r[1]): (r[2], r[3])
+                for r in await conn.execute(
+                    text(
+                        "SELECT table_name, column_name, is_nullable, column_default "
+                        "FROM information_schema.columns WHERE column_name IN "
+                        "('job_run_id', 'job_schedule_ids') AND table_schema = 'public'"
+                    )
+                )
+            }
+        assert columns[("agent_tasks", "job_run_id")] == ("YES", None)
+        for table in ("widgets", "agent_schedules"):
+            nullable, default = columns[(table, "job_schedule_ids")]
+            assert nullable == "NO" and default.startswith("'{}'")
+    finally:
+        await asyncio.to_thread(upgrade, plain_owner_url, "app@head")
+        assert await versions_in(owner) == {"0007"}
+        assert await cloudhike_columns_left(owner) == set()
         await owner.dispose()

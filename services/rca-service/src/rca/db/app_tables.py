@@ -1,10 +1,10 @@
 """SQLAlchemy Core definitions of the app tables in schema `public`.
 
 The migrations (`alembic/versions/0002_app_schema.py`, `0005_app_constraints.py`,
-`0006_roles.py`) are hand-written SQL; `tests/integration/test_app_schema.py` fails when this
-module and the migrated database disagree, so edit both together. The text enums below are the
-one list of allowed values: schemas and services import them, and the CHECK constraints are built
-from them.
+`0006_roles.py`, `0007_drop_cloudhike_columns.py`) are hand-written SQL;
+`tests/integration/test_app_schema.py` fails when this module and the migrated database disagree,
+so edit both together. The text enums below are the one list of allowed values: schemas and
+services import them, and the CHECK constraints are built from them.
 """
 
 from typing import get_args
@@ -188,7 +188,6 @@ widgets = Table(
     Column("timezone", Text, nullable=False, server_default="UTC"),
     Column("private_brief", Boolean, nullable=False, server_default=text("false")),
     Column("private_data", Boolean, nullable=False, server_default=text("false")),
-    Column("job_schedule_ids", ARRAY(Text), nullable=False, server_default=_EMPTY_TEXT_ARRAY),
     Column("data_updated_at", _TIMESTAMP, nullable=False, server_default=func.now()),
     Column("last_run_at", _TIMESTAMP),
     Column("sync_error", Text),
@@ -227,7 +226,6 @@ agent_schedules = Table(
         _UUID,
         _ref("agent_schedules", "replaces_schedule_id", "agent_schedules.id", "SET NULL"),
     ),
-    Column("job_schedule_ids", ARRAY(Text), nullable=False, server_default=_EMPTY_TEXT_ARRAY),
     Column("due_since", _TIMESTAMP, nullable=False, server_default=func.now()),
     _created_at(),
     _text_enum("agent_schedules", "status", SCHEDULE_STATUSES),
@@ -245,8 +243,6 @@ agent_tasks = Table(
     Column("status", Text, nullable=False, server_default="queued"),
     Column("result", Text),
     Column("error", Text),
-    # dropped in 0007 (Task 16), once the jobs service is gone
-    Column("job_run_id", Text),
     Column("source", Text, nullable=False, server_default="chat"),
     Column("widget_id", _UUID, _ref("agent_tasks", "widget_id", "widgets.id", "SET NULL")),
     Column(

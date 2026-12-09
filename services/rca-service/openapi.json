@@ -10568,6 +10568,57 @@
         ]
       }
     },
+    "/v1/schedules/{id}/run": {
+      "post": {
+        "description": "Run now: queues a run of a confirmed schedule, paused or finished ones too (`queued` is\nfalse when a run is already going).",
+        "operationId": "run_schedule_v1_schedules__id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such schedule of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Schedule",
+        "tags": [
+          "schedules"
+        ]
+      }
+    },
     "/v1/series": {
       "get": {
         "operationId": "get_series_v1_series_get",

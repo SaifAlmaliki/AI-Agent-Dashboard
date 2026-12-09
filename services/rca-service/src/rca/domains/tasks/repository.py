@@ -250,16 +250,18 @@ async def linked_widget(conn: AsyncConnection, user_id: str, schedule_id: UUID) 
     return result.first()
 
 
-async def active_schedule_run(conn: AsyncConnection, task_id: UUID) -> Row | None:
-    """`user_id` and `schedule_id` of a scheduled run that is still queued or running (an unlocked
-    read: the finish uses it to take its locks before it touches the task row)."""
+async def active_run(conn: AsyncConnection, task_id: UUID) -> Row | None:
+    """Who owns a task that is still queued or running, what started it and what it feeds:
+    `user_id`, `agent_id`, `source`, `widget_id`, `schedule_id` (an unlocked read: the finish uses
+    it to take its locks before it touches the task row)."""
     result = await conn.execute(
-        select(agent_tasks.c.user_id, agent_tasks.c.schedule_id).where(
-            agent_tasks.c.id == task_id,
-            agent_tasks.c.source == "schedule",
-            agent_tasks.c.schedule_id.is_not(None),
-            agent_tasks.c.status.in_(ACTIVE),
-        )
+        select(
+            agent_tasks.c.user_id,
+            agent_tasks.c.agent_id,
+            agent_tasks.c.source,
+            agent_tasks.c.widget_id,
+            agent_tasks.c.schedule_id,
+        ).where(agent_tasks.c.id == task_id, agent_tasks.c.status.in_(ACTIVE))
     )
     return result.first()
 
@@ -271,11 +273,11 @@ async def claim_widget_update(conn: AsyncConnection, widget: Row) -> Row | None:
 
     The one lock order of every path that queues a widget's update (Update now, the overdue
     sweep, a schedule's finish): the agent (`FOR KEY SHARE`), then the widget row (`FOR UPDATE`),
-    and only then the task. A schedule's finish takes the first two before it touches its own
-    task row (`service._hold_what_the_finish_queues`). Inserting the task first and touching the
-    widget after deadlocks with a claimer that already holds the widget and waits for the task's
-    unique-index entry. The task is made from the locked row, so it names what the widget says
-    now."""
+    and only then the task. A finish that queues an update or marks a widget as failed takes the
+    first two before it touches its own task row (`service._hold_what_the_finish_queues`).
+    Inserting the task first and touching the widget after deadlocks with a claimer that already
+    holds the widget and waits for the task's unique-index entry. The task is made from the locked
+    row, so it names what the widget says now."""
     if not await agents.hold_agent(conn, widget.agent_id):
         return None
     current = await widgets_repository.lock_widget(conn, widget.user_id, widget.id)

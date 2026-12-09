@@ -15,6 +15,7 @@ from rca.core.sweep import claim_each
 from rca.domains.jobs.service import DUE_WORK, JobsService
 from rca.domains.schedules.rule import next_run_after
 from rca.domains.schedules.schemas import Daily
+from rca.domains.schedules.service_runs import claim_due_schedules
 from rca.domains.tasks import service as tasks_service
 from rca.domains.widgets.service import claim_overdue_widgets
 from rca.workers.jobs import JobsWorker
@@ -622,6 +623,25 @@ async def update_tasks(engine) -> list[dict]:
 
 def test_the_widget_sweep_is_registered_as_due_work():
     assert claim_overdue_widgets in DUE_WORK
+
+
+def test_the_schedule_sweep_is_registered_as_due_work():
+    assert claim_due_schedules in DUE_WORK
+
+
+async def test_a_due_schedule_is_queued_and_dispatched_in_one_tick(api_engine, user, agent):
+    due = await seed_schedule(api_engine, user["id"], agent, due_since=hours_ago(48))
+    not_due = await seed_schedule(api_engine, user["id"], agent, enabled=False)
+    recorder = Recorder()
+
+    await service(api_engine, recorder).tick()
+
+    (task,) = await rows(api_engine, "SELECT * FROM agent_tasks WHERE source = 'schedule'")
+    assert (task["schedule_id"], task["status"]) == (UUID(due), "queued")
+    assert recorder.ids == [str(task["id"])]
+    assert (
+        await rows(api_engine, "SELECT 1 FROM agent_tasks WHERE schedule_id = :i", i=UUID(not_due))
+    ) == []
 
 
 async def test_overdue_widget_is_claimed_once_by_the_worker(api_engine, user, agent, make_user):

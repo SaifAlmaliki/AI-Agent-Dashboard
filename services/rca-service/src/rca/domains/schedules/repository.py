@@ -1,10 +1,11 @@
 """All SQL of the schedules domain: the user's scheduled tasks (`agent_schedules`). Every query
 takes the owner's id.
 
-Lock order of everything here that writes (confirm, edit, delete): the agent (`FOR KEY SHARE`,
-`agents.hold_agent`), then the linked widget (`FOR KEY SHARE`, `widgets.hold_widget`), then the
-schedule rows, and only then what the delete cascades into (the tasks). The widget comes before
-any task, as in `tasks.repository.claim_widget_update`, and so does a scheduled run's finish
+Lock order of everything here that writes (confirm, edit, delete, a run's claim): the agent
+(`FOR KEY SHARE`, `agents.hold_agent`), then the linked widget (`FOR KEY SHARE`,
+`widgets.hold_widget`; a run's claim has no widget), then the schedule rows, and only then what
+the delete cascades into or the run inserts (the tasks). The widget comes before any task, as in
+`tasks.repository.claim_widget_update`, and so does a run's finish
 (`tasks.service._hold_what_the_finish_queues`): agent, widget, then its task row."""
 
 from uuid import UUID
@@ -13,13 +14,13 @@ from sqlalchemy import Row, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from rca.db.app_tables import agent_schedules
+from rca.db.app_tables import agent_schedules, users
+from rca.domains.agents import repository as agents
 from rca.domains.widgets.repository import PROPOSAL_AGE
 
 CONFIRMED = ("active", "finished")
 
-# `job_schedule_ids` belongs to the retired CloudHike schedules and is never read
-_COLUMNS = tuple(column for column in agent_schedules.c if column.name != "job_schedule_ids")
+_COLUMNS = tuple(agent_schedules.c)
 
 
 def _owned(user_id: str, schedule_id: UUID):
@@ -47,6 +48,49 @@ async def lock_confirmed(conn: AsyncConnection, user_id: str, schedule_id: UUID)
     result = await conn.execute(
         select(*_COLUMNS)
         .where(*_owned(user_id, schedule_id), agent_schedules.c.status.in_(CONFIRMED))
+        .with_for_update()
+    )
+    return result.first()
+
+
+async def due_candidates(conn: AsyncConnection) -> list[Row]:
+    """Every owner's active schedules that are not paused, with only what working out when each
+    is due needs (`id`, `agent_id`, `rule`, `timezone`, `due_since`); the service decides which
+    of them are due. Leaves out disabled owners."""
+    result = await conn.execute(
+        select(
+            agent_schedules.c.id,
+            agent_schedules.c.agent_id,
+            agent_schedules.c.rule,
+            agent_schedules.c.timezone,
+            agent_schedules.c.due_since,
+        )
+        .join(users, users.c.id == agent_schedules.c.user_id)
+        .where(
+            agent_schedules.c.status == "active",
+            agent_schedules.c.enabled.is_(True),
+            users.c.disabled_at.is_(None),
+        )
+        .order_by(agent_schedules.c.due_since, agent_schedules.c.id)
+    )
+    return list(result.all())
+
+
+async def lock_due_schedule(conn: AsyncConnection, schedule: Row) -> Row | None:
+    """The schedule as the sweep listed it, locked until the transaction ends, or None when it
+    has changed since: gone, paused, finished, or counting from another moment (edited, resumed
+    or run: its `due_since` is no longer the one its due time was worked out from). The agent is
+    held first (the lock order above), so a delete of the agent waits for the claim."""
+    if not await agents.hold_agent(conn, schedule.agent_id):
+        return None
+    result = await conn.execute(
+        select(*_COLUMNS)
+        .where(
+            agent_schedules.c.id == schedule.id,
+            agent_schedules.c.status == "active",
+            agent_schedules.c.enabled.is_(True),
+            agent_schedules.c.due_since.is_not_distinct_from(schedule.due_since),
+        )
         .with_for_update()
     )
     return result.first()

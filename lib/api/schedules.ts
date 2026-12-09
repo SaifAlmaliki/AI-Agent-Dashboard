@@ -63,6 +63,9 @@ export async function changeSchedule(auth: ApiAuth, id: string, change: Schedule
   return result.ok ? { ok: true, data: asSchedule(result.data) } : result;
 }
 
+/** The Run now button: queues a run for rca-jobs to hand to the web app, whether or not the schedule is paused. `queued` is false when a run is already going. */
+export const runSchedule = (auth: ApiAuth, id: string) => api(auth, "post", "/v1/schedules/{id}/run", { params: { id } });
+
 /** Deletes a confirmed schedule; its past runs stay in the history. */
 export const deleteSchedule = (auth: ApiAuth, id: string) => api(auth, "delete", "/v1/schedules/{id}", { params: { id } });
 

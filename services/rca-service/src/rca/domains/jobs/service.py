@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from rca.core.security import sign_run_token
 from rca.core.settings import Settings
 from rca.domains.jobs.dispatcher import JobDispatcher
+from rca.domains.schedules import service_runs as schedules
 from rca.domains.tasks import repository
 from rca.domains.tasks import service as tasks
 from rca.domains.widgets import service as widgets
@@ -21,10 +22,9 @@ RUN_TOKEN_MARGIN_S = 120
 DISABLED_OWNER = "Skipped: this account is disabled."
 UNREACHED = "The background service couldn't be reached."
 
-# Finds work that is due and queues it: `(engine, now) -> how many were queued`. Schedules add
-# theirs here.
+# Finds work that is due and queues it: `(engine, now) -> how many were queued`
 DueWork = Callable[[AsyncEngine, datetime], Awaitable[int]]
-DUE_WORK: list[DueWork] = [widgets.claim_overdue_widgets]
+DUE_WORK: list[DueWork] = [widgets.claim_overdue_widgets, schedules.claim_due_schedules]
 
 log = structlog.get_logger()
 

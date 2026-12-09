@@ -130,21 +130,32 @@ async def claim(runtime: Runtime, principal: Principal, task_id: str) -> TaskFor
 
 async def _hold_what_the_finish_queues(
     conn: AsyncConnection, task_id: UUID, outcome: Outcome
-) -> None:
+) -> UUID | None:
     """The first thing every ending does (`finish`, `end_dead_runs` and the dispatcher's give-up
-    all come through `settle`). A scheduled run that succeeds queues an update of the widget it
-    feeds, and that takes the agent (`FOR KEY SHARE`), then the widget row (`FOR UPDATE`), and
-    only then the task: the one lock order of `repository.claim_widget_update`. So they are taken
-    here, before the task row is touched, from an unlocked read of what the run feeds; the claim
-    later re-reads the widget under the lock. Anything else locks nothing extra."""
-    if outcome.error is not None:
-        return
-    run = await repository.active_schedule_run(conn, task_id)
+    all come through `settle`). Two endings write to a widget: a scheduled run that succeeds
+    queues an update of the widget it feeds, and an update that fails marks its widget
+    (`sync_error`). Both take the agent (`FOR KEY SHARE`), then the widget row (`FOR UPDATE`), and
+    only then the task: the one lock order of `repository.claim_widget_update`, which "Update now"
+    and the sweeps follow. A finish that held its task row and then wanted the widget would
+    deadlock with an "Update now" that holds the widget and waits for that task's slot. So the
+    widget is locked here, before the task row is touched, from an unlocked read of what the run
+    feeds. Returns the widget it locked (None for any other ending, which locks nothing extra)."""
+    run = await repository.active_run(conn, task_id)
     if run is None:
-        return
-    widget = await repository.linked_widget(conn, run.user_id, run.schedule_id)
-    if widget is not None and await agents.hold_agent(conn, widget.agent_id):
-        await widgets.lock_widget(conn, widget.user_id, widget.id)
+        return None
+    failed = outcome.error is not None
+    if run.source == "widget" and failed and run.widget_id is not None:
+        owner, agent_id, widget_id = run.user_id, run.agent_id, run.widget_id
+    elif run.source == "schedule" and not failed and run.schedule_id is not None:
+        widget = await repository.linked_widget(conn, run.user_id, run.schedule_id)
+        if widget is None:
+            return None
+        owner, agent_id, widget_id = widget.user_id, widget.agent_id, widget.id
+    else:
+        return None
+    if not await agents.hold_agent(conn, agent_id):
+        return None
+    return widget_id if await widgets.lock_widget(conn, owner, widget_id) is not None else None
 
 
 async def settle(
@@ -160,7 +171,7 @@ async def settle(
     schedule task joins the conversation, a failed widget update marks the widget (`sync_error`,
     or the usual text), a schedule's success queues an update of the widget it feeds. None when
     the task had already ended, and then nothing else happens."""
-    await _hold_what_the_finish_queues(conn, task_id, outcome)
+    held = await _hold_what_the_finish_queues(conn, task_id, outcome)
     row = await repository.finish_task(conn, task_id, outcome, user_id=user_id)
     if row is None:
         return None
@@ -187,7 +198,9 @@ async def settle(
     )
     if row.source == "schedule" and not failed and row.schedule_id is not None:
         widget = await repository.linked_widget(conn, row.user_id, row.schedule_id)
-        if widget is not None:
+        # Only the widget locked before the task row: had the schedule been pointed at another one
+        # meanwhile, locking that now would break the lock order. Its own schedule updates it.
+        if widget is not None and widget.id == held:
             await repository.claim_widget_update(conn, widget)
     return row
 

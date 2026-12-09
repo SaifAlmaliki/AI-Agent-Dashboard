@@ -1,7 +1,7 @@
 import type { ApiAuth } from "@/lib/api/client";
 import { finishTask, type TaskForRun } from "@/lib/api/tasks";
 import { runChatTask } from "@/lib/jobs/run-chat-task";
-import { runScheduledTask } from "@/lib/schedules/service";
+import { runScheduledTask } from "@/lib/schedules/run";
 import { runWidgetUpdate } from "@/lib/widgets/run-update";
 
 /**

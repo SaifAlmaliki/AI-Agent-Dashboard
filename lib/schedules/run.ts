@@ -1,5 +1,3 @@
-import { eq } from "drizzle-orm";
-import { agentSchedules, agentTasks, db } from "@/db";
 import { describeRunError } from "@/lib/agent-runtime/errors";
 import { getJobTimeoutSeconds } from "@/lib/agent-runtime/limits";
 import type { ActionTaken } from "@/lib/agent-runtime/protocol";
@@ -7,13 +5,8 @@ import { streamAgentReply } from "@/lib/agent-runtime/run";
 import { isBrowserStep } from "@/lib/agent-runtime/tools";
 import type { Agent } from "@/lib/api/agents";
 import type { ApiAuth } from "@/lib/api/client";
-import { listActiveSchedules, type Schedule } from "@/lib/api/schedules";
 import { finishTask, type ScheduleForRun, type TaskRef } from "@/lib/api/tasks";
 import type { SchedulePermissions } from "@/lib/schedules/permissions";
-import { nextRunAfter } from "@/lib/schedules/rule";
-
-/** How many due schedules one look at the panel can start, because each one is an agent run. */
-const MAX_CATCH_UPS = 3;
 
 /** What the user confirmed on the form. It comes from the schedule's own row, so nothing a run reads can add to it. */
 function permissionsPrompt({ actions, browser }: SchedulePermissions): string {
@@ -84,47 +77,4 @@ export async function runScheduledTask(auth: ApiAuth, task: TaskRef, schedule: S
 
 function describeActionTaken({ app, action, ok, error }: ActionTaken): string {
   return `- ${app}: ${action}: ${ok === null ? "the connection dropped, so check whether it went through" : ok ? "done" : `failed (${error ?? "no reason given"})`}`;
-}
-
-/**
- * Queues a run without waiting for it: rca-jobs hands it to the web app to run within a poll. The row is the
- * schedule's one run (the unique index), so False means one is already going.
- */
-export async function startScheduleRun(userId: string, schedule: Pick<Schedule, "id" | "agentId" | "title" | "brief">): Promise<boolean> {
-  const [task] = await db
-    .insert(agentTasks)
-    .values({ agentId: schedule.agentId, userId, title: schedule.title, prompt: schedule.brief, source: "schedule", scheduleId: schedule.id })
-    .onConflictDoNothing()
-    .returning({ id: agentTasks.id });
-  if (!task) return false;
-  await db.update(agentSchedules).set({ dueSince: new Date() }).where(eq(agentSchedules.id, schedule.id));
-  return true;
-}
-
-/** A one-time schedule is over once its time has come. */
-async function finishIfOneTime(schedule: Schedule) {
-  if (schedule.rule.kind !== "once") return;
-  await db.update(agentSchedules).set({ status: "finished" }).where(eq(agentSchedules.id, schedule.id));
-}
-
-/**
- * Called whenever the panel looks, until the worker takes this over (Task 16): queues what is due. Never throws,
- * because the read matters more.
- */
-export async function catchUpSchedules(auth: ApiAuth, userId: string, agentId: string) {
-  try {
-    const now = Date.now();
-    const due = (await listActiveSchedules(auth, agentId)).filter((row) => {
-      if (!row.enabled) return false;
-      const next = nextRunAfter(row.rule, row.timezone, row.id, new Date(row.dueSince));
-      return !!next && next.getTime() <= now;
-    });
-    await Promise.all(
-      due.slice(0, MAX_CATCH_UPS).map(async (row) => {
-        if (await startScheduleRun(userId, row)) await finishIfOneTime(row);
-      }),
-    );
-  } catch (err) {
-    console.error("Schedule catch-up failed", err);
-  }
 }

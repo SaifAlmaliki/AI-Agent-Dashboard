@@ -614,6 +614,93 @@ async def test_a_schedule_finish_waits_for_the_widget_it_feeds_and_queues_one_up
     assert (await task_row(api_engine, task))["status"] == "succeeded"
 
 
+async def test_a_failed_widget_finish_takes_the_widget_before_its_task_row(
+    api_client, api_engine, user, agent
+):
+    """A failed update marks the widget (`sync_error`), so its finish takes the agent and the
+    widget before its own task row, the order of "Update now". A test-owned transaction plays
+    "Update now": it holds the widget, the finish waits for it without having touched its task
+    row, and the next update it inserts meanwhile (the old one is still active, so nothing is
+    inserted) doesn't wait on the finish: no deadlock, whichever of the two comes first."""
+    me, _ = user
+    widget = await seed_widget(api_engine, me["id"], agent)
+    task = await seed_task(
+        api_engine, me["id"], agent, source="widget", widget_id=UUID(widget), status="running"
+    )
+    async with api_engine.connect() as updater:
+        async with updater.begin():
+            await updater.execute(
+                text("SELECT id FROM widgets WHERE id = :i FOR UPDATE"), {"i": UUID(widget)}
+            )
+            finish = asyncio.create_task(
+                api_client.post(
+                    f"/v1/tasks/{task}/finish",
+                    json=failure_of("Page not found."),
+                    headers=run_headers(me["id"], agent, task),
+                )
+            )
+            done, _ = await asyncio.wait({finish}, timeout=1.5)
+            assert not done, "the finish did not wait for the locked widget"
+            async with api_engine.connect() as probe:
+                async with probe.begin():  # raises when the finish already holds the task row
+                    await probe.execute(
+                        text("SELECT id FROM agent_tasks WHERE id = :i FOR UPDATE NOWAIT"),
+                        {"i": UUID(task)},
+                    )
+            async with asyncio.timeout(5):
+                next_update = await updater.execute(
+                    text(
+                        "INSERT INTO agent_tasks (agent_id, user_id, title, prompt, source, "
+                        "widget_id) VALUES (:a, :u, 'Update: Sales', 'p', 'widget', :w) "
+                        "ON CONFLICT DO NOTHING RETURNING id"
+                    ),
+                    {"a": UUID(agent), "u": me["id"], "w": UUID(widget)},
+                )
+            assert next_update.first() is None
+        answer = await asyncio.wait_for(finish, timeout=10)
+    assert answer.status_code == 204
+    assert (await task_row(api_engine, task))["status"] == "failed"
+    (marked,) = await rows(api_engine, "SELECT sync_error FROM widgets")
+    assert marked["sync_error"] == WIDGET_FAILED
+
+
+async def test_a_schedule_finish_does_not_queue_a_widget_the_schedule_no_longer_feeds(
+    api_client, api_engine, user, agent, monkeypatch
+):
+    """The widget the finish locks is chosen before its task row is touched. If the schedule is
+    pointed at another widget in between, the finish queues nothing rather than lock a widget
+    after the task row: the other widget's own schedule brings its next update."""
+    me, _ = user
+    first = await seed_widget(api_engine, me["id"], agent)
+    second = await seed_widget(api_engine, me["id"], agent, title="Other")
+    schedule = await seed_schedule(api_engine, me["id"], agent, widget_id=UUID(first))
+    task = await seed_task(
+        api_engine, me["id"], agent, source="schedule", schedule_id=UUID(schedule), status="running"
+    )
+    real = repository.linked_widget
+    chosen = []
+
+    async def chosen_then_relinked(conn, user_id, schedule_id):
+        found = await real(conn, user_id, schedule_id)
+        if not chosen:  # the first look is the one that picks the widget to lock
+            chosen.append(found)
+            async with conn.engine.begin() as other:
+                await other.execute(
+                    text("UPDATE agent_schedules SET widget_id = :w WHERE id = :i"),
+                    {"w": UUID(second), "i": UUID(schedule)},
+                )
+        return found
+
+    monkeypatch.setattr(repository, "linked_widget", chosen_then_relinked)
+    r = await api_client.post(
+        f"/v1/tasks/{task}/finish", json=result_of(), headers=run_headers(me["id"], agent, task)
+    )
+    assert r.status_code == 204
+    assert (await task_row(api_engine, task))["status"] == "succeeded"
+    assert str(chosen[0].id) == first
+    assert await widget_tasks(api_engine) == []
+
+
 @pytest.mark.parametrize(
     ("label", "widget_over", "body"),
     [

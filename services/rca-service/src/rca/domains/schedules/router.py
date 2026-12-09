@@ -2,11 +2,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response
 
-from rca.api.deps import EngineDep, require
+from rca.api.deps import EngineDep, RuntimeDep, require
 from rca.core.app_model import query_alias
 from rca.core.auth import Principal
 from rca.core.permissions import Permission
-from rca.domains.schedules import service, service_view
+from rca.domains.schedules import service, service_runs, service_view
 from rca.domains.schedules.schemas import (
     AnswerIn,
     ConfirmScheduleOut,
@@ -16,7 +16,7 @@ from rca.domains.schedules.schemas import (
     ScheduleOut,
     SchedulingView,
 )
-from rca.domains.widgets.schemas import ProposalCreated
+from rca.domains.widgets.schemas import ProposalCreated, RefreshQueued
 
 DEFAULT_RUNS = 20
 MAX_RUNS = 200
@@ -84,6 +84,13 @@ async def answer_schedule(
     """The user answered a schedule card: confirming makes it a schedule (and removes the one it
     replaces), declining turns it down. Of two confirms exactly one wins."""
     return await service.answer(engine, owner.sub, id, body)
+
+
+@router.post("/schedules/{id}/run", status_code=202, responses=NO_SUCH_SCHEDULE)
+async def run_schedule(id: str, owner: Owner, runtime: RuntimeDep) -> RefreshQueued:
+    """Run now: queues a run of a confirmed schedule, paused or finished ones too (`queued` is
+    false when a run is already going)."""
+    return RefreshQueued(queued=await service_runs.run_now(runtime, owner.sub, id))
 
 
 @router.patch(
