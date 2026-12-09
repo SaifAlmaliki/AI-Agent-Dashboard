@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Annotated, ClassVar, Protocol
+from typing import TYPE_CHECKING, Annotated, ClassVar, Protocol
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -26,6 +26,9 @@ from rca.ingest.derived import DerivedStore
 from rca.ingest.hub import StreamHub
 from rca.ingest.store import MICROSECOND, TimeSeriesStore
 from rca.workers.bus_consumer import BusConsumer
+
+if TYPE_CHECKING:  # the jobs service reaches the tasks service, which imports this module
+    from rca.domains.jobs.service import JobsService
 
 _bearer = HTTPBearer(auto_error=False, description="HS256 JWT signed by the Next.js app")
 
@@ -71,6 +74,8 @@ class Runtime:
     rca_scope: Scope
     derived: DerivedStore | None
     principals: PrincipalSource
+    # None without an engine (unit tests with injected stores)
+    jobs: "JobsService | None" = None
 
     async def db_ready(self) -> bool:
         if self.engine is not None:

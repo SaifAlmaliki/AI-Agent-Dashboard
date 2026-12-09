@@ -34,7 +34,10 @@ from rca.domains.auth import router as auth_router
 from rca.domains.auth.service import AuthPrincipalSource
 from rca.domains.browsers import router as browsers_router
 from rca.domains.dashboards import router as dashboards_router
+from rca.domains.jobs.dispatcher import dispatcher_for
+from rca.domains.jobs.service import JobsService
 from rca.domains.messages import router as messages_router
+from rca.domains.tasks import router as tasks_router
 from rca.domains.usage import router as usage_router
 from rca.domains.users import router as users_router
 from rca.ingest.bus import bus_subscribe
@@ -128,6 +131,7 @@ def create_app(
         rca_scope=Scope.parse(settings.TWIN_RCA_SCOPE),
         derived=derived,
         principals=principals or AuthPrincipalSource(engine),
+        jobs=None if engine is None else JobsService(engine, dispatcher_for(settings), settings),
     )
 
     @asynccontextmanager
@@ -158,6 +162,7 @@ def create_app(
     app.include_router(browsers_router.router, prefix="/v1")
     app.include_router(messages_router.router, prefix="/v1")
     app.include_router(usage_router.router, prefix="/v1")
+    app.include_router(tasks_router.router, prefix="/v1")
     if twin:
         app.include_router(stream.router, prefix="/v1")
         for router in (meta, assets, tags, series, alarms, stops, incidents, anomalies):

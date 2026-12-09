@@ -1203,6 +1203,7 @@ dependencies = [
     { name = "asyncua" },
     { name = "duckdb" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "pyarrow" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -1216,7 +1217,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -1230,6 +1230,7 @@ requires-dist = [
     { name = "asyncua", specifier = ">=2.1,<2.2" },
     { name = "duckdb" },
     { name = "fastapi" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "pyarrow" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pydantic-settings" },
@@ -1243,7 +1244,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },

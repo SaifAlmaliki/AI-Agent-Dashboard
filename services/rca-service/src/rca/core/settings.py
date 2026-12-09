@@ -5,6 +5,9 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+MIN_SECRET_LENGTH = 32
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -12,7 +15,7 @@ class Settings(BaseSettings):
     RCA_DATABASE_URL: str = ""
     DB_HOST: str = "db"
     BLYZK_API_PASSWORD: SecretStr | None = None
-    RCA_SHARED_SECRET: SecretStr = Field(min_length=32)
+    RCA_SHARED_SECRET: SecretStr = Field(min_length=MIN_SECRET_LENGTH)
 
     # False: rca-api serves the app domains only (no plant routes, stores, tracker or bus consumer).
     TWIN_ENABLED: bool = True
@@ -56,8 +59,25 @@ class Settings(BaseSettings):
 
     RCA_ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
 
+    # Background tasks: where the web app's run route is, and the secret that signs the calls to it
+    # (infra/env/jobs.env). Without either one nothing is dispatched.
+    JOBS_TARGET_URL: str | None = None
+    JOBS_SIGNING_SECRET: SecretStr | None = None
+    # The longest a background run may take; the web app reads the same variable
+    JOBS_TIMEOUT_SECONDS: int = Field(300, ge=120, le=1800)
+    JOBS_POLL_SECONDS: int = Field(15, ge=1)
+    # Runs that may be going at once
+    JOBS_MAX_RUNNING: int = Field(3, ge=1)
+
     TEMPLATE_PATH: str = "config/stacker.yaml"
     LOG_LEVEL: str = "INFO"
+
+    @model_validator(mode="after")
+    def _check_signing_secret(self) -> Self:
+        secret = self.JOBS_SIGNING_SECRET
+        if secret is not None and len(secret.get_secret_value()) < MIN_SECRET_LENGTH:
+            raise ValueError(f"JOBS_SIGNING_SECRET must be at least {MIN_SECRET_LENGTH} characters")
+        return self
 
     @model_validator(mode="after")
     def _build_database_url(self) -> Self:

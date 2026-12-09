@@ -8,6 +8,9 @@ default to stacker 7, station M.
 import random
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import insert
+from sqlalchemy.ext.asyncio import AsyncEngine
+
 from rca.core.models import (
     AlarmEvent,
     Anomaly,
@@ -19,6 +22,7 @@ from rca.core.models import (
     anomaly_id,
     incident_id,
 )
+from rca.db.app_tables import agent_schedules, agent_tasks, agents, widgets
 
 T0 = datetime(2026, 11, 19, 12, 0, 0, tzinfo=UTC)
 STATE = "machine_packml_state"
@@ -145,3 +149,55 @@ def scripted_fault() -> list[BusEvent]:
         events.append(batch(point(TENSION, drifted, at(-99 + i))))
     events += [alarm(51176, at(-5)), packml(2, 0), packml(6, 45)]
     return events
+
+
+async def _insert_row(engine: AsyncEngine, table, **values) -> str:
+    async with engine.begin() as conn:
+        result = await conn.execute(insert(table).values(**values).returning(table.c.id))
+        return str(result.scalar_one())
+
+
+async def seed_agent(engine: AsyncEngine, owner_id: str, name: str = "Ada") -> str:
+    return await _insert_row(
+        engine, agents, user_id=owner_id, name=name, avatar="bot", color="red", instructions=None
+    )
+
+
+async def seed_widget(engine: AsyncEngine, owner_id: str, agent_id: str, **over) -> str:
+    """An active widget with an update task; `over` replaces any column."""
+    values = {
+        "user_id": owner_id,
+        "agent_id": agent_id,
+        "status": "active",
+        "title": "Sales",
+        "data": {"headline": {"value": "1"}},
+        "design": {"name": "Plain", "form": "headline"},
+        "refresh_brief": "Read today's sales.",
+        **over,
+    }
+    return await _insert_row(engine, widgets, **values)
+
+
+async def seed_schedule(engine: AsyncEngine, owner_id: str, agent_id: str, **over) -> str:
+    values = {
+        "user_id": owner_id,
+        "agent_id": agent_id,
+        "status": "active",
+        "title": "Morning report",
+        "brief": "Summarise the news.",
+        "rule": {"kind": "daily", "times": ["08:00"]},
+        **over,
+    }
+    return await _insert_row(engine, agent_schedules, **values)
+
+
+async def seed_task(engine: AsyncEngine, owner_id: str, agent_id: str, **over) -> str:
+    """A queued chat task; `over` replaces any column (`created_at`, `status`, `source`, ...)."""
+    values = {
+        "user_id": owner_id,
+        "agent_id": agent_id,
+        "title": "Crawl prices",
+        "prompt": "Find every price.",
+        **over,
+    }
+    return await _insert_row(engine, agent_tasks, **values)

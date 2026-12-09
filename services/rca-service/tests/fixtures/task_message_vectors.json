@@ -1,0 +1,30 @@
+[
+  {
+    "task": { "title": "Crawl prices", "result": "Found 12 prices.", "error": null, "source": "chat" },
+    "expected": "Background task \"Crawl prices\" finished:\n\nFound 12 prices."
+  },
+  {
+    "task": { "title": "Crawl prices", "result": null, "error": "The browser is in use.", "source": "chat" },
+    "expected": "Background task \"Crawl prices\" failed: The browser is in use."
+  },
+  {
+    "task": { "title": "Morning report", "result": "All quiet.\n\n- one\n- two", "error": null, "source": "schedule" },
+    "expected": "Scheduled task \"Morning report\" finished:\n\nAll quiet.\n\n- one\n- two"
+  },
+  {
+    "task": { "title": "Morning report", "result": null, "error": "The run ran out of time or stopped before it finished.", "source": "schedule" },
+    "expected": "Scheduled task \"Morning report\" failed: The run ran out of time or stopped before it finished."
+  },
+  {
+    "task": { "title": "Update: Sales", "result": "Updated.", "error": null, "source": "widget" },
+    "expected": "Background task \"Update: Sales\" finished:\n\nUpdated."
+  },
+  {
+    "task": { "title": "No source", "result": "Done.", "error": null },
+    "expected": "Background task \"No source\" finished:\n\nDone."
+  },
+  {
+    "task": { "title": "Say \"hi\" — ünïcode ✓", "result": "", "error": null, "source": "chat" },
+    "expected": "Background task \"Say \"hi\" — ünïcode ✓\" finished:\n\n"
+  }
+]

@@ -19,13 +19,13 @@ dependencies = [
     "structlog",
     "pyyaml",
     "tzdata>=2026.6",
+    "httpx>=0.29.0",
 ]
 
 [dependency-groups]
 dev = [
     "pytest",
     "pytest-asyncio",
-    "httpx",
     "ruff",
 ]
 
