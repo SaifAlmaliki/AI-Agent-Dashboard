@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func, insert
+from sqlalchemy import Row, func, insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from rca.core.db import create_engine
@@ -155,9 +155,7 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
         c, "u1", UUID(int=1)
     ),
     "widgets.overdue_candidates": lambda c: widgets_repository.overdue_candidates(c),
-    "widgets.lock_due_widget": lambda c: widgets_repository.lock_due_widget(
-        c, SimpleNamespace(id=UUID(int=1), agent_id=UUID(int=2), last_run_at=None)
-    ),
+    "widgets.lock_due_widget": lambda c: _lock_due_widget(c),
     "widgets.hold_widget": lambda c: widgets_repository.hold_widget(
         c, "u1", UUID(int=1), UUID(int=2)
     ),
@@ -275,16 +273,34 @@ async def _insert_task(conn: AsyncConnection) -> None:
     )
 
 
-async def _claim_widget_update(conn: AsyncConnection) -> None:
+async def _active_widget(conn: AsyncConnection) -> Row:
+    """An active widget with a brief, on an agent of a throwaway user: the rows the locking
+    queries only get past their early returns with."""
     agent_id = await _smoke_agent(conn)
-    widget = (
+    return (
         await conn.execute(
             insert(widgets)
-            .values(user_id="smoke-chat", agent_id=agent_id, title="W", data={}, refresh_brief="b")
+            .values(
+                user_id="smoke-chat",
+                agent_id=agent_id,
+                status="active",
+                title="W",
+                data={},
+                refresh_brief="b",
+            )
             .returning(*widgets.c)
         )
     ).one()
-    await tasks_repository.claim_widget_update(conn, widget)
+
+
+async def _claim_widget_update(conn: AsyncConnection) -> None:
+    task = await tasks_repository.claim_widget_update(conn, await _active_widget(conn))
+    assert task is not None
+
+
+async def _lock_due_widget(conn: AsyncConnection) -> None:
+    locked = await widgets_repository.lock_due_widget(conn, await _active_widget(conn))
+    assert locked is not None
 
 
 async def _insert_proposal(conn: AsyncConnection) -> None:
