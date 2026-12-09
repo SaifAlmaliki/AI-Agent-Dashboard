@@ -90,8 +90,9 @@ database URL anywhere.
 ### 3.2 Add the AI keys and app secret
 
 ```bash
-# Generate the key that seals approval tokens
+# Generate the key that seals approval tokens (on Windows without openssl, use the Python line)
 openssl rand -base64 32
+python -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"
 ```
 
 Put it in `AGENT_SECRETS_KEY` in `infra/env/web.env`, then add `OPENROUTER_API_KEY` and any optional keys.
@@ -125,7 +126,8 @@ docker compose exec rca-api python -m rca.cli create-admin --email you@example.c
 It prints a generated password; pass `--password` to choose one. If the email already has an account, it asks
 (`y/N`, `--yes` skips) whether to make that account an admin: it also sets the new password, re-enables the account if it
 was disabled, clears any lockout and signs it out everywhere. The sign-in page shows this command while no admin exists.
-Admins add everyone else in **Settings → Users**. People are forced to change their password on first sign-in.
+Admins add everyone else in **Settings → Users**. Those people are forced to change the temporary password on their first
+sign-in; the admin created on the command line is not.
 Roles are `operator`, `engineer` and `admin`.
 
 ### 3.5 Open the app

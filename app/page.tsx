@@ -58,6 +58,9 @@ const safetyIcons = { shield: ShieldCheck, lock: Lock, clock: CalendarClock, cab
 
 const marqueeSources = Array.from({ length: 4 }, () => sourceStrip.sources).flat();
 
+// Reads RCA_API_URL and the session per request; prerendered at `docker build` (no RCA_API_URL there) it would say "not set up".
+export const dynamic = "force-dynamic";
+
 export default async function Home() {
   if (!isAppConfigured()) return <NotConfigured />;
 
