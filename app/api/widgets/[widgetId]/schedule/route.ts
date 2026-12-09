@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { saveAgentReply } from "@/lib/agent-messages";
 import { EMPTY_REPLY } from "@/lib/agent-runtime/protocol";
+import { saveAgentReply } from "@/lib/api/conversation";
 import { describeRule, normalizeRule, ruleProblem, scheduleRuleSchema, type ScheduleRule } from "@/lib/schedules/rule";
-import { getSession } from "@/lib/session";
+import { routeSession } from "@/lib/session";
 import { changeWidgetSchedule } from "@/lib/widgets/refresh";
 import { getOwnedWidgetRow, toWidgetRecords } from "@/lib/widgets/store";
 
@@ -16,14 +16,15 @@ const bodySchema = z.object({
 
 /** Changes when a widget updates, or pauses or resumes its updates. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ widgetId: string }> }) {
-  const session = await getSession();
-  if (!session) return Response.json({ error: "Please sign in again." }, { status: 401 });
+  const session = await routeSession();
+  if (session instanceof Response) return session;
+  const { user, auth } = session;
 
   const id = z.uuid().safeParse((await params).widgetId);
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!id.success || !body.success) return Response.json({ error: "Please check the schedule's details." }, { status: 400 });
 
-  const widget = await getOwnedWidgetRow(session.user.id, id.data);
+  const widget = await getOwnedWidgetRow(user.id, id.data);
   if (!widget || widget.status !== "active") return Response.json({ error: "This widget no longer exists." }, { status: 404 });
   if (!widget.refreshBrief || !widget.schedule) return Response.json({ error: "This widget has no update task to schedule." }, { status: 400 });
 
@@ -46,7 +47,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ wi
   const moved = JSON.stringify(rule) !== JSON.stringify(widget.schedule) || timezone !== widget.timezone;
   const message = !moved && changed.scheduleEnabled === widget.scheduleEnabled ? null : changed.scheduleEnabled ? `"${changed.title}" now updates: ${describeRule(rule)} (${timezone}).` : `Paused the updates for "${changed.title}". You can turn them back on under Scheduling.`;
   if (body.data.announce && message) {
-    await saveAgentReply({ agentId: changed.agentId, userId: session.user.id }, { ...EMPTY_REPLY, content: message }).catch((err) => console.error("Couldn't save a schedule message", err));
+    await saveAgentReply(auth, changed.agentId, { ...EMPTY_REPLY, content: message }).catch((err) => console.error("Couldn't save a schedule message", err));
   }
   return Response.json({ widget: record, message });
 }

@@ -6,5 +6,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ age
   const owned = await ownedAgent((await params).agentId);
   if (owned instanceof Response) return owned;
 
-  return Response.json({ tasks: await getAgentTasks(owned.user.id, owned.agent.id) });
+  return Response.json({ tasks: await getAgentTasks(owned.auth, owned.user.id, owned.agent.id) });
 }

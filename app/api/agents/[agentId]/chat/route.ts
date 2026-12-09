@@ -1,9 +1,11 @@
 import { z } from "zod";
-import { getModelHistory, historyHasPrivateData, saveAgentReply, saveUserMessage } from "@/lib/agent-messages";
 import { ownedAgent } from "@/lib/agent-route";
 import { describeRunError } from "@/lib/agent-runtime/errors";
+import { buildModelHistory } from "@/lib/agent-runtime/history";
 import { applyRunEvent, EMPTY_REPLY, type AgentStreamEvent } from "@/lib/agent-runtime/protocol";
 import { streamAgentReply } from "@/lib/agent-runtime/run";
+import { tryApi } from "@/lib/api/client";
+import { getModelContext, saveAgentReply, saveUserMessage } from "@/lib/api/conversation";
 import { MAX_CHAT_FILES, prepareChatFiles } from "@/lib/chat-files";
 import { isValidTimeZone } from "@/lib/widgets/format";
 
@@ -24,6 +26,8 @@ const bodySchema = z
   })
   .refine(({ content, attachments, files }) => content.trim() || !!attachments?.length || !!files?.length);
 
+const SAVE_FAILED = "That message couldn't be saved. Please try again.";
+
 /** On platforms that cap request time. Must cover the longest chat run, which browser steps can stretch out. */
 export const maxDuration = 600;
 
@@ -34,27 +38,28 @@ export const maxDuration = 600;
 export async function POST(request: Request, { params }: { params: Promise<{ agentId: string }> }) {
   const owned = await ownedAgent((await params).agentId);
   if (owned instanceof Response) return owned;
-  const { user, agent } = owned;
+  const { auth, agent } = owned;
 
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "That message couldn't be sent." }, { status: 400 });
 
-  const owner = { agentId: agent.id, userId: user.id };
   const { content, attachments, files, display, useBrowser, timezone } = body.data;
   const prepared = prepareChatFiles(files ?? []);
   if (!prepared.ok) return Response.json({ error: prepared.error }, { status: 400 });
   const names = prepared.files.length > 0 ? prepared.files.map((file) => file.name) : attachments;
   const signal = request.signal;
 
-  let history;
-  let priorPrivateData = false;
-  try {
-    await saveUserMessage(owner, { content, attachments: names, display });
-    [history, priorPrivateData] = await Promise.all([getModelHistory(owner.userId, owner.agentId), historyHasPrivateData(owner.userId, owner.agentId)]);
-  } catch (err) {
-    console.error("Couldn't save a chat message", err);
-    return Response.json({ error: "That message couldn't be saved. Please try again." }, { status: 500 });
+  const context = await tryApi(async () => {
+    await saveUserMessage(auth, agent.id, { content, attachments: names, display });
+    return getModelContext(auth, agent.id);
+  });
+  if (!context.ok) {
+    console.error("Couldn't save a chat message", context.status, context.message);
+    const unreachable = context.status === 503;
+    return Response.json({ error: unreachable ? context.message : SAVE_FAILED }, { status: unreachable ? 503 : 500 });
   }
+  const history = buildModelHistory(context.value.messages);
+  const { priorPrivateData } = context.value;
 
   const encoder = new TextEncoder();
 
@@ -72,6 +77,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ age
         const reply = streamAgentReply(agent, modelHistory, signal, {
           mode: "chat",
           source: "chat",
+          auth,
           useBrowser: useBrowser ?? true,
           priorPrivateData,
           timezone: timezone && isValidTimeZone(timezone) ? timezone : undefined,
@@ -87,7 +93,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ age
       }
 
       // Not tied to `signal`, because a closed tab is exactly when this has to work.
-      await saveAgentReply(owner, saved, failure).catch((err) => console.error("Couldn't save an agent reply", err));
+      await saveAgentReply(auth, agent.id, saved, failure).catch((err) => console.error("Couldn't save an agent reply", err));
 
       if (signal.aborted) return;
       try {

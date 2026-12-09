@@ -5,6 +5,7 @@ import { buildAgentInstructions } from "@/lib/agent-runtime/instructions";
 import { getRunLimits, type RunMode } from "@/lib/agent-runtime/limits";
 import { resolveAgentModel } from "@/lib/agent-runtime/model";
 import type { AgentChatMessage, AgentRunEvent } from "@/lib/agent-runtime/protocol";
+import type { ApiAuth } from "@/lib/api/client";
 import { createAgentToolset, describeToolCall } from "@/lib/agent-runtime/tools";
 import { createWorkLog } from "@/lib/agent-runtime/work-log";
 import { saveWidgetDataFromRun, writeWrapUp } from "@/lib/agent-runtime/wrap-up";
@@ -29,6 +30,8 @@ export type RunnableAgent = {
 
 export type AgentRunOptions = {
   mode: RunMode;
+  /** The session of the request that started the run: what tools call rca-api with. */
+  auth: ApiAuth;
   useBrowser: boolean;
   /** The conversation already holds private data read by an earlier reply. */
   priorPrivateData?: boolean;
@@ -72,7 +75,7 @@ export async function* streamAgentReply(
   agent: RunnableAgent,
   messages: ModelMessage[],
   signal: AbortSignal,
-  options: AgentRunOptions = { mode: "chat", useBrowser: true },
+  options: AgentRunOptions,
 ): AsyncGenerator<AgentRunEvent> {
   const { model, modelSettings, name: modelName } = await resolveAgentModel();
   // Every model call in the run is counted and saved as the run ends, however it ends.

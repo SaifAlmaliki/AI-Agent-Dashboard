@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ActionTaken } from "@/lib/agent-runtime/protocol";
 import type { SchedulePermissions } from "@/lib/schedules/permissions";
-import { isValidTimeZone } from "@/lib/widgets/format";
+import { isValidTimeZone } from "../widgets/format.ts";
 
 /**
  * When something runs, shared by the server and the browser. Regular schedules and widget updates both use this.

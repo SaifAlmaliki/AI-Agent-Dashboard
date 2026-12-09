@@ -1,7 +1,7 @@
 import { and, count, desc, eq, inArray, lt } from "drizzle-orm";
 import { agentSchedules, db, type AgentSchedule } from "@/db";
 import type { SchedulePermissions } from "@/lib/schedules/permissions";
-import type { ScheduleProposalOutcome, ScheduleRule } from "@/lib/schedules/rule";
+import type { ScheduleRule } from "@/lib/schedules/rule";
 
 type Owner = { userId: string; agentId: string };
 
@@ -58,20 +58,3 @@ export async function hasRoomForSchedule({ userId, agentId }: Owner): Promise<bo
   return value < MAX_SCHEDULES_PER_AGENT;
 }
 
-/** How each schedule card in the chat ended. Without one, the user can still answer it. */
-export async function getScheduleOutcomes(ids: string[], userId: string): Promise<Map<string, ScheduleProposalOutcome>> {
-  if (ids.length === 0) return new Map();
-  const rows = await db
-    .select({ id: agentSchedules.id, status: agentSchedules.status })
-    .from(agentSchedules)
-    .where(and(inArray(agentSchedules.id, ids), eq(agentSchedules.userId, userId)));
-  const found = new Map(rows.map((row) => [row.id, row.status]));
-  const outcomes = new Map<string, ScheduleProposalOutcome>();
-  for (const id of ids) {
-    const status = found.get(id);
-    if (!status) outcomes.set(id, { status: "gone" });
-    else if (status === "declined") outcomes.set(id, { status: "declined" });
-    else if (status !== "proposed") outcomes.set(id, { status: "confirmed" });
-  }
-  return outcomes;
-}

@@ -16,6 +16,7 @@ import { createShowResultTool } from "@/lib/agent-runtime/tools/show-result";
 import { createScheduleTool } from "@/lib/agent-runtime/tools/schedules";
 import { createWebSearchTool, isWebSearchAvailable } from "@/lib/agent-runtime/tools/web-search";
 import { createWidgetTools, createWidgetUpdateTool } from "@/lib/agent-runtime/tools/widgets";
+import type { ApiAuth } from "@/lib/api/client";
 import { actionLabel, appForAction, findApp } from "@/lib/apps/catalog";
 import { areAppsAvailable } from "@/lib/apps/composio";
 import { areJobsAvailable } from "@/lib/jobs";
@@ -26,6 +27,8 @@ export type AgentToolContext = { userId: string; agentId: string };
 
 export type AgentToolOptions = {
   mode: RunMode;
+  /** What tools call rca-api with: the session of the request that started the run. */
+  auth: ApiAuth;
   useBrowser: boolean;
   /** What the user wrote. Sites named here stay reachable after the run has used a signed-in site. */
   userText?: string;
@@ -132,7 +135,7 @@ export function createAgentToolset(context: AgentToolContext, options: AgentTool
   if (options.useBrowser && isBrowserAvailable()) {
     tools.push(...createBrowserTools({ browser, guard, budget, savedLoginHosts: options.savedLoginHosts ?? [], emit }));
   }
-  if (options.mode === "chat" && areJobsAvailable()) tools.push(offOnPrivateData(createBackgroundTaskTool(context, emit), guard));
+  if (options.mode === "chat" && areJobsAvailable()) tools.push(offOnPrivateData(createBackgroundTaskTool(options.auth, context, emit), guard));
   if (areAppsAvailable()) {
     tools.push(...createAppTools({ mcp: appsMcp, owner: context, mode: options.mode, guard, budget, emit, scheduledActions: options.mode === "background" ? options.permissions?.actions : [] }));
     if (options.mode === "chat") tools.push(createShowResultTool(emit));

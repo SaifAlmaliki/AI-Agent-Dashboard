@@ -33,8 +33,8 @@ export type AgentRunEvent =
   | { type: "task_started"; taskId: string; title: string }
   /** The agent needs an app the user hasn't connected, or whose connection has expired. */
   | { type: "app_connect"; app: string; reason: string; reconnect: boolean }
-  /** The agent wants to change something in an app. Runs only if the user approves. `token` never goes to the model. */
-  | { type: "app_approval"; id: string; app: string; action: string; slug: string; reason: string; fields: { label: string; value: string }[]; token: string }
+  /** The agent wants to change something in an app. Runs only if the user approves. `token` never goes to the model. `expiresAt` (ISO) is when an unanswered card stops working. */
+  | { type: "app_approval"; id: string; app: string; action: string; slug: string; reason: string; fields: { label: string; value: string }[]; token: string; expiresAt: string }
   | { type: "result_card"; card: ResultCard }
   /** The agent thinks a widget would help, and asks first. */
   | { type: "widget_offer"; title: string; reason: string }

@@ -64,21 +64,21 @@ export async function changeWidgetSchedule(widget: Widget, change: { rule?: Sche
 }
 
 /** Nothing reports back from an update whose job died, so anything past the job's own limit is over. */
-async function endDeadUpdates(widgetId: string) {
+async function endDeadUpdates(auth: ApiAuth, widgetId: string) {
   const cutoff = new Date(Date.now() - (getJobTimeoutSeconds() + 60) * 1000);
   const dead = await db
     .select({ id: agentTasks.id })
     .from(agentTasks)
     .where(and(eq(agentTasks.widgetId, widgetId), inArray(agentTasks.status, ["queued", "running"]), lt(agentTasks.createdAt, cutoff)));
   if (dead.length === 0) return;
-  await Promise.all(dead.map(({ id }) => finishTask(id, { error: RAN_OUT })));
+  await Promise.all(dead.map(({ id }) => finishTask(auth, id, { error: RAN_OUT })));
   await db.update(widgets).set({ syncError: RAN_OUT }).where(eq(widgets.id, widgetId));
 }
 
 /** Takes the widget's one update slot. Undefined means an update is already going, so this one isn't needed. */
-export async function claimWidgetUpdate(widget: Widget, status: "queued" | "running", jobRunId?: string | null): Promise<AgentTask | undefined> {
+export async function claimWidgetUpdate(auth: ApiAuth, widget: Widget, status: "queued" | "running", jobRunId?: string | null): Promise<AgentTask | undefined> {
   if (!widget.refreshBrief) return undefined;
-  await endDeadUpdates(widget.id);
+  await endDeadUpdates(auth, widget.id);
   const [task] = await db
     .insert(agentTasks)
     .values({ agentId: widget.agentId, userId: widget.userId, title: `Update: ${widget.title}`, prompt: widget.refreshBrief, source: "widget", widgetId: widget.id, status, jobRunId })
@@ -110,13 +110,14 @@ export async function runWidgetUpdate(auth: ApiAuth, task: AgentTask, widget: Wi
   try {
     const agent = await getUserAgent(auth, widget.agentId);
     if (!agent) {
-      await finishTask(task.id, { error: "This agent no longer exists." });
+      await finishTask(auth, task.id, { error: "This agent no longer exists." });
       return;
     }
     const signal = AbortSignal.timeout((getJobTimeoutSeconds() - 10) * 1000);
     const reply = streamAgentReply(agent, [{ role: "user", content: updatePrompt(widget) }], signal, {
       mode: "background",
       source: "widget",
+      auth,
       useBrowser: true,
       widgetUpdate: { widgetId: widget.id, startOnPrivateData: widget.privateBrief },
     });
@@ -132,13 +133,13 @@ export async function runWidgetUpdate(auth: ApiAuth, task: AgentTask, widget: Wi
       } else if (event.type === "text") text += event.delta;
     }
     if (updated) {
-      await finishTask(task.id, { result: text.trim() || "Updated." }, { usedBrowser });
+      await finishTask(auth, task.id, { result: text.trim() || "Updated." }, { usedBrowser });
     } else {
-      await finishTask(task.id, { error: text.trim().slice(0, 500) || NO_NEW_DATA }, { usedBrowser });
+      await finishTask(auth, task.id, { error: text.trim().slice(0, 500) || NO_NEW_DATA }, { usedBrowser });
       await db.update(widgets).set({ syncError: NO_NEW_DATA }).where(eq(widgets.id, widget.id));
     }
   } catch (err) {
-    await finishTask(task.id, { error: describeRunError(err, widget.agentId) });
+    await finishTask(auth, task.id, { error: describeRunError(err, widget.agentId) });
     await db.update(widgets).set({ syncError: NO_NEW_DATA }).where(eq(widgets.id, widget.id));
   }
 }
@@ -148,7 +149,7 @@ export async function runWidgetUpdate(auth: ApiAuth, task: AgentTask, widget: Wi
  * there. Without Jobs (localhost) it runs after the response. False means there's nothing to do or it's already going.
  */
 export async function startWidgetUpdate(auth: ApiAuth, widget: Widget): Promise<boolean> {
-  const task = await claimWidgetUpdate(widget, "queued");
+  const task = await claimWidgetUpdate(auth, widget, "queued");
   if (!task) return false;
 
   if (!areJobsAvailable()) {
@@ -165,7 +166,7 @@ export async function startWidgetUpdate(auth: ApiAuth, widget: Widget): Promise<
     return true;
   } catch (err) {
     console.error("Couldn't start a widget update", { status: (err as { status?: unknown })?.status });
-    await finishTask(task.id, { error: "The background service couldn't be reached." });
+    await finishTask(auth, task.id, { error: "The background service couldn't be reached." });
     return false;
   }
 }
@@ -184,7 +185,7 @@ export function isWidgetOverdue(widget: Widget, now = Date.now()): boolean {
  */
 export async function catchUpWidgets(auth: ApiAuth, rows: Widget[]): Promise<void> {
   try {
-    await Promise.all(rows.filter((row) => row.refreshBrief).map((row) => endDeadUpdates(row.id)));
+    await Promise.all(rows.filter((row) => row.refreshBrief).map((row) => endDeadUpdates(auth, row.id)));
     await Promise.all(rows.filter((row) => row.jobScheduleIds.length === 0).map(registerWidgetSchedule));
     await Promise.all(rows.filter((row) => isWidgetOverdue(row)).slice(0, MAX_CATCH_UPS).map((row) => startWidgetUpdate(auth, row)));
   } catch (err) {

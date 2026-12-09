@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { claimApproval, recordApprovalResult } from "@/lib/agent-messages";
 import { ownedAgent } from "@/lib/agent-route";
 import { openApproval } from "@/lib/agent-runtime/apps/approval";
 import { createAppsMcp } from "@/lib/agent-runtime/apps/mcp";
+import { orFailure, tryApi } from "@/lib/api/client";
+import { claimApproval, recordApprovalResult } from "@/lib/api/conversation";
 import { appForAction } from "@/lib/apps/catalog";
 import { areAppsAvailable, getAppConnection, logAppsFailure } from "@/lib/apps/composio";
 
@@ -21,15 +22,16 @@ export const maxDuration = 120;
 export async function POST(request: Request, { params }: { params: Promise<{ agentId: string }> }) {
   const owned = await ownedAgent((await params).agentId);
   if (owned instanceof Response) return owned;
-  const { user, agent } = owned;
+  const { user, auth, agent } = owned;
 
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   const approved = body.success ? openApproval(body.data.token, user.id, agent.id) : undefined;
   if (!approved) return Response.json({ error: "This approval has expired. Ask the agent to prepare it again." }, { status: 410 });
 
-  const owner = { agentId: agent.id, userId: user.id };
   if (body.data?.decline) {
-    return (await claimApproval(approved.id, owner, "declined")) ? Response.json({ ok: true }) : alreadyAnswered();
+    const taken = await orFailure(() => claimApproval(auth, agent.id, approved.id, "declined"));
+    if (taken instanceof Response) return taken;
+    return taken ? Response.json({ ok: true }) : alreadyAnswered();
   }
 
   const app = appForAction(approved.action);
@@ -37,7 +39,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ age
 
   // A failure here only loses the card's message, not the result of the action, which the card is about to show.
   const saveResult = (result: { ok: boolean; message: string }) =>
-    recordApprovalResult(approved.id, result).catch((err) => console.error("Couldn't save an approval result", err));
+    recordApprovalResult(auth, agent.id, approved.id, result).catch((err) => console.error("Couldn't save an approval result", err));
 
   let claimed = false;
   const mcp = createAppsMcp(user.id);
@@ -47,7 +49,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ age
       return Response.json({ ok: false, needsConnection: true, message: `${app.name} isn't connected any more, so this didn't run.`, forAgent: `It did not run, because ${app.name} is no longer connected.` });
     }
     // Taken just before running: nothing above has run anything, so those failures leave the card open to try again.
-    if (!(await claimApproval(approved.id, owner, "approved"))) return alreadyAnswered();
+    const taken = await tryApi(() => claimApproval(auth, agent.id, approved.id, "approved"));
+    // Nothing has run, so a claim that couldn't be made leaves the card open to try again.
+    if (!taken.ok) return Response.json({ error: taken.message }, { status: taken.status });
+    if (!taken.value) return alreadyAnswered();
     claimed = true;
 
     const outcome = await mcp.execute(approved.action, approved.args, request.signal);

@@ -41,6 +41,85 @@ export interface paths {
         patch: operations["update_agent_v1_agents__id__patch"];
         trace?: never;
     };
+    "/v1/agents/{id}/approvals/{cardId}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim Approval
+         * @description Takes the one answer an approval card gets; nothing may run unless this succeeds.
+         */
+        post: operations["claim_approval_v1_agents__id__approvals__cardId__claim_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/approvals/{cardId}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Approval Result */
+        post: operations["record_approval_result_v1_agents__id__approvals__cardId__result_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Messages
+         * @description The latest messages, oldest first, or the ones before the `before` cursor.
+         */
+        get: operations["get_messages_v1_agents__id__messages_get"];
+        put?: never;
+        /** Save Messages */
+        post: operations["save_messages_v1_agents__id__messages_post"];
+        /**
+         * Clear Messages
+         * @description Starts a new conversation. Approval records stay, so a sealed token can't be used twice.
+         */
+        delete: operations["clear_messages_v1_agents__id__messages_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/model-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Model Context */
+        get: operations["get_model_context_v1_agents__id__model_context_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/alarms": {
         parameters: {
             query?: never;
@@ -683,6 +762,65 @@ export interface components {
              */
             type: "anomaly";
         };
+        /**
+         * AppApproval
+         * @description `token` is sealed in the web app and goes only to the browser; `expiresAt` (ISO) says when
+         *     an unanswered card stops being usable.
+         */
+        AppApproval: {
+            /** Action */
+            action: string;
+            /** App */
+            app: string;
+            /** Expiresat */
+            expiresAt: string;
+            /** Fields */
+            fields: components["schemas"]["LabelValue"][];
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
+            /** Slug */
+            slug: string;
+            /** Token */
+            token: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ApprovalCard */
+        ApprovalCard: {
+            approval: components["schemas"]["AppApproval"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "approval";
+            /** Outcome */
+            outcome?: (components["schemas"]["ApprovedOutcome"] | components["schemas"]["DeclinedOutcome"] | components["schemas"]["ExpiredOutcome"]) | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ApprovalResultIn */
+        ApprovalResultIn: {
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /** ApprovedOutcome */
+        ApprovedOutcome: {
+            /** Message */
+            message: string | null;
+            /** Ok */
+            ok: boolean | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "approved";
+        } & {
+            [key: string]: unknown;
+        };
         /** AssetOverview */
         AssetOverview: {
             /** Area Code */
@@ -707,6 +845,30 @@ export interface components {
             current: string;
             /** Next */
             next: string;
+        };
+        /** ClaimIn */
+        ClaimIn: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approved" | "declined";
+        };
+        /** ConnectCard */
+        ConnectCard: {
+            /** App */
+            app: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "connect";
+            /** Reason */
+            reason: string;
+            /** Reconnect */
+            reconnect: boolean;
+        } & {
+            [key: string]: unknown;
         };
         /** CreateAgentIn */
         CreateAgentIn: {
@@ -743,6 +905,18 @@ export interface components {
              * @enum {string}
              */
             role: "operator" | "engineer" | "admin";
+        };
+        /** DailyRule */
+        DailyRule: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "daily";
+            /** Times */
+            times: string[];
+        } & {
+            [key: string]: unknown;
         };
         /**
          * DashboardAppearance
@@ -796,6 +970,16 @@ export interface components {
              */
             updatedAt: string;
         };
+        /** DeclinedOutcome */
+        DeclinedOutcome: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "declined";
+        } & {
+            [key: string]: unknown;
+        };
         /** DisableIn */
         DisableIn: {
             /**
@@ -808,6 +992,37 @@ export interface components {
         DismissRequest: {
             /** Reason */
             reason: string;
+        };
+        /** ExpiredOutcome */
+        ExpiredOutcome: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "expired";
+        } & {
+            [key: string]: unknown;
+        };
+        /** FieldsBlock */
+        FieldsBlock: {
+            /** Fields */
+            fields: components["schemas"]["LabelValue"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fields";
+        } & {
+            [key: string]: unknown;
+        };
+        /** FixedArgument */
+        FixedArgument: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: string;
+        } & {
+            [key: string]: unknown;
         };
         /** GeneratedPassword */
         GeneratedPassword: {
@@ -941,6 +1156,18 @@ export interface components {
              */
             type: "incident";
         };
+        /** IntervalRule */
+        IntervalRule: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "interval";
+            /** Minutes */
+            minutes: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** JournalAlarm */
         JournalAlarm: {
             /** Alert Number */
@@ -986,6 +1213,15 @@ export interface components {
              */
             timestamp: string;
         };
+        /** LabelValue */
+        LabelValue: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** LaggedMessage */
         LaggedMessage: {
             /** Dropped */
@@ -995,6 +1231,131 @@ export interface components {
              * @enum {string}
              */
             type: "lagged";
+        };
+        /** ListBlock */
+        ListBlock: {
+            /** Items */
+            items: components["schemas"]["ListItem"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "list";
+        } & {
+            [key: string]: unknown;
+        };
+        /** ListItem */
+        ListItem: {
+            /** Meta */
+            meta: string | null;
+            /** Ref */
+            ref: string | null;
+            /** Subtitle */
+            subtitle: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** LoginRequest */
+        LoginRequest: {
+            /** Reason */
+            reason: string;
+            /** Url */
+            url: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * MessageIn
+         * @description One message to save. The work log stays on the server: it is never returned in a page.
+         */
+        MessageIn: {
+            /**
+             * Attachments
+             * @default []
+             */
+            attachments: string[];
+            /**
+             * Cards
+             * @default []
+             */
+            cards: (components["schemas"]["ConnectCard"] | components["schemas"]["ApprovalCard"] | components["schemas"]["ResultChatCard"] | components["schemas"]["WidgetOfferCard"] | components["schemas"]["WidgetDesignsCard"] | components["schemas"]["ScheduleCard"])[];
+            /** Content */
+            content: string;
+            /** Display */
+            display?: string | null;
+            /**
+             * Failed
+             * @default false
+             */
+            failed: boolean;
+            /**
+             * Logins
+             * @default []
+             */
+            logins: components["schemas"]["LoginRequest"][];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "agent";
+            /**
+             * Steps
+             * @default []
+             */
+            steps: string[];
+            /**
+             * Touchedprivatedata
+             * @default false
+             */
+            touchedPrivateData: boolean;
+            /** Worklog */
+            workLog?: string | null;
+        };
+        /**
+         * MessagePage
+         * @description Oldest first. `nextCursor` fetches the messages before these; null at the start.
+         */
+        MessagePage: {
+            /** Messages */
+            messages: components["schemas"]["MessageView"][];
+            /** Nextcursor */
+            nextCursor: number | null;
+        };
+        /** MessageView */
+        MessageView: {
+            /** Attachments */
+            attachments: string[];
+            /** Cards */
+            cards: (components["schemas"]["ConnectCard"] | components["schemas"]["ApprovalCard"] | components["schemas"]["ResultChatCard"] | components["schemas"]["WidgetOfferCard"] | components["schemas"]["WidgetDesignsCard"] | components["schemas"]["ScheduleCard"])[];
+            /** Content */
+            content: string;
+            /** Display */
+            display?: string | null;
+            /** Failed */
+            failed: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Logins */
+            logins: components["schemas"]["LoginRequest"][];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "agent";
+            /** Steps */
+            steps: string[];
+        };
+        /** MessagesDeleted */
+        MessagesDeleted: {
+            /** Deleted */
+            deleted: number;
         };
         /** Meta */
         Meta: {
@@ -1058,6 +1419,69 @@ export interface components {
              */
             type: "mode";
         };
+        /**
+         * ModelContext
+         * @description The latest non-failed messages, newest first, and whether a reply still in the model's
+         *     view read private data.
+         */
+        ModelContext: {
+            /** Messages */
+            messages: components["schemas"]["ModelRow"][];
+            /** Priorprivatedata */
+            priorPrivateData: boolean;
+        };
+        /**
+         * ModelRow
+         * @description `logins` and `cards` say whether the reply stopped to wait for the user, which decides
+         *     whether its work log is passed on.
+         */
+        ModelRow: {
+            /** Attachments */
+            attachments: string[];
+            /** Cards */
+            cards: (components["schemas"]["ConnectCard"] | components["schemas"]["ApprovalCard"] | components["schemas"]["ResultChatCard"] | components["schemas"]["WidgetOfferCard"] | components["schemas"]["WidgetDesignsCard"] | components["schemas"]["ScheduleCard"])[];
+            /** Content */
+            content: string;
+            /** Failed */
+            failed: boolean;
+            /** Logins */
+            logins: components["schemas"]["LoginRequest"][];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "agent";
+            /** Worklog */
+            workLog: string | null;
+        };
+        /** MonthlyRule */
+        MonthlyRule: {
+            /** Day */
+            day: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "monthly";
+            /** Time */
+            time: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** OnceRule */
+        OnceRule: {
+            /** Date */
+            date: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "once";
+            /** Time */
+            time: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** Ready */
         Ready: {
             /** Bus */
@@ -1070,6 +1494,126 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** ResultCard */
+        ResultCard: {
+            /** App */
+            app: string | null;
+            /** Blocks */
+            blocks: (components["schemas"]["ListBlock"] | components["schemas"]["FieldsBlock"] | components["schemas"]["TableBlock"] | components["schemas"]["TextBlock"])[];
+            /** Summary */
+            summary: string | null;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ResultChatCard */
+        ResultChatCard: {
+            card: components["schemas"]["ResultCard"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "result";
+        } & {
+            [key: string]: unknown;
+        };
+        /** SaveMessagesIn */
+        SaveMessagesIn: {
+            /** Items */
+            items: components["schemas"]["MessageIn"][];
+        };
+        /** ScheduleAction */
+        ScheduleAction: {
+            /** Action */
+            action: string;
+            /** Fixed */
+            fixed: components["schemas"]["FixedArgument"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ScheduleCard */
+        ScheduleCard: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "schedule";
+            /** Outcome */
+            outcome?: (components["schemas"]["ScheduleConfirmed"] | components["schemas"]["ScheduleDeclined"] | components["schemas"]["ScheduleGone"]) | null;
+            proposal: components["schemas"]["ScheduleProposal"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ScheduleConfirmed */
+        ScheduleConfirmed: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "confirmed";
+        } & {
+            [key: string]: unknown;
+        };
+        /** ScheduleDeclined */
+        ScheduleDeclined: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "declined";
+        } & {
+            [key: string]: unknown;
+        };
+        /** ScheduleGone */
+        ScheduleGone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "gone";
+        } & {
+            [key: string]: unknown;
+        };
+        /** SchedulePermissions */
+        SchedulePermissions: {
+            /** Actions */
+            actions: components["schemas"]["ScheduleAction"][];
+            /** Browser */
+            browser: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ScheduleProposal
+         * @description `permissions` is missing on cards saved before schedules could hold them.
+         */
+        ScheduleProposal: {
+            /** Brief */
+            brief: string | null;
+            /** Id */
+            id: string;
+            permissions?: components["schemas"]["SchedulePermissions"] | null;
+            /** Replaces */
+            replaces: boolean;
+            /** Rule */
+            rule: components["schemas"]["OnceRule"] | components["schemas"]["IntervalRule"] | components["schemas"]["DailyRule"] | components["schemas"]["WeeklyRule"] | components["schemas"]["MonthlyRule"];
+            /**
+             * Target
+             * @enum {string}
+             */
+            target: "task" | "widget";
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
+            /** Usebrowser */
+            useBrowser: boolean;
+            /** Widgetid */
+            widgetId: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** Series */
         Series: {
             /** Points */
@@ -1079,6 +1623,15 @@ export interface components {
             ][];
             /** Tag */
             tag: string;
+        };
+        /** SeriesPoint */
+        SeriesPoint: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: number;
+        } & {
+            [key: string]: unknown;
         };
         /** SessionOut */
         SessionOut: {
@@ -1265,6 +1818,20 @@ export interface components {
             started_at: string;
         };
         StreamMessage: components["schemas"]["HelloMessage"] | components["schemas"]["TagsMessage"] | components["schemas"]["AlarmMessage"] | components["schemas"]["ModeMessage"] | components["schemas"]["StateMessage"] | components["schemas"]["IncidentMessage"] | components["schemas"]["AnomalyMessage"] | components["schemas"]["LaggedMessage"];
+        /** TableBlock */
+        TableBlock: {
+            /** Columns */
+            columns: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "table";
+            /** Rows */
+            rows: string[][];
+        } & {
+            [key: string]: unknown;
+        };
         /** TagInfo */
         TagInfo: {
             /** Asset Path */
@@ -1327,6 +1894,18 @@ export interface components {
              * @enum {string}
              */
             type: "tags";
+        };
+        /** TextBlock */
+        TextBlock: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "text";
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * ThemeBackground
@@ -1463,6 +2042,242 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** WeeklyRule */
+        WeeklyRule: {
+            /** Days */
+            days: number[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "weekly";
+            /** Time */
+            time: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WidgetAdded */
+        WidgetAdded: {
+            /** Chosen */
+            chosen: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "added";
+        } & {
+            [key: string]: unknown;
+        };
+        /** WidgetData */
+        WidgetData: {
+            /** Goals */
+            goals?: components["schemas"]["WidgetGoal"][] | null;
+            headline: components["schemas"]["WidgetFigure"] | null;
+            /** Items */
+            items: components["schemas"]["WidgetItem"][];
+            /** Note */
+            note: string | null;
+            /** Parts */
+            parts: components["schemas"]["WidgetPart"][];
+            progress: components["schemas"]["WidgetProgress"] | null;
+            series: components["schemas"]["WidgetSeries"] | null;
+            /** Stats */
+            stats: components["schemas"]["WidgetFigure"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * WidgetDesign
+         * @description `form`, `style` and `illustration` are missing on designs saved before they existed, which
+         *     may also still hold `layouts` and `medium` (kept as extra fields).
+         */
+        WidgetDesign: {
+            /** Form */
+            form?: string | null;
+            /** Icon */
+            icon: string;
+            /** Illustration */
+            illustration?: string | null;
+            /** Logo */
+            logo: string | null;
+            /** Name */
+            name: string;
+            /** Pattern */
+            pattern: string;
+            /** Style */
+            style?: string | null;
+            /** Theme */
+            theme: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WidgetDesignsCard */
+        WidgetDesignsCard: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "widget_designs";
+            /** Outcome */
+            outcome?: (components["schemas"]["WidgetAdded"] | components["schemas"]["WidgetGone"]) | null;
+            proposal: components["schemas"]["WidgetProposal"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** WidgetEdit */
+        WidgetEdit: {
+            /** Changes */
+            changes: string[];
+            /** Widgetid */
+            widgetId: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WidgetFigure */
+        WidgetFigure: {
+            /** Delta */
+            delta: string | null;
+            /** Direction */
+            direction: string | null;
+            /** Icon */
+            icon?: string | null;
+            /** Label */
+            label: string;
+            /** Sentiment */
+            sentiment: string | null;
+            /** Value */
+            value: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WidgetGoal */
+        WidgetGoal: {
+            /** Display */
+            display: string | null;
+            /** Icon */
+            icon: string | null;
+            /** Label */
+            label: string;
+            /** Max */
+            max: number;
+            /** Value */
+            value: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WidgetGone */
+        WidgetGone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "gone";
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * WidgetItem
+         * @description Everything after `icon` is missing on items saved before it existed.
+         */
+        WidgetItem: {
+            /** Delta */
+            delta?: string | null;
+            /** Direction */
+            direction?: string | null;
+            /** Done */
+            done?: boolean | null;
+            /** Icon */
+            icon: string | null;
+            /** Logo */
+            logo?: string | null;
+            /** Meta */
+            meta: string | null;
+            /** Sentiment */
+            sentiment?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Subtitle */
+            subtitle: string | null;
+            /** Title */
+            title: string;
+            /** Trend */
+            trend?: (number)[] | null;
+            /** Url */
+            url: string | null;
+            /** Value */
+            value?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WidgetOfferCard */
+        WidgetOfferCard: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "widget_offer";
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WidgetPart */
+        WidgetPart: {
+            /** Display */
+            display: string | null;
+            /** Label */
+            label: string;
+            /** Value */
+            value: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WidgetProgress */
+        WidgetProgress: {
+            /** Caption */
+            caption: string | null;
+            /** Label */
+            label: string;
+            /** Max */
+            max: number;
+            /** Value */
+            value: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * WidgetProposal
+         * @description `cadence` is only on cards saved before schedules were rules.
+         */
+        WidgetProposal: {
+            /** Cadence */
+            cadence?: string | null;
+            data: components["schemas"]["WidgetData"];
+            /** Designs */
+            designs: components["schemas"]["WidgetDesign"][];
+            edit?: components["schemas"]["WidgetEdit"] | null;
+            /** Id */
+            id: string;
+            /** Schedule */
+            schedule: (components["schemas"]["OnceRule"] | components["schemas"]["IntervalRule"] | components["schemas"]["DailyRule"] | components["schemas"]["WeeklyRule"] | components["schemas"]["MonthlyRule"]) | null;
+            /** Subtitle */
+            subtitle: string | null;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WidgetSeries */
+        WidgetSeries: {
+            /** Label */
+            label: string;
+            /** Points */
+            points: components["schemas"]["SeriesPoint"][];
+        } & {
+            [key: string]: unknown;
         };
     };
     responses: never;
@@ -1639,6 +2454,252 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_approval_v1_agents__id__approvals__cardId__claim_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such agent of yours, or no such approval */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Already answered */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_approval_result_v1_agents__id__approvals__cardId__result_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalResultIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such agent of yours, or no such approval */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_messages_v1_agents__id__messages_get: {
+        parameters: {
+            query?: {
+                before?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagePage"];
+                };
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_messages_v1_agents__id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMessagesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_messages_v1_agents__id__messages_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagesDeleted"];
+                };
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_model_context_v1_agents__id__model_context_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelContext"];
+                };
             };
             /** @description No such agent of yours */
             404: {

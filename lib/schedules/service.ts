@@ -1,7 +1,6 @@
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { after } from "next/server";
 import { agentSchedules, agentTasks, db, type AgentSchedule, type AgentTask } from "@/db";
-import { saveAgentReply } from "@/lib/agent-messages";
 import { describeRunError } from "@/lib/agent-runtime/errors";
 import { getJobTimeoutSeconds } from "@/lib/agent-runtime/limits";
 import { EMPTY_REPLY, type ActionTaken } from "@/lib/agent-runtime/protocol";
@@ -10,6 +9,7 @@ import { isBrowserStep } from "@/lib/agent-runtime/tools";
 import { finishTask } from "@/lib/agent-tasks";
 import { getUserAgent } from "@/lib/api/agents";
 import type { ApiAuth } from "@/lib/api/client";
+import { saveAgentReply } from "@/lib/api/conversation";
 import { areJobsAvailable, startJobRun } from "@/lib/jobs";
 import { describeRule, formatRunTime, nextRunAfter, normalizeRule, ruleProblem, type ScheduleRule, type SchedulingView, type TaskScheduleView, type WidgetScheduleView } from "@/lib/schedules/rule";
 import { actionLabel, appForAction } from "@/lib/apps/catalog";
@@ -49,7 +49,7 @@ async function editsProblem(userId: string, agentId: string, seed: string, edits
  * The user pressed Confirm. Taking the proposal comes first, so a second press or another tab can't create it twice,
  * and a refusal from Jobs hands it back so they can try again. The brief's privacy was set when it was proposed and stays.
  */
-export async function confirmSchedule(userId: string, id: string, edits: ScheduleEdits): Promise<ScheduleResult<{ row: AgentSchedule; message: string }>> {
+export async function confirmSchedule(auth: ApiAuth, userId: string, id: string, edits: ScheduleEdits): Promise<ScheduleResult<{ row: AgentSchedule; message: string }>> {
   const proposal = await getOwnedSchedule(userId, id);
   if (!proposal) return fail(404, "This schedule expired. Ask the agent to set it up again.");
   if (proposal.status !== "proposed") return fail(409, proposal.status === "declined" ? "You turned this schedule down." : "You've already confirmed this schedule.");
@@ -86,7 +86,7 @@ export async function confirmSchedule(userId: string, id: string, edits: Schedul
   const allowed = hasPermissions(row.permissions) ? ` Each run will do this without asking: ${describePermissions(row.permissions)}.` : "";
   const message = `Scheduled "${row.title}": ${describeRule(row.rule)} (${row.timezone}).${next ? ` The first run is ${formatRunTime(next, row.timezone)}.` : ""}${allowed} You can pause or change it under Scheduling in this agent's panel.`;
   // The model reads this later, so it knows the schedule exists. A failure here doesn't undo it.
-  await saveAgentReply({ agentId: row.agentId, userId }, { ...EMPTY_REPLY, content: message }).catch((err) => console.error("Couldn't save a schedule message", err));
+  await saveAgentReply(auth, row.agentId, { ...EMPTY_REPLY, content: message }).catch((err) => console.error("Couldn't save a schedule message", err));
   return { ok: true, schedule: { row, message } };
 }
 
@@ -148,14 +148,14 @@ export async function deleteSchedule(schedule: AgentSchedule): Promise<void> {
 }
 
 /** Nothing reports back from a run whose job died, so anything past the job's own limit is over. */
-async function endDeadRuns(scheduleIds: string[]) {
+async function endDeadRuns(auth: ApiAuth, scheduleIds: string[]) {
   if (scheduleIds.length === 0) return;
   const cutoff = new Date(Date.now() - (getJobTimeoutSeconds() + 60) * 1000);
   const dead = await db
     .select({ id: agentTasks.id })
     .from(agentTasks)
     .where(and(inArray(agentTasks.scheduleId, scheduleIds), inArray(agentTasks.status, ACTIVE_TASKS), lt(agentTasks.createdAt, cutoff)));
-  await Promise.all(dead.map(({ id }) => finishTask(id, { error: "The run ran out of time or stopped before it finished." })));
+  await Promise.all(dead.map(({ id }) => finishTask(auth, id, { error: "The run ran out of time or stopped before it finished." })));
 }
 
 /** A one-time schedule is over once its time has come. */
@@ -166,8 +166,8 @@ async function finishIfOneTime(schedule: AgentSchedule) {
 }
 
 /** Takes the schedule's one run slot. Undefined means a run is already going, so this one isn't needed. */
-export async function claimScheduleRun(schedule: AgentSchedule, status: "queued" | "running", jobRunId?: string | null): Promise<AgentTask | undefined> {
-  await endDeadRuns([schedule.id]);
+export async function claimScheduleRun(auth: ApiAuth, schedule: AgentSchedule, status: "queued" | "running", jobRunId?: string | null): Promise<AgentTask | undefined> {
+  await endDeadRuns(auth, [schedule.id]);
   const [task] = await db
     .insert(agentTasks)
     .values({ agentId: schedule.agentId, userId: schedule.userId, title: schedule.title, prompt: schedule.brief, source: "schedule", scheduleId: schedule.id, status, jobRunId })
@@ -216,7 +216,7 @@ export async function runScheduledTask(auth: ApiAuth, task: AgentTask, schedule:
   try {
     const agent = await getUserAgent(auth, schedule.agentId);
     if (!agent) {
-      await finishTask(task.id, { error: "This agent no longer exists." });
+      await finishTask(auth, task.id, { error: "This agent no longer exists." });
       return;
     }
     // Just under the job's own limit, so the failure gets recorded here rather than the job cutting us off.
@@ -224,6 +224,7 @@ export async function runScheduledTask(auth: ApiAuth, task: AgentTask, schedule:
     const reply = streamAgentReply(agent, [{ role: "user", content: runPrompt(schedule) }], signal, {
       mode: "background",
       source: "schedule",
+      auth,
       useBrowser: schedule.useBrowser,
       timezone: schedule.timezone,
       startOnPrivateData: schedule.privateBrief,
@@ -248,12 +249,12 @@ export async function runScheduledTask(auth: ApiAuth, task: AgentTask, schedule:
     const did = actionsTaken.length > 0 ? `Actions taken:\n${actionsTaken.map(describeActionTaken).join("\n")}` : "";
     const result = [text.trim(), signIn, did].filter(Boolean).join("\n\n");
     if (!result) {
-      await finishTask(task.id, { error: "The agent finished without writing a result." }, { usedBrowser, touchedPrivateData });
+      await finishTask(auth, task.id, { error: "The agent finished without writing a result." }, { usedBrowser, touchedPrivateData });
       return;
     }
-    await finishTask(task.id, { result }, { usedBrowser, touchedPrivateData, actionsTaken });
+    await finishTask(auth, task.id, { result }, { usedBrowser, touchedPrivateData, actionsTaken });
   } catch (err) {
-    await finishTask(task.id, { error: describeRunError(err, schedule.agentId) }, { usedBrowser, touchedPrivateData, actionsTaken });
+    await finishTask(auth, task.id, { error: describeRunError(err, schedule.agentId) }, { usedBrowser, touchedPrivateData, actionsTaken });
     return;
   }
   await refreshLinkedWidget(auth, schedule);
@@ -276,7 +277,7 @@ async function refreshLinkedWidget(auth: ApiAuth, schedule: AgentSchedule) {
  * otherwise after the response. False means one is already going, or it couldn't start.
  */
 export async function startScheduleRun(auth: ApiAuth, schedule: AgentSchedule): Promise<boolean> {
-  const task = await claimScheduleRun(schedule, "queued");
+  const task = await claimScheduleRun(auth, schedule, "queued");
   if (!task) return false;
   if (!areJobsAvailable()) {
     after(async () => {
@@ -291,7 +292,7 @@ export async function startScheduleRun(auth: ApiAuth, schedule: AgentSchedule): 
     return true;
   } catch (err) {
     console.error("Couldn't start a scheduled run", { status: (err as { status?: unknown })?.status });
-    await finishTask(task.id, { error: "The background service couldn't be reached." });
+    await finishTask(auth, task.id, { error: "The background service couldn't be reached." });
     return false;
   }
 }
@@ -299,7 +300,7 @@ export async function startScheduleRun(auth: ApiAuth, schedule: AgentSchedule): 
 /** Called whenever the panel looks. Clears dead runs, retries a schedule Jobs doesn't have yet, and without Jobs starts what's due. Never throws, because the read matters more. */
 async function catchUpSchedules(auth: ApiAuth, rows: AgentSchedule[]) {
   try {
-    await endDeadRuns(rows.map(({ id }) => id));
+    await endDeadRuns(auth, rows.map(({ id }) => id));
     const live = rows.filter((row) => row.status === "active" && row.enabled);
     if (areJobsAvailable()) {
       await Promise.all(

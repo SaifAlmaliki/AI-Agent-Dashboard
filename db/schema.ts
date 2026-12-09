@@ -281,7 +281,7 @@ export const agentMessages = pgTable(
     /** Labels of the tools used for this reply. */
     steps: text("steps").array().notNull().default([]),
     logins: jsonb("logins").$type<LoginRequest[]>().notNull().default([]),
-    /** Approval cards keep their sealed token here. It must only reach the browser through getMessagePage. */
+    /** Approval cards keep their sealed token here. It must only reach the browser through rca-api's message page (`GET /v1/agents/{id}/messages`). */
     cards: jsonb("cards").$type<ChatCard[]>().notNull().default([]),
     /** Public tool results for the model. Never sent to the browser. */
     workLog: text("work_log"),

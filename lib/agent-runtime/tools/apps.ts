@@ -222,7 +222,7 @@ export function createAppTools({
             slug,
             reason: reason.slice(0, 200),
             fields: describeArguments(input),
-            token: sealApproval({ id: approvalId, ...owner, action: slug, args: input }),
+            ...sealApproval({ id: approvalId, ...owner, action: slug, args: input }),
           });
           return succeed({
             status: "waiting_for_approval",

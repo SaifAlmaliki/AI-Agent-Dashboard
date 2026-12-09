@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { saveAgentReply } from "@/lib/agent-messages";
 import { EMPTY_REPLY } from "@/lib/agent-runtime/protocol";
 import { MISSING_AGENT, getUserAgent } from "@/lib/api/agents";
 import { orFailure } from "@/lib/api/client";
+import { saveAgentReply } from "@/lib/api/conversation";
 import { getActiveDashboard } from "@/lib/dashboards";
 import { routeSession } from "@/lib/session";
 import { applyWidgetEdit } from "@/lib/widgets/edit";
@@ -42,7 +42,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ wid
     if (edited.status === "gone") return Response.json({ error: "This widget was deleted, so there's nothing to change." }, { status: 404 });
     if (edited.status === "done") return Response.json({ error: "You've already applied this change." }, { status: 409 });
     const message = `Updated "${edited.widget.title}". Your dashboard shows the new version now.`;
-    await saveAgentReply({ agentId: agent.id, userId }, { ...EMPTY_REPLY, content: message }).catch((err) => console.error("Couldn't save a widget message", err));
+    await saveAgentReply(auth, agent.id, { ...EMPTY_REPLY, content: message }).catch((err) => console.error("Couldn't save a widget message", err));
     const [record] = await toWidgetRecords([edited.widget]);
     return Response.json({ widget: record, message });
   }
@@ -65,7 +65,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ wid
   const message = `Added "${widget.title}" to your ${dashboard.name} dashboard at Medium size. ${updates}You can change its size or delete it from its menu.`;
   const cards = schedule ? [{ kind: "schedule" as const, proposal: schedule }] : [];
   // The model reads this later, so it knows the widget exists. A failure here doesn't undo the widget.
-  await saveAgentReply({ agentId: agent.id, userId }, { ...EMPTY_REPLY, content: message, cards }).catch((err) => console.error("Couldn't save a widget message", err));
+  await saveAgentReply(auth, agent.id, { ...EMPTY_REPLY, content: message, cards }).catch((err) => console.error("Couldn't save a widget message", err));
 
   const [record] = await toWidgetRecords([widget]);
   return Response.json({ widget: record, message, cards });

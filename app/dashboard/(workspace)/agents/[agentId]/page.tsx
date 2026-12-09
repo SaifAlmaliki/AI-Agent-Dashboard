@@ -4,10 +4,10 @@ import { AgentChat } from "@/components/dashboard/agent-chat";
 import { AgentConfigPanel } from "@/components/dashboard/agent-config-panel";
 import { AgentDetailsSheet } from "@/components/dashboard/agent-details-sheet";
 import { ServiceUnavailable } from "@/components/service-unavailable";
-import { getMessagePage } from "@/lib/agent-messages";
 import { BUILTIN_MODEL_LABEL } from "@/lib/agent-runtime/model";
 import { getUserAgent } from "@/lib/api/agents";
 import { tryApi } from "@/lib/api/client";
+import { getMessagePage } from "@/lib/api/conversation";
 import { requireApiAuth, requireUser } from "@/lib/session";
 import { listWidgets } from "@/lib/widgets/store";
 
@@ -27,7 +27,8 @@ export default async function AgentPage({ params }: Props) {
   const agent = loaded.value;
   if (!agent) notFound();
 
-  const [history, widgets] = await Promise.all([getMessagePage(user.id, agent.id), listWidgets(user.id, { agentId: agent.id })]);
+  const [history, widgets] = await Promise.all([tryApi(() => getMessagePage(auth, agent.id)), listWidgets(user.id, { agentId: agent.id })]);
+  if (!history.ok) return <ServiceUnavailable message={history.message} />;
   const identity = { name: agent.name, avatar: agent.avatar, color: agent.color };
   const modelName = BUILTIN_MODEL_LABEL;
   const panel = (
@@ -49,7 +50,7 @@ export default async function AgentPage({ params }: Props) {
           key={agent.id}
           agent={{ ...identity, id: agent.id }}
           modelName={modelName}
-          history={history}
+          history={history.value}
           widgets={widgets}
           toolbar={
             <div className="lg:hidden">

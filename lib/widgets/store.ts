@@ -3,7 +3,7 @@ import { agentTasks, db, widgets, type Widget } from "@/db";
 import type { ScheduleRule } from "@/lib/schedules/rule";
 import { readWidgetAppearance, type WidgetAppearance } from "@/lib/widgets/appearance";
 import { readBox, sizeForBox, type WidgetBox } from "@/lib/widgets/layout";
-import type { WidgetData, WidgetDesign, WidgetEditField, WidgetProposalOutcome, WidgetRecord, WidgetSize } from "@/lib/widgets/spec";
+import type { WidgetData, WidgetDesign, WidgetEditField, WidgetRecord, WidgetSize } from "@/lib/widgets/spec";
 
 type Owner = { userId: string; agentId: string };
 
@@ -231,19 +231,3 @@ export async function writeWidgetData(id: string, data: WidgetData, { isPrivate,
     .where(eq(widgets.id, id));
 }
 
-/** How each proposal on the chat's cards ended. A proposal that no longer exists was deleted or expired. */
-export async function getProposalOutcomes(ids: string[], userId: string): Promise<Map<string, WidgetProposalOutcome>> {
-  if (ids.length === 0) return new Map();
-  const rows = await db
-    .select({ id: widgets.id, status: widgets.status, chosen: widgets.chosenDesign })
-    .from(widgets)
-    .where(and(inArray(widgets.id, ids), eq(widgets.userId, userId)));
-  const found = new Map(rows.map((row) => [row.id, row]));
-  const outcomes = new Map<string, WidgetProposalOutcome>();
-  for (const id of ids) {
-    const row = found.get(id);
-    if (!row) outcomes.set(id, { status: "gone" });
-    else if (row.status === "active" || row.status === "applied") outcomes.set(id, { status: "added", chosen: row.chosen ?? 0 });
-  }
-  return outcomes;
-}

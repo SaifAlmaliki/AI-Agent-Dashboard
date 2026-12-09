@@ -1,4 +1,4 @@
-import { decryptSecret, encryptSecret } from "@/lib/agent-runtime/secrets";
+import { decryptSecret, encryptSecret } from "../secrets.ts";
 
 const APPROVAL_TTL_MS = 30 * 60 * 1000;
 
@@ -9,8 +9,10 @@ export type ApprovedAction = { id: string; userId: string; agentId: string; acti
  * Seals an action the user is being asked about. Tokens go only to the browser, never to the model, so
  * nothing in a web page or email can get one, and what runs is exactly what the card showed.
  */
-export function sealApproval(approved: ApprovedAction): string {
-  return encryptSecret(JSON.stringify({ ...approved, expiresAt: Date.now() + APPROVAL_TTL_MS }));
+export function sealApproval(approved: ApprovedAction): { token: string; expiresAt: string } {
+  const expiresAt = Date.now() + APPROVAL_TTL_MS;
+  // The card carries the same moment, so rca-api can tell an unanswered card has expired without opening the token.
+  return { token: encryptSecret(JSON.stringify({ ...approved, expiresAt })), expiresAt: new Date(expiresAt).toISOString() };
 }
 
 /** Returns undefined if the token is forged, expired, or belongs to another user or agent. */
