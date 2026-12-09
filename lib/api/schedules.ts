@@ -14,7 +14,6 @@ export type ScheduleProposalInput = Omit<Schemas["ProposeScheduleIn"], "rule" | 
 export type ScheduleAnswer = { answer: "decline" } | { answer: "confirm"; schedule: ScheduleEdits };
 export type ScheduleChange = { enabled: boolean } | ScheduleEdits;
 
-export const MISSING_SCHEDULE = "This schedule no longer exists.";
 export const INVALID_SCHEDULE_DETAILS = "Please check the schedule's details.";
 
 const asSchedule = (schedule: Schemas["ScheduleOut"]) => schedule as unknown as Schedule;

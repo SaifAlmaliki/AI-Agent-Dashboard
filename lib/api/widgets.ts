@@ -24,7 +24,6 @@ export type WidgetProposalInput = Omit<Schemas["ProposeWidgetIn"], "data" | "des
 };
 export type ScheduleChange = { rule?: ScheduleRule; timezone?: string; enabled?: boolean };
 
-export const MISSING_WIDGET = "This widget no longer exists.";
 export const INVALID_SETTINGS = "Some of those settings aren't valid.";
 export const INVALID_LAYOUT = "That layout isn't valid.";
 export const CANT_COPY = "That widget can't be copied.";

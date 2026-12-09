@@ -80,12 +80,6 @@ export const widgetAppearanceSchema = z.object({
 export type WidgetAppearance = z.infer<typeof widgetAppearanceSchema>;
 export const DEFAULT_WIDGET_APPEARANCE: WidgetAppearance = widgetAppearanceSchema.parse({});
 
-/** What a saved column holds, read leniently: anything that no longer validates falls back to the default. */
-export function readWidgetAppearance(raw: unknown): WidgetAppearance {
-  const parsed = widgetAppearanceSchema.safeParse(raw ?? {});
-  return parsed.success ? parsed.data : DEFAULT_WIDGET_APPEARANCE;
-}
-
 export const isDefaultAppearance = (appearance: WidgetAppearance) => JSON.stringify(appearance) === JSON.stringify(DEFAULT_WIDGET_APPEARANCE);
 
 export const DASHBOARD_PATTERNS = ["none", "dots", "grid"] as const;

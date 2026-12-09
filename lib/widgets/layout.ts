@@ -54,11 +54,6 @@ export function clampBox(box: WidgetBox): WidgetBox {
   return { w, h, x: Math.min(Math.max(Math.round(box.x), 0), GRID_COLS - w), y: Math.max(Math.round(box.y), 0) };
 }
 
-export function readBox(raw: unknown): WidgetBox | null {
-  const parsed = boxSchema.safeParse(raw);
-  return parsed.success ? clampBox(parsed.data) : null;
-}
-
 const overlaps = (a: WidgetBox, b: WidgetBox) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** The first free spot a box fits in, reading rows top to bottom and left to right. */

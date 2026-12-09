@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { ApiError, orFailure, type ApiAuth } from "@/lib/api/client";
+import { ApiError, type ApiAuth } from "@/lib/api/client";
 import { fetchSession, type AuthUser } from "@/lib/api/auth";
 import { signedInOrFailure } from "@/lib/api/route-session";
 import { SESSION_COOKIE } from "@/lib/auth-constants";
@@ -49,12 +49,6 @@ export const getSession = cache(async (): Promise<{ user: AuthUser } | null> => 
   if (!session || session.user.mustChangePassword) return null;
   return session;
 });
-
-/**
- * For route handlers: `getSession()`, or the ready JSON `Response` (rca-api's status, a readable `error`) when
- * rca-api can't answer. `if (session instanceof Response) return session;`, then handle `null` as signed out.
- */
-export const sessionOrFailure = () => orFailure(getSession);
 
 /**
  * The first line of a route handler that needs the signed-in user: `{ user, auth }` (the user and the bearer for rca-api),
