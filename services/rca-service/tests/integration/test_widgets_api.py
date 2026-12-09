@@ -1864,3 +1864,85 @@ async def test_update_now_and_the_sweep_for_one_widget_queue_one_update_without_
     )  # one of them queued it, the other found it taken
     assert await count(api_engine, "SELECT count(*) FROM agent_tasks") == 1
     assert [e for e in logs if e["log_level"] == "error"] == []
+
+
+async def agent_delete_in_flight(engine, agent_id: str, then):
+    """A test-owned transaction holding what an agent delete holds first (the agent row). `then`
+    gets a function that reports whether a widget row is still free for anyone else to lock."""
+
+    async def widget_is_free(widget_id: str) -> bool:
+        async with engine.connect() as probe:
+            try:
+                await probe.execute(
+                    text("SELECT 1 FROM widgets WHERE id = :i FOR UPDATE NOWAIT"),
+                    {"i": UUID(widget_id)},
+                )
+            except Exception:
+                return False
+            return True
+
+    async with engine.connect() as holder:
+        async with holder.begin():
+            await holder.execute(
+                text("SELECT 1 FROM agents WHERE id = :a FOR UPDATE"), {"a": UUID(agent_id)}
+            )
+            await then(widget_is_free)
+
+
+async def test_a_duplicate_takes_the_agent_before_any_widget(api_client, api_engine, user, agent):
+    me, headers = user
+    source = await widget(api_engine, me, agent)
+
+    async def attempt(widget_is_free):
+        request = asyncio.create_task(
+            api_client.post(
+                f"/v1/widgets/{source}/duplicate", headers=headers, json={"layout": None}
+            )
+        )
+        done, _ = await asyncio.wait({request}, timeout=1.5)
+        assert not done, "the duplicate did not wait for the agent"
+        assert await widget_is_free(source), "the duplicate locked a widget before the agent"
+        attempt.request = request
+
+    await agent_delete_in_flight(api_engine, agent, attempt)
+    assert (await asyncio.wait_for(attempt.request, timeout=10)).status_code == 201
+
+
+async def test_a_pick_takes_the_agent_before_any_widget(
+    api_client, api_engine, user, agent, dashboard
+):
+    me, headers = user
+    existing = await widget(api_engine, me, agent)
+    created = await propose(api_client, headers, agent)
+
+    async def attempt(widget_is_free):
+        request = asyncio.create_task(
+            api_client.post(f"/v1/widgets/{created}/select", headers=headers, json=pick(dashboard))
+        )
+        done, _ = await asyncio.wait({request}, timeout=1.5)
+        assert not done, "the pick did not wait for the agent"
+        assert await widget_is_free(existing), "the pick locked a widget before the agent"
+        attempt.request = request
+
+    await agent_delete_in_flight(api_engine, agent, attempt)
+    assert (await asyncio.wait_for(attempt.request, timeout=10)).status_code == 200
+
+
+async def test_applying_an_edit_takes_the_agent_before_the_widget(
+    api_client, api_engine, user, agent, dashboard
+):
+    me, headers = user
+    target = await widget(api_engine, me, agent, dashboard)
+    proposal = await edit_of(api_client, headers, agent, target, ["title"])
+
+    async def attempt(widget_is_free):
+        request = asyncio.create_task(
+            api_client.post(f"/v1/widgets/{proposal}/select", headers=headers, json=pick())
+        )
+        done, _ = await asyncio.wait({request}, timeout=1.5)
+        assert not done, "the apply did not wait for the agent"
+        assert await widget_is_free(target), "the apply locked the widget before the agent"
+        attempt.request = request
+
+    await agent_delete_in_flight(api_engine, agent, attempt)
+    assert (await asyncio.wait_for(attempt.request, timeout=10)).status_code == 200

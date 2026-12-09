@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from rca.core.auth import Principal
 from rca.core.errors import Conflict, LimitReached, NotFound, Validation
 from rca.core.ids import parse_uuid
+from rca.domains.agents import repository as agents
 from rca.domains.agents.service import owned_agent
 from rca.domains.dashboards import repository as dashboards
 from rca.domains.schedules.rule import normalize_rule
@@ -91,6 +92,9 @@ async def select_design(
         if proposal.status != "proposed":
             raise Conflict(ALREADY_PICKED, code="already_picked")
         await owned_agent(conn, principal, str(proposal.agent_id))
+        # before the widget locks of either path, the order an agent delete takes them in
+        if not await agents.hold_agent(conn, proposal.agent_id):
+            raise NotFound(DESIGNS_GONE)
         if proposal.edits_widget_id is None:
             kind, row = "added", await _add(conn, principal.sub, proposal, body, design)
         else:

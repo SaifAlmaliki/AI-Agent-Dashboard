@@ -14,6 +14,7 @@ from rca.core.auth import Principal
 from rca.core.errors import LimitReached, NotFound
 from rca.core.ids import parse_uuid
 from rca.core.sweep import Reported, claim_each
+from rca.domains.agents import repository as agents
 from rca.domains.dashboards import repository as dashboards
 from rca.domains.dashboards.service import MISSING_DASHBOARD
 from rca.domains.schedules.rule import next_run_after, rule_problem
@@ -234,6 +235,10 @@ async def duplicate_widget(
     made at once can't both take the last place."""
     found = parse_widget_id(widget_id)
     async with engine.begin() as conn:
+        # the agent before its widgets, the order an agent delete takes them in
+        original = await repository.find_widget(conn, user_id, found)
+        if original is None or not await agents.hold_agent(conn, original.agent_id):
+            raise NotFound(MISSING_WIDGET)
         source = await repository.lock_agent_widgets(conn, user_id, found)
         if source is None:
             raise NotFound(MISSING_WIDGET)
