@@ -29,8 +29,12 @@ Start the stack (Docker Desktop must be running; it needs the git-ignored CSV ex
 
 ```powershell
 scripts\dev-replay.ps1          # Windows. On Linux/macOS: cd services/rca-service; make replay
-npm run dev                     # RCA_API_URL, RCA_WS_PUBLIC_URL in .env (see .env.example)
+docker compose up -d --build web   # the app on http://127.0.0.1:3000 (infra/env/web.env from web.env.example)
 ```
+
+For development on the host instead: `docker compose stop web`, start the two containers that call the app with
+`$env:JOBS_TARGET_URL="http://host.docker.internal:3000"; docker compose up -d rca-api rca-jobs`, then `npm run dev`
+(`RCA_API_URL`, `RCA_WS_PUBLIC_URL` in `.env`, see `.env.example`). Details: [PROJECT_SETUP.md](PROJECT_SETUP.md) (3.6).
 
 Pages (sign in first, then use the sidebar group **Plant**):
 
@@ -70,7 +74,7 @@ npm install
 npm run dev
 ```
 
-Start the Docker stack, set the variables in `.env.local` (see `.env.example`) and create the first admin with
+Start the Docker stack (the `web` service runs the app; for `npm run dev` set the variables in `.env.local`, see `.env.example`) and create the first admin with
 `docker compose exec rca-api python -m rca.cli create-admin --email you@example.com --name "Your Name"` (it prints a
 password). Then open http://localhost:3000.
 

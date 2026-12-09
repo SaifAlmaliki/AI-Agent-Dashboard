@@ -1,9 +1,9 @@
 # Knowledge twin (rca-service) pilot stack. All ports bind to 127.0.0.1.
 # Setup: copy every infra/env/*.env.example to infra/env/*.env and services/rca-service/.env.example to
 # services/rca-service/.env, then replace every REPLACE_ME (scripts/dev-replay.ps1 and `make up` do the copy).
-# The Next.js app runs on the host (npm run dev) in Phase 1.
+# The Next.js app is the web service (http://127.0.0.1:3000); npm run dev on the host still works (see rca-jobs).
 #
-#   docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect rca-jobs
+#   docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect rca-jobs web
 #   docker compose --profile replay up -d --build replay      # feed the CSV export at REPLAY_SPEED
 #   docker compose --profile opcua up -d --build opcua-sim collector-opcua
 #
@@ -15,8 +15,9 @@
 #   rca-api, rca-detect, ingest-mqtt, collector-opcua, replay
 #               infra/env/api.env         blyzk_api password (the one backend login; Settings builds the URL from it)
 #               services/rca-service/.env settings, RCA_SHARED_SECRET, BUS_* (no database password, no source credentials)
-#   rca-api, rca-jobs
-#               infra/env/jobs.env        JOBS_SIGNING_SECRET and JOBS_TARGET_URL (the web app's run route; the same secret is in .env.local)
+#   rca-api, rca-jobs, web
+#               infra/env/jobs.env        JOBS_SIGNING_SECRET (signs the calls to the web app's run route, which verifies them), JOBS_TIMEOUT_SECONDS
+#   web         infra/env/web.env         OPENROUTER_*, AGENT_SECRETS_KEY, BROWSERBASE_API_KEY, COMPOSIO_API_KEY (no database login, no RCA_SHARED_SECRET)
 #   ingest-mqtt     infra/env/ingest.env      source broker login and TLS (MQTT_*)
 #   collector-opcua infra/env/collector.env   OPC UA security and account (OPCUA_*)
 #   replay          infra/env/replay.env      dev broker login for the replay (REPLAY_BROKER_*)
@@ -93,6 +94,8 @@ services:
       - services/rca-service/.env
       - infra/env/api.env
       - infra/env/jobs.env
+    environment:
+      JOBS_TARGET_URL: ${JOBS_TARGET_URL:-http://web:3000}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -142,7 +145,8 @@ services:
 
   # The background-task worker; one instance at a time (Postgres advisory lock). Every JOBS_POLL_SECONDS it ends
   # runs that died, and hands queued tasks to the web app's run route (JOBS_TARGET_URL, signed with
-  # JOBS_SIGNING_SECRET). Next.js runs on the host until the `web` service exists, hence host.docker.internal.
+  # JOBS_SIGNING_SECRET): the `web` service. For `npm run dev` on the host, stop `web` and start this and rca-api with
+  #   $env:JOBS_TARGET_URL="http://host.docker.internal:3000"; docker compose up -d rca-api rca-jobs
   rca-jobs:
     <<: *rca-service
     command: ["python", "-m", "rca.workers.jobs"]
@@ -150,11 +154,47 @@ services:
       - services/rca-service/.env
       - infra/env/api.env
       - infra/env/jobs.env
+    environment:
+      JOBS_TARGET_URL: ${JOBS_TARGET_URL:-http://web:3000}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
       migrate:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  # The Next.js app (Dockerfile.web). It talks to rca-api by service name; the browser reaches the stream through
+  # RCA_WS_PUBLIC_URL on the host port. No database login and no RCA_SHARED_SECRET: it has no database access.
+  # NEXT_PUBLIC_* are build args (baked into the browser bundle); set NEXT_PUBLIC_APP_URL in the shell or the repo-root
+  # .env before `docker compose build web` when the public URL is not http://localhost:3000.
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+    image: blyzk/web:dev
+    env_file:
+      - infra/env/web.env
+      - infra/env/jobs.env
+    environment:
+      RCA_API_URL: http://rca-api:8080
+      RCA_WS_PUBLIC_URL: ws://127.0.0.1:8080/v1/stream
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      rca-api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3000/',{redirect:'manual'}).then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     restart: unless-stopped
 
   replay:

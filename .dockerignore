@@ -1,0 +1,22 @@
+# Keeps the web image build context small and free of secrets (see Dockerfile.web).
+.git
+.cursor
+.superpowers
+node_modules
+.next
+out
+coverage
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets and local settings
+.env
+.env.*
+infra
+services
+
+# plant data extracts and docs
+nov 19 all signals
+*.csv
+docs
+**/__pycache__

@@ -28,7 +28,7 @@ replace every `REPLACE_ME`:
 | `infra/env/mosquitto.env` | `MOSQUITTO_USERNAME`, `MOSQUITTO_PASSWORD` | `mosquitto` only |
 | `infra/env/migrate.env` | `BLYZK_OWNER_PASSWORD` (`RETENTION_DAYS` only matters for a downgrade) | `migrate` only |
 | `infra/env/api.env` | `BLYZK_API_PASSWORD` | `rca-api`, `rca-jobs`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
-| `infra/env/jobs.env` | `JOBS_SIGNING_SECRET` (same value as in the web app's `.env.local`), `JOBS_TARGET_URL` (where the web app is), optional `JOBS_TIMEOUT_SECONDS`, `JOBS_POLL_SECONDS`, `JOBS_MAX_RUNNING` | `rca-api`, `rca-jobs` |
+| `infra/env/jobs.env` | `JOBS_SIGNING_SECRET` (the `web` container reads this file too; for `npm run dev` the same value goes in `.env.local`), optional `JOBS_TIMEOUT_SECONDS`, `JOBS_POLL_SECONDS`, `JOBS_MAX_RUNNING`. `JOBS_TARGET_URL` is set by `docker-compose.yml` (`http://web:3000`; override from the shell for `npm run dev`) | `rca-api`, `rca-jobs`, `web` |
 | `infra/env/ingest.env` | `MQTT_*`: source broker host, login, TLS files | `ingest-mqtt` only |
 | `infra/env/collector.env` | `OPCUA_*`: security policy, certificates, read-only account | `collector-opcua` only |
 | `infra/env/replay.env` | `REPLAY_BROKER_*`: dev broker login for the replay | `replay` only |

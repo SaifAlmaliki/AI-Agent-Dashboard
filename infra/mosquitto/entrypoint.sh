@@ -10,6 +10,8 @@ for name in MOSQUITTO_USERNAME MOSQUITTO_PASSWORD; do
   fi
 done
 
+# The container filesystem survives a restart, and mosquitto_passwd -c refuses to overwrite the old file.
+rm -f /mosquitto/passwd
 mosquitto_passwd -b -c /mosquitto/passwd "$MOSQUITTO_USERNAME" "$MOSQUITTO_PASSWORD"
 chown mosquitto:mosquitto /mosquitto/passwd
 chmod 0600 /mosquitto/passwd
