@@ -15,6 +15,7 @@ from rca.db.app_tables import users
 from rca.domains.agents import repository as agents_repository
 from rca.domains.auth import repository as auth
 from rca.domains.dashboards import repository as dashboards_repository
+from rca.domains.messages import repository as messages_repository
 from rca.domains.users import repository as users_repository
 
 pytestmark = pytest.mark.integration
@@ -62,6 +63,28 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
         c, "u1", UUID(int=1), {"name": "N", "instructions": None}
     ),
     "agents.delete_agent": lambda c: agents_repository.delete_agent(c, "u1", UUID(int=1)),
+    "messages.insert_messages": lambda c: _insert_messages(c),
+    "messages.latest_messages": lambda c: messages_repository.latest_messages(
+        c, "u1", UUID(int=1), 5, 11
+    ),
+    "messages.model_messages": lambda c: messages_repository.model_messages(c, "u1", UUID(int=1)),
+    "messages.window_touched_private_data": lambda c: (
+        messages_repository.window_touched_private_data(c, "u1", UUID(int=1))
+    ),
+    "messages.delete_messages": lambda c: messages_repository.delete_messages(c, "u1", UUID(int=1)),
+    "messages.claim_approval": lambda c: _claim_approval(c),
+    "messages.set_approval_result": lambda c: messages_repository.set_approval_result(
+        c, "u1", UUID(int=1), UUID(int=2), True, "Done."
+    ),
+    "messages.approval_answers": lambda c: messages_repository.approval_answers(
+        c, "u1", [UUID(int=2)]
+    ),
+    "messages.widget_proposal_states": lambda c: messages_repository.widget_proposal_states(
+        c, "u1", [UUID(int=2)]
+    ),
+    "messages.schedule_states": lambda c: messages_repository.schedule_states(
+        c, "u1", [UUID(int=2)]
+    ),
     "dashboards.list_dashboards": lambda c: dashboards_repository.list_dashboards(c, "u1"),
     "dashboards.insert_dashboard": lambda c: _insert_dashboard(c),
     "dashboards.set_appearance": lambda c: dashboards_repository.set_appearance(
@@ -80,6 +103,32 @@ async def _insert_agent(conn: AsyncConnection) -> None:
     await agents_repository.insert_agent(
         conn, "smoke-agent-owner", name="N", avatar="bot", color="blue", instructions=None
     )
+
+
+async def _smoke_agent(conn: AsyncConnection) -> UUID:
+    """An agent of a throwaway user, rolled back with the rest."""
+    await conn.execute(
+        insert(users).values(id="smoke-chat", name="S", email="sc@example.com", password_hash="x")
+    )
+    row = await agents_repository.insert_agent(
+        conn, "smoke-chat", name="N", avatar="bot", color="blue", instructions=None
+    )
+    return row.id
+
+
+async def _insert_messages(conn: AsyncConnection) -> None:
+    agent_id = await _smoke_agent(conn)
+    await messages_repository.insert_messages(
+        conn,
+        "smoke-chat",
+        agent_id,
+        [{"role": "user", "content": "hi", "cards": [], "logins": [], "steps": []}],
+    )
+
+
+async def _claim_approval(conn: AsyncConnection) -> None:
+    agent_id = await _smoke_agent(conn)
+    await messages_repository.claim_approval(conn, "smoke-chat", agent_id, UUID(int=2), "approved")
 
 
 async def _insert_dashboard(conn: AsyncConnection) -> None:

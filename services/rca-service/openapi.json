@@ -306,6 +306,164 @@
         "title": "AnomalyMessage",
         "type": "object"
       },
+      "AppApproval": {
+        "additionalProperties": true,
+        "description": "`token` is sealed in the web app and goes only to the browser; `expiresAt` (ISO) says when\nan unanswered card stops being usable.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "app": {
+            "title": "App",
+            "type": "string"
+          },
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/LabelValue"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "app",
+          "action",
+          "slug",
+          "reason",
+          "fields",
+          "token",
+          "expiresAt"
+        ],
+        "title": "AppApproval",
+        "type": "object"
+      },
+      "ApprovalCard": {
+        "additionalProperties": true,
+        "properties": {
+          "approval": {
+            "$ref": "#/components/schemas/AppApproval"
+          },
+          "kind": {
+            "const": "approval",
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "approved": "#/components/schemas/ApprovedOutcome",
+                    "declined": "#/components/schemas/DeclinedOutcome",
+                    "expired": "#/components/schemas/ExpiredOutcome"
+                  },
+                  "propertyName": "status"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ApprovedOutcome"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DeclinedOutcome"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExpiredOutcome"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          }
+        },
+        "required": [
+          "kind",
+          "approval"
+        ],
+        "title": "ApprovalCard",
+        "type": "object"
+      },
+      "ApprovalResultIn": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ],
+        "title": "ApprovalResultIn",
+        "type": "object"
+      },
+      "ApprovedOutcome": {
+        "additionalProperties": true,
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ok"
+          },
+          "status": {
+            "const": "approved",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "ok",
+          "message"
+        ],
+        "title": "ApprovedOutcome",
+        "type": "object"
+      },
       "AssetOverview": {
         "properties": {
           "area_code": {
@@ -378,6 +536,53 @@
           "next"
         ],
         "title": "ChangePasswordIn",
+        "type": "object"
+      },
+      "ClaimIn": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "approved",
+              "declined"
+            ],
+            "title": "Decision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "ClaimIn",
+        "type": "object"
+      },
+      "ConnectCard": {
+        "additionalProperties": true,
+        "properties": {
+          "app": {
+            "title": "App",
+            "type": "string"
+          },
+          "kind": {
+            "const": "connect",
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reconnect": {
+            "title": "Reconnect",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "app",
+          "reason",
+          "reconnect"
+        ],
+        "title": "ConnectCard",
         "type": "object"
       },
       "CreateAgentIn": {
@@ -483,6 +688,29 @@
           "password"
         ],
         "title": "CreateUserIn",
+        "type": "object"
+      },
+      "DailyRule": {
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "const": "daily",
+            "title": "Kind",
+            "type": "string"
+          },
+          "times": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Times",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "times"
+        ],
+        "title": "DailyRule",
         "type": "object"
       },
       "DashboardAppearance": {
@@ -593,6 +821,21 @@
         "title": "DashboardOut",
         "type": "object"
       },
+      "DeclinedOutcome": {
+        "additionalProperties": true,
+        "properties": {
+          "status": {
+            "const": "declined",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "DeclinedOutcome",
+        "type": "object"
+      },
       "DisableIn": {
         "properties": {
           "intent": {
@@ -623,6 +866,63 @@
           "reason"
         ],
         "title": "DismissRequest",
+        "type": "object"
+      },
+      "ExpiredOutcome": {
+        "additionalProperties": true,
+        "properties": {
+          "status": {
+            "const": "expired",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ExpiredOutcome",
+        "type": "object"
+      },
+      "FieldsBlock": {
+        "additionalProperties": true,
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/LabelValue"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "kind": {
+            "const": "fields",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "fields"
+        ],
+        "title": "FieldsBlock",
+        "type": "object"
+      },
+      "FixedArgument": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "FixedArgument",
         "type": "object"
       },
       "GeneratedPassword": {
@@ -962,6 +1262,26 @@
         "title": "IncidentMessage",
         "type": "object"
       },
+      "IntervalRule": {
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "const": "interval",
+            "title": "Kind",
+            "type": "string"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "minutes"
+        ],
+        "title": "IntervalRule",
+        "type": "object"
+      },
       "JournalAlarm": {
         "properties": {
           "alert_number": {
@@ -1058,6 +1378,25 @@
         "title": "JournalAlarm",
         "type": "object"
       },
+      "LabelValue": {
+        "additionalProperties": true,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "LabelValue",
+        "type": "object"
+      },
       "LaggedMessage": {
         "properties": {
           "dropped": {
@@ -1076,6 +1415,377 @@
           "dropped"
         ],
         "title": "LaggedMessage",
+        "type": "object"
+      },
+      "ListBlock": {
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "const": "list",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "items"
+        ],
+        "title": "ListBlock",
+        "type": "object"
+      },
+      "ListItem": {
+        "additionalProperties": true,
+        "properties": {
+          "meta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "title",
+          "subtitle",
+          "meta",
+          "url",
+          "ref"
+        ],
+        "title": "ListItem",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "reason"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "MessageIn": {
+        "description": "One message to save. The work log stays on the server: it is never returned in a page.",
+        "properties": {
+          "attachments": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "cards": {
+            "default": [],
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "approval": "#/components/schemas/ApprovalCard",
+                  "connect": "#/components/schemas/ConnectCard",
+                  "result": "#/components/schemas/ResultChatCard",
+                  "schedule": "#/components/schemas/ScheduleCard",
+                  "widget_designs": "#/components/schemas/WidgetDesignsCard",
+                  "widget_offer": "#/components/schemas/WidgetOfferCard"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ConnectCard"
+                },
+                {
+                  "$ref": "#/components/schemas/ApprovalCard"
+                },
+                {
+                  "$ref": "#/components/schemas/ResultChatCard"
+                },
+                {
+                  "$ref": "#/components/schemas/WidgetOfferCard"
+                },
+                {
+                  "$ref": "#/components/schemas/WidgetDesignsCard"
+                },
+                {
+                  "$ref": "#/components/schemas/ScheduleCard"
+                }
+              ]
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "content": {
+            "maxLength": 1000000,
+            "title": "Content",
+            "type": "string"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display"
+          },
+          "failed": {
+            "default": false,
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "logins": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LoginRequest"
+            },
+            "title": "Logins",
+            "type": "array"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "agent"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "steps": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "touchedPrivateData": {
+            "default": false,
+            "title": "Touchedprivatedata",
+            "type": "boolean"
+          },
+          "workLog": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worklog"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "MessageIn",
+        "type": "object"
+      },
+      "MessagePage": {
+        "description": "Oldest first. `nextCursor` fetches the messages before these; null at the start.",
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/MessageView"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "required": [
+          "messages",
+          "nextCursor"
+        ],
+        "title": "MessagePage",
+        "type": "object"
+      },
+      "MessageView": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "cards": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "approval": "#/components/schemas/ApprovalCard",
+                  "connect": "#/components/schemas/ConnectCard",
+                  "result": "#/components/schemas/ResultChatCard",
+                  "schedule": "#/components/schemas/ScheduleCard",
+                  "widget_designs": "#/components/schemas/WidgetDesignsCard",
+                  "widget_offer": "#/components/schemas/WidgetOfferCard"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ConnectCard"
+                },
+                {
+                  "$ref": "#/components/schemas/ApprovalCard"
+                },
+                {
+                  "$ref": "#/components/schemas/ResultChatCard"
+                },
+                {
+                  "$ref": "#/components/schemas/WidgetOfferCard"
+                },
+                {
+                  "$ref": "#/components/schemas/WidgetDesignsCard"
+                },
+                {
+                  "$ref": "#/components/schemas/ScheduleCard"
+                }
+              ]
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "logins": {
+            "items": {
+              "$ref": "#/components/schemas/LoginRequest"
+            },
+            "title": "Logins",
+            "type": "array"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "agent"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "content",
+          "attachments",
+          "steps",
+          "logins",
+          "cards",
+          "failed"
+        ],
+        "title": "MessageView",
+        "type": "object"
+      },
+      "MessagesDeleted": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "MessagesDeleted",
         "type": "object"
       },
       "Meta": {
@@ -1213,6 +1923,172 @@
         "title": "ModeMessage",
         "type": "object"
       },
+      "ModelContext": {
+        "description": "The latest non-failed messages, newest first, and whether a reply still in the model's\nview read private data.",
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ModelRow"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "priorPrivateData": {
+            "title": "Priorprivatedata",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "messages",
+          "priorPrivateData"
+        ],
+        "title": "ModelContext",
+        "type": "object"
+      },
+      "ModelRow": {
+        "description": "`logins` and `cards` say whether the reply stopped to wait for the user, which decides\nwhether its work log is passed on.",
+        "properties": {
+          "attachments": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "cards": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "approval": "#/components/schemas/ApprovalCard",
+                  "connect": "#/components/schemas/ConnectCard",
+                  "result": "#/components/schemas/ResultChatCard",
+                  "schedule": "#/components/schemas/ScheduleCard",
+                  "widget_designs": "#/components/schemas/WidgetDesignsCard",
+                  "widget_offer": "#/components/schemas/WidgetOfferCard"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ConnectCard"
+                },
+                {
+                  "$ref": "#/components/schemas/ApprovalCard"
+                },
+                {
+                  "$ref": "#/components/schemas/ResultChatCard"
+                },
+                {
+                  "$ref": "#/components/schemas/WidgetOfferCard"
+                },
+                {
+                  "$ref": "#/components/schemas/WidgetDesignsCard"
+                },
+                {
+                  "$ref": "#/components/schemas/ScheduleCard"
+                }
+              ]
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "logins": {
+            "items": {
+              "$ref": "#/components/schemas/LoginRequest"
+            },
+            "title": "Logins",
+            "type": "array"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "agent"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "workLog": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worklog"
+          }
+        },
+        "required": [
+          "role",
+          "content",
+          "attachments",
+          "logins",
+          "cards",
+          "workLog",
+          "failed"
+        ],
+        "title": "ModelRow",
+        "type": "object"
+      },
+      "MonthlyRule": {
+        "additionalProperties": true,
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "monthly",
+            "title": "Kind",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "day",
+          "time"
+        ],
+        "title": "MonthlyRule",
+        "type": "object"
+      },
+      "OnceRule": {
+        "additionalProperties": true,
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "kind": {
+            "const": "once",
+            "title": "Kind",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "date",
+          "time"
+        ],
+        "title": "OnceRule",
+        "type": "object"
+      },
       "Ready": {
         "properties": {
           "bus": {
@@ -1251,6 +2127,364 @@
         "title": "ResetPasswordIn",
         "type": "object"
       },
+      "ResultCard": {
+        "additionalProperties": true,
+        "properties": {
+          "app": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App"
+          },
+          "blocks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "fields": "#/components/schemas/FieldsBlock",
+                  "list": "#/components/schemas/ListBlock",
+                  "table": "#/components/schemas/TableBlock",
+                  "text": "#/components/schemas/TextBlock"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ListBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/FieldsBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TextBlock"
+                }
+              ]
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "summary",
+          "app",
+          "blocks"
+        ],
+        "title": "ResultCard",
+        "type": "object"
+      },
+      "ResultChatCard": {
+        "additionalProperties": true,
+        "properties": {
+          "card": {
+            "$ref": "#/components/schemas/ResultCard"
+          },
+          "kind": {
+            "const": "result",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "card"
+        ],
+        "title": "ResultChatCard",
+        "type": "object"
+      },
+      "SaveMessagesIn": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MessageIn"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SaveMessagesIn",
+        "type": "object"
+      },
+      "ScheduleAction": {
+        "additionalProperties": true,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "fixed": {
+            "items": {
+              "$ref": "#/components/schemas/FixedArgument"
+            },
+            "title": "Fixed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "fixed"
+        ],
+        "title": "ScheduleAction",
+        "type": "object"
+      },
+      "ScheduleCard": {
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "const": "schedule",
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "confirmed": "#/components/schemas/ScheduleConfirmed",
+                    "declined": "#/components/schemas/ScheduleDeclined",
+                    "gone": "#/components/schemas/ScheduleGone"
+                  },
+                  "propertyName": "status"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScheduleConfirmed"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScheduleDeclined"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScheduleGone"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/ScheduleProposal"
+          }
+        },
+        "required": [
+          "kind",
+          "proposal"
+        ],
+        "title": "ScheduleCard",
+        "type": "object"
+      },
+      "ScheduleConfirmed": {
+        "additionalProperties": true,
+        "properties": {
+          "status": {
+            "const": "confirmed",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ScheduleConfirmed",
+        "type": "object"
+      },
+      "ScheduleDeclined": {
+        "additionalProperties": true,
+        "properties": {
+          "status": {
+            "const": "declined",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ScheduleDeclined",
+        "type": "object"
+      },
+      "ScheduleGone": {
+        "additionalProperties": true,
+        "properties": {
+          "status": {
+            "const": "gone",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ScheduleGone",
+        "type": "object"
+      },
+      "SchedulePermissions": {
+        "additionalProperties": true,
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "browser": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser"
+          }
+        },
+        "required": [
+          "actions",
+          "browser"
+        ],
+        "title": "SchedulePermissions",
+        "type": "object"
+      },
+      "ScheduleProposal": {
+        "additionalProperties": true,
+        "description": "`permissions` is missing on cards saved before schedules could hold them.",
+        "properties": {
+          "brief": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brief"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "permissions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchedulePermissions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replaces": {
+            "title": "Replaces",
+            "type": "boolean"
+          },
+          "rule": {
+            "discriminator": {
+              "mapping": {
+                "daily": "#/components/schemas/DailyRule",
+                "interval": "#/components/schemas/IntervalRule",
+                "monthly": "#/components/schemas/MonthlyRule",
+                "once": "#/components/schemas/OnceRule",
+                "weekly": "#/components/schemas/WeeklyRule"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OnceRule"
+              },
+              {
+                "$ref": "#/components/schemas/IntervalRule"
+              },
+              {
+                "$ref": "#/components/schemas/DailyRule"
+              },
+              {
+                "$ref": "#/components/schemas/WeeklyRule"
+              },
+              {
+                "$ref": "#/components/schemas/MonthlyRule"
+              }
+            ],
+            "title": "Rule"
+          },
+          "target": {
+            "enum": [
+              "task",
+              "widget"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "useBrowser": {
+            "title": "Usebrowser",
+            "type": "boolean"
+          },
+          "widgetId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgetid"
+          }
+        },
+        "required": [
+          "id",
+          "target",
+          "title",
+          "brief",
+          "rule",
+          "timezone",
+          "useBrowser",
+          "widgetId",
+          "replaces"
+        ],
+        "title": "ScheduleProposal",
+        "type": "object"
+      },
       "Series": {
         "properties": {
           "points": {
@@ -1287,6 +2521,32 @@
           "points"
         ],
         "title": "Series",
+        "type": "object"
+      },
+      "SeriesPoint": {
+        "additionalProperties": true,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "SeriesPoint",
         "type": "object"
       },
       "SessionOut": {
@@ -1812,6 +3072,40 @@
           }
         ]
       },
+      "TableBlock": {
+        "additionalProperties": true,
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "kind": {
+            "const": "table",
+            "title": "Kind",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "columns",
+          "rows"
+        ],
+        "title": "TableBlock",
+        "type": "object"
+      },
       "TagInfo": {
         "properties": {
           "asset_path": {
@@ -1993,6 +3287,26 @@
           "items"
         ],
         "title": "TagsMessage",
+        "type": "object"
+      },
+      "TextBlock": {
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "const": "text",
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "TextBlock",
         "type": "object"
       },
       "ThemeBackground": {
@@ -2384,6 +3698,829 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "WeeklyRule": {
+        "additionalProperties": true,
+        "properties": {
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "kind": {
+            "const": "weekly",
+            "title": "Kind",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "days",
+          "time"
+        ],
+        "title": "WeeklyRule",
+        "type": "object"
+      },
+      "WidgetAdded": {
+        "additionalProperties": true,
+        "properties": {
+          "chosen": {
+            "title": "Chosen",
+            "type": "integer"
+          },
+          "status": {
+            "const": "added",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "chosen"
+        ],
+        "title": "WidgetAdded",
+        "type": "object"
+      },
+      "WidgetData": {
+        "additionalProperties": true,
+        "properties": {
+          "goals": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WidgetGoal"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goals"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WidgetFigure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WidgetProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "series": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WidgetSeries"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stats": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetFigure"
+            },
+            "title": "Stats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "headline",
+          "stats",
+          "series",
+          "items",
+          "parts",
+          "progress",
+          "note"
+        ],
+        "title": "WidgetData",
+        "type": "object"
+      },
+      "WidgetDesign": {
+        "additionalProperties": true,
+        "description": "`form`, `style` and `illustration` are missing on designs saved before they existed, which\nmay also still hold `layouts` and `medium` (kept as extra fields).",
+        "properties": {
+          "form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "illustration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Illustration"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pattern": {
+            "title": "Pattern",
+            "type": "string"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style"
+          },
+          "theme": {
+            "title": "Theme",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "theme",
+          "icon",
+          "logo",
+          "pattern"
+        ],
+        "title": "WidgetDesign",
+        "type": "object"
+      },
+      "WidgetDesignsCard": {
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "const": "widget_designs",
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "added": "#/components/schemas/WidgetAdded",
+                    "gone": "#/components/schemas/WidgetGone"
+                  },
+                  "propertyName": "status"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WidgetAdded"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WidgetGone"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/WidgetProposal"
+          }
+        },
+        "required": [
+          "kind",
+          "proposal"
+        ],
+        "title": "WidgetDesignsCard",
+        "type": "object"
+      },
+      "WidgetEdit": {
+        "additionalProperties": true,
+        "properties": {
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "widgetId": {
+            "title": "Widgetid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "widgetId",
+          "changes"
+        ],
+        "title": "WidgetEdit",
+        "type": "object"
+      },
+      "WidgetFigure": {
+        "additionalProperties": true,
+        "properties": {
+          "delta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sentiment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sentiment"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "delta",
+          "direction",
+          "sentiment"
+        ],
+        "title": "WidgetFigure",
+        "type": "object"
+      },
+      "WidgetGoal": {
+        "additionalProperties": true,
+        "properties": {
+          "display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Max"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "max",
+          "display",
+          "icon"
+        ],
+        "title": "WidgetGoal",
+        "type": "object"
+      },
+      "WidgetGone": {
+        "additionalProperties": true,
+        "properties": {
+          "status": {
+            "const": "gone",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "WidgetGone",
+        "type": "object"
+      },
+      "WidgetItem": {
+        "additionalProperties": true,
+        "description": "Everything after `icon` is missing on items saved before it existed.",
+        "properties": {
+          "delta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "done": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          },
+          "sentiment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sentiment"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trend": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trend"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "title",
+          "subtitle",
+          "meta",
+          "url",
+          "icon"
+        ],
+        "title": "WidgetItem",
+        "type": "object"
+      },
+      "WidgetOfferCard": {
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "const": "widget_offer",
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "reason"
+        ],
+        "title": "WidgetOfferCard",
+        "type": "object"
+      },
+      "WidgetPart": {
+        "additionalProperties": true,
+        "properties": {
+          "display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "display"
+        ],
+        "title": "WidgetPart",
+        "type": "object"
+      },
+      "WidgetProgress": {
+        "additionalProperties": true,
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Max"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "max",
+          "caption"
+        ],
+        "title": "WidgetProgress",
+        "type": "object"
+      },
+      "WidgetProposal": {
+        "additionalProperties": true,
+        "description": "`cadence` is only on cards saved before schedules were rules.",
+        "properties": {
+          "cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cadence"
+          },
+          "data": {
+            "$ref": "#/components/schemas/WidgetData"
+          },
+          "designs": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetDesign"
+            },
+            "title": "Designs",
+            "type": "array"
+          },
+          "edit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WidgetEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "daily": "#/components/schemas/DailyRule",
+                    "interval": "#/components/schemas/IntervalRule",
+                    "monthly": "#/components/schemas/MonthlyRule",
+                    "once": "#/components/schemas/OnceRule",
+                    "weekly": "#/components/schemas/WeeklyRule"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnceRule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/IntervalRule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyRule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WeeklyRule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MonthlyRule"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "subtitle",
+          "data",
+          "designs",
+          "schedule"
+        ],
+        "title": "WidgetProposal",
+        "type": "object"
+      },
+      "WidgetSeries": {
+        "additionalProperties": true,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "points"
+        ],
+        "title": "WidgetSeries",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -2633,6 +4770,364 @@
         "summary": "Update Agent",
         "tags": [
           "agents"
+        ]
+      }
+    },
+    "/v1/agents/{id}/approvals/{cardId}/claim": {
+      "post": {
+        "description": "Takes the one answer an approval card gets; nothing may run unless this succeeds.",
+        "operationId": "claim_approval_v1_agents__id__approvals__cardId__claim_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cardId",
+            "required": true,
+            "schema": {
+              "title": "Cardid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours, or no such approval"
+          },
+          "409": {
+            "description": "Already answered"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Claim Approval",
+        "tags": [
+          "messages"
+        ]
+      }
+    },
+    "/v1/agents/{id}/approvals/{cardId}/result": {
+      "post": {
+        "operationId": "record_approval_result_v1_agents__id__approvals__cardId__result_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cardId",
+            "required": true,
+            "schema": {
+              "title": "Cardid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalResultIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours, or no such approval"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Record Approval Result",
+        "tags": [
+          "messages"
+        ]
+      }
+    },
+    "/v1/agents/{id}/messages": {
+      "delete": {
+        "description": "Starts a new conversation. Approval records stay, so a sealed token can't be used twice.",
+        "operationId": "clear_messages_v1_agents__id__messages_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagesDeleted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Clear Messages",
+        "tags": [
+          "messages"
+        ]
+      },
+      "get": {
+        "description": "The latest messages, oldest first, or the ones before the `before` cursor.",
+        "operationId": "get_messages_v1_agents__id__messages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Messages",
+        "tags": [
+          "messages"
+        ]
+      },
+      "post": {
+        "operationId": "save_messages_v1_agents__id__messages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMessagesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Messages",
+        "tags": [
+          "messages"
+        ]
+      }
+    },
+    "/v1/agents/{id}/model-context": {
+      "get": {
+        "operationId": "get_model_context_v1_agents__id__model_context_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelContext"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Model Context",
+        "tags": [
+          "messages"
         ]
       }
     },
