@@ -34,6 +34,7 @@ from rca.domains.auth import router as auth_router
 from rca.domains.auth.service import AuthPrincipalSource
 from rca.domains.dashboards import router as dashboards_router
 from rca.domains.messages import router as messages_router
+from rca.domains.usage import router as usage_router
 from rca.domains.users import router as users_router
 from rca.ingest.bus import bus_subscribe
 from rca.ingest.derived import DerivedStore
@@ -154,6 +155,7 @@ def create_app(
     app.include_router(dashboards_router.router, prefix="/v1")
     app.include_router(agents_router.router, prefix="/v1")
     app.include_router(messages_router.router, prefix="/v1")
+    app.include_router(usage_router.router, prefix="/v1")
     if twin:
         app.include_router(stream.router, prefix="/v1")
         for router in (meta, assets, tags, series, alarms, stops, incidents, anomalies):

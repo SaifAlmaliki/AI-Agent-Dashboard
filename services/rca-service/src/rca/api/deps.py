@@ -10,7 +10,13 @@ from starlette.requests import HTTPConnection
 from rca.core.auth import AUDIENCE, AuthError, Principal, unverified_audience, verify_token
 from rca.core.clock import SourceClock
 from rca.core.db import ping_engine
-from rca.core.errors import Forbidden, PasswordChangeRequired, Unauthorized, Unavailable
+from rca.core.errors import (
+    NO_ACCESS,
+    Forbidden,
+    PasswordChangeRequired,
+    Unauthorized,
+    Unavailable,
+)
 from rca.core.permissions import Permission
 from rca.core.security import RUN_AUDIENCE, RunClaims, verify_run_token
 from rca.core.settings import Settings
@@ -24,7 +30,6 @@ from rca.workers.bus_consumer import BusConsumer
 _bearer = HTTPBearer(auto_error=False, description="HS256 JWT signed by the Next.js app")
 
 SIGN_IN_AGAIN = "Please sign in again."
-NO_ACCESS = "You don't have access to this."
 # What the legacy stream JWT may do: the plant routes it was made for (removed in Task 17)
 LEGACY_STREAM_PERMISSIONS = frozenset(
     {Permission.PLANT_READ, Permission.INCIDENTS_READ, Permission.INCIDENTS_DISMISS}

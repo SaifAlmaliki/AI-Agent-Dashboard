@@ -16,6 +16,7 @@ from rca.domains.agents import repository as agents_repository
 from rca.domains.auth import repository as auth
 from rca.domains.dashboards import repository as dashboards_repository
 from rca.domains.messages import repository as messages_repository
+from rca.domains.usage import repository as usage_repository
 from rca.domains.users import repository as users_repository
 
 pytestmark = pytest.mark.integration
@@ -90,7 +91,16 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "dashboards.set_appearance": lambda c: dashboards_repository.set_appearance(
         c, "u1", UUID(int=1), {"pattern": "dots"}
     ),
+    "usage.insert_usage": lambda c: _insert_usage(c),
+    "usage.totals": lambda c: usage_repository.totals(c, "u1", _START),
+    "usage.tokens_per_day": lambda c: usage_repository.tokens_per_day(c, "u1", _START),
+    "usage.by_agent": lambda c: usage_repository.by_agent(c, "u1", _START),
+    "usage.by_model": lambda c: usage_repository.by_model(c, "u1", _START),
+    "usage.by_source": lambda c: usage_repository.by_source(c, "u1", _START),
+    "usage.by_kind": lambda c: usage_repository.by_kind(c, "u1", _START),
+    "usage.activity": lambda c: usage_repository.activity(c, "u1", _START),
 }
+_START = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 async def _insert_agent(conn: AsyncConnection) -> None:
@@ -138,6 +148,30 @@ async def _insert_dashboard(conn: AsyncConnection) -> None:
     )
     await dashboards_repository.insert_dashboard(
         conn, "smoke-owner", name="N", icon="bot", color="blue", template="blank"
+    )
+
+
+async def _insert_usage(conn: AsyncConnection) -> None:
+    """The usage needs an owner: a throwaway user, rolled back with the rest."""
+    await conn.execute(
+        insert(users).values(id="smoke-usage", name="S", email="su@example.com", password_hash="x")
+    )
+    entry = {
+        "kind": "agent",
+        "model": "m",
+        "requests": 1,
+        "input_tokens": 2,
+        "output_tokens": 3,
+        "cached_tokens": 0,
+        "reasoning_tokens": 0,
+    }
+    await usage_repository.insert_usage(
+        conn,
+        "smoke-usage",
+        run_id=UUID(int=3),
+        agent_id=UUID(int=1),
+        source="chat",
+        entries=[entry],
     )
 
 

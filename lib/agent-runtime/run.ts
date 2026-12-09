@@ -15,7 +15,7 @@ import { listActiveSchedules } from "@/lib/schedules/store";
 import { userModelParts, type PreparedAttachment } from "@/lib/chat-files";
 import { fittingForms, resolveWidgetForm, type WidgetRecord } from "@/lib/widgets/spec";
 import { createUsageMeter, type UsageSource } from "@/lib/usage/meter";
-import { recordUsage } from "@/lib/usage/store";
+import { recordUsage } from "@/lib/api/usage";
 import { listWidgets } from "@/lib/widgets/store";
 
 // Traces hold conversation text, which shouldn't be stored with OpenAI.
@@ -81,7 +81,7 @@ export async function* streamAgentReply(
   // Every model call in the run is counted and saved as the run ends, however it ends.
   const usage = createUsageMeter();
   const agentUsage = { kind: "agent", model: modelName } as const;
-  const runRecord = { runId: randomUUID(), userId: agent.userId, agentId: agent.id, source: options.source ?? (options.mode === "chat" ? "chat" : "task") } as const;
+  const runRecord = { runId: randomUUID(), agentId: agent.id, source: options.source ?? (options.mode === "chat" ? "chat" : "task") } as const;
   const savedLoginHosts = options.useBrowser && isBrowserAvailable() ? await getSavedLoginHosts(agent.id) : [];
   const widgets = options.mode === "chat" ? await listWidgets(agent.userId, { agentId: agent.id }) : [];
   const schedules = options.mode === "chat" ? await listActiveSchedules(agent.userId, agent.id) : [];
@@ -192,6 +192,6 @@ export async function* streamAgentReply(
     usage.addRun(runUsage?.(), agentUsage);
     // Closing the browser reports its model's tokens, so this comes before saving.
     await toolset.close();
-    await recordUsage(runRecord, usage.entries());
+    await recordUsage(options.auth, runRecord, usage.entries());
   }
 }

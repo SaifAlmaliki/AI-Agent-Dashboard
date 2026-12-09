@@ -2,7 +2,7 @@ import Link from "next/link";
 import { UsageChart } from "@/components/settings/usage-chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatTokens } from "@/lib/usage/format";
-import { USAGE_RANGES, type UsageReport } from "@/lib/usage/store";
+import { USAGE_RANGES, type UsageReport } from "@/lib/usage/report";
 import { cn } from "@/lib/utils";
 
 const SOURCE_LABELS: Record<string, string> = {

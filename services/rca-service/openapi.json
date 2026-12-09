@@ -104,6 +104,42 @@
         "title": "AgentOut",
         "type": "object"
       },
+      "AgentUsage": {
+        "properties": {
+          "agentId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agentid"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "totalTokens": {
+            "title": "Totaltokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agentId",
+          "name",
+          "totalTokens",
+          "runs"
+        ],
+        "title": "AgentUsage",
+        "type": "object"
+      },
       "AlarmEvent": {
         "properties": {
           "alert_number": {
@@ -711,6 +747,24 @@
           "times"
         ],
         "title": "DailyRule",
+        "type": "object"
+      },
+      "DailyUsage": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "tokens"
+        ],
+        "title": "DailyUsage",
         "type": "object"
       },
       "DashboardAppearance": {
@@ -1376,6 +1430,29 @@
           "ignore_reason"
         ],
         "title": "JournalAlarm",
+        "type": "object"
+      },
+      "KindUsage": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "totalTokens": {
+            "title": "Totaltokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "totalTokens",
+          "requests"
+        ],
+        "title": "KindUsage",
         "type": "object"
       },
       "LabelValue": {
@@ -2047,6 +2124,39 @@
         "title": "ModelRow",
         "type": "object"
       },
+      "ModelUsage": {
+        "properties": {
+          "inputTokens": {
+            "title": "Inputtokens",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "outputTokens": {
+            "title": "Outputtokens",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "totalTokens": {
+            "title": "Totaltokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "inputTokens",
+          "outputTokens",
+          "totalTokens",
+          "requests"
+        ],
+        "title": "ModelUsage",
+        "type": "object"
+      },
       "MonthlyRule": {
         "additionalProperties": true,
         "properties": {
@@ -2697,6 +2807,29 @@
           "color"
         ],
         "title": "SolidBackground",
+        "type": "object"
+      },
+      "SourceUsage": {
+        "properties": {
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "totalTokens": {
+            "title": "Totaltokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "totalTokens",
+          "runs"
+        ],
+        "title": "SourceUsage",
         "type": "object"
       },
       "StackerAlarmCount": {
@@ -3536,6 +3669,261 @@
           }
         },
         "title": "UpdateAgentIn",
+        "type": "object"
+      },
+      "UsageActivity": {
+        "properties": {
+          "activeSchedules": {
+            "title": "Activeschedules",
+            "type": "integer"
+          },
+          "activeWidgets": {
+            "title": "Activewidgets",
+            "type": "integer"
+          },
+          "agents": {
+            "title": "Agents",
+            "type": "integer"
+          },
+          "backgroundRuns": {
+            "title": "Backgroundruns",
+            "type": "integer"
+          },
+          "failedRuns": {
+            "title": "Failedruns",
+            "type": "integer"
+          },
+          "messagesSent": {
+            "title": "Messagessent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "messagesSent",
+          "backgroundRuns",
+          "failedRuns",
+          "agents",
+          "activeWidgets",
+          "activeSchedules"
+        ],
+        "title": "UsageActivity",
+        "type": "object"
+      },
+      "UsageEntryIn": {
+        "description": "What one kind of model call used in a run, summed per model.",
+        "properties": {
+          "cachedTokens": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Cachedtokens",
+            "type": "integer"
+          },
+          "inputTokens": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Inputtokens",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "agent",
+              "browser",
+              "web_search"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "outputTokens": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Outputtokens",
+            "type": "integer"
+          },
+          "reasoningTokens": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Reasoningtokens",
+            "type": "integer"
+          },
+          "requests": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "model",
+          "requests",
+          "inputTokens",
+          "outputTokens",
+          "cachedTokens",
+          "reasoningTokens"
+        ],
+        "title": "UsageEntryIn",
+        "type": "object"
+      },
+      "UsageIn": {
+        "properties": {
+          "agentId": {
+            "format": "uuid",
+            "title": "Agentid",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/UsageEntryIn"
+            },
+            "maxItems": 50,
+            "title": "Entries",
+            "type": "array"
+          },
+          "runId": {
+            "format": "uuid",
+            "title": "Runid",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "chat",
+              "task",
+              "widget",
+              "schedule"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "agentId",
+          "source",
+          "entries"
+        ],
+        "title": "UsageIn",
+        "type": "object"
+      },
+      "UsageReport": {
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/UsageActivity"
+          },
+          "byAgent": {
+            "items": {
+              "$ref": "#/components/schemas/AgentUsage"
+            },
+            "title": "Byagent",
+            "type": "array"
+          },
+          "byKind": {
+            "items": {
+              "$ref": "#/components/schemas/KindUsage"
+            },
+            "title": "Bykind",
+            "type": "array"
+          },
+          "byModel": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "title": "Bymodel",
+            "type": "array"
+          },
+          "bySource": {
+            "items": {
+              "$ref": "#/components/schemas/SourceUsage"
+            },
+            "title": "Bysource",
+            "type": "array"
+          },
+          "daily": {
+            "description": "One entry per UTC day, oldest first, no gaps",
+            "items": {
+              "$ref": "#/components/schemas/DailyUsage"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "days": {
+            "enum": [
+              7,
+              30,
+              90
+            ],
+            "title": "Days",
+            "type": "integer"
+          },
+          "from": {
+            "description": "First day in the range, YYYY-MM-DD in UTC",
+            "title": "From",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotals"
+          }
+        },
+        "required": [
+          "days",
+          "from",
+          "totals",
+          "daily",
+          "byAgent",
+          "byModel",
+          "bySource",
+          "byKind",
+          "activity"
+        ],
+        "title": "UsageReport",
+        "type": "object"
+      },
+      "UsageTotals": {
+        "properties": {
+          "cachedTokens": {
+            "title": "Cachedtokens",
+            "type": "integer"
+          },
+          "inputTokens": {
+            "title": "Inputtokens",
+            "type": "integer"
+          },
+          "outputTokens": {
+            "title": "Outputtokens",
+            "type": "integer"
+          },
+          "reasoningTokens": {
+            "title": "Reasoningtokens",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "totalTokens": {
+            "title": "Totaltokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "inputTokens",
+          "outputTokens",
+          "totalTokens",
+          "cachedTokens",
+          "reasoningTokens",
+          "requests",
+          "runs"
+        ],
+        "title": "UsageTotals",
         "type": "object"
       },
       "UserAdminOut": {
@@ -6504,6 +6892,126 @@
           }
         ],
         "summary": "List Tags"
+      }
+    },
+    "/v1/usage": {
+      "post": {
+        "description": "Saves what one run used, as the run ends. No entries saves nothing.",
+        "operationId": "record_usage_v1_usage_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "A background run recording for another agent"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Record Usage",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/v1/usage/report": {
+      "get": {
+        "operationId": "usage_report_v1_usage_report_get",
+        "parameters": [
+          {
+            "description": "7, 30 or 90; anything else is 30",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "7, 30 or 90; anything else is 30",
+              "title": "Days"
+            }
+          },
+          {
+            "description": "Defaults to the caller",
+            "in": "query",
+            "name": "userId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Defaults to the caller",
+              "title": "Userid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Another user's usage without `usage.read_all`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Usage Report",
+        "tags": [
+          "usage"
+        ]
       }
     },
     "/v1/users": {

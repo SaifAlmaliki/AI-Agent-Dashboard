@@ -49,6 +49,27 @@ def test_creating_an_agent_documents_its_errors_and_publishes_the_form_limits():
     assert properties["instructions"]["anyOf"][0]["maxLength"] == 4000
 
 
+def test_usage_report_has_camel_case_query_parameters_and_todays_shape():
+    spec = build_openapi()
+    report = spec["paths"]["/v1/usage/report"]["get"]
+    assert [p["name"] for p in report["parameters"]] == ["days", "userId"]
+    assert "403" in report["responses"]
+    shape = spec["components"]["schemas"]["UsageReport"]
+    assert set(shape["required"]) == {
+        "days",
+        "from",
+        "totals",
+        "daily",
+        "byAgent",
+        "byModel",
+        "bySource",
+        "byKind",
+        "activity",
+    }
+    assert shape["properties"]["days"]["enum"] == [7, 30, 90]
+    assert "403" in spec["paths"]["/v1/usage"]["post"]["responses"]
+
+
 def test_contract_lists_every_v1_route_with_bearer_security():
     spec = build_openapi()
     assert set(spec["paths"]) == {
@@ -73,6 +94,8 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/agents/{id}/model-context",
         "/v1/agents/{id}/approvals/{cardId}/claim",
         "/v1/agents/{id}/approvals/{cardId}/result",
+        "/v1/usage",
+        "/v1/usage/report",
         "/v1/meta",
         "/v1/assets",
         "/v1/assets/{stacker}",

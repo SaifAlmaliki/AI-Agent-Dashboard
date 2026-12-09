@@ -513,6 +513,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Usage
+         * @description Saves what one run used, as the run ends. No entries saves nothing.
+         */
+        post: operations["record_usage_v1_usage_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Usage Report */
+        get: operations["usage_report_v1_usage_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/users": {
         parameters: {
             query?: never;
@@ -662,6 +699,17 @@ export interface components {
             updatedAt: string;
             /** Userid */
             userId: string;
+        };
+        /** AgentUsage */
+        AgentUsage: {
+            /** Agentid */
+            agentId: string | null;
+            /** Name */
+            name: string;
+            /** Runs */
+            runs: number;
+            /** Totaltokens */
+            totalTokens: number;
         };
         /** AlarmEvent */
         AlarmEvent: {
@@ -917,6 +965,13 @@ export interface components {
             times: string[];
         } & {
             [key: string]: unknown;
+        };
+        /** DailyUsage */
+        DailyUsage: {
+            /** Date */
+            date: string;
+            /** Tokens */
+            tokens: number;
         };
         /**
          * DashboardAppearance
@@ -1213,6 +1268,15 @@ export interface components {
              */
             timestamp: string;
         };
+        /** KindUsage */
+        KindUsage: {
+            /** Kind */
+            kind: string;
+            /** Requests */
+            requests: number;
+            /** Totaltokens */
+            totalTokens: number;
+        };
         /** LabelValue */
         LabelValue: {
             /** Label */
@@ -1456,6 +1520,19 @@ export interface components {
             /** Worklog */
             workLog: string | null;
         };
+        /** ModelUsage */
+        ModelUsage: {
+            /** Inputtokens */
+            inputTokens: number;
+            /** Model */
+            model: string;
+            /** Outputtokens */
+            outputTokens: number;
+            /** Requests */
+            requests: number;
+            /** Totaltokens */
+            totalTokens: number;
+        };
         /** MonthlyRule */
         MonthlyRule: {
             /** Day */
@@ -1697,6 +1774,15 @@ export interface components {
              * @enum {string}
              */
             kind: "solid";
+        };
+        /** SourceUsage */
+        SourceUsage: {
+            /** Runs */
+            runs: number;
+            /** Source */
+            source: string;
+            /** Totaltokens */
+            totalTokens: number;
         };
         /** StackerAlarmCount */
         StackerAlarmCount: {
@@ -1980,6 +2066,109 @@ export interface components {
             instructions?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /** UsageActivity */
+        UsageActivity: {
+            /** Activeschedules */
+            activeSchedules: number;
+            /** Activewidgets */
+            activeWidgets: number;
+            /** Agents */
+            agents: number;
+            /** Backgroundruns */
+            backgroundRuns: number;
+            /** Failedruns */
+            failedRuns: number;
+            /** Messagessent */
+            messagesSent: number;
+        };
+        /**
+         * UsageEntryIn
+         * @description What one kind of model call used in a run, summed per model.
+         */
+        UsageEntryIn: {
+            /** Cachedtokens */
+            cachedTokens: number;
+            /** Inputtokens */
+            inputTokens: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agent" | "browser" | "web_search";
+            /** Model */
+            model: string;
+            /** Outputtokens */
+            outputTokens: number;
+            /** Reasoningtokens */
+            reasoningTokens: number;
+            /** Requests */
+            requests: number;
+        };
+        /** UsageIn */
+        UsageIn: {
+            /**
+             * Agentid
+             * Format: uuid
+             */
+            agentId: string;
+            /** Entries */
+            entries: components["schemas"]["UsageEntryIn"][];
+            /**
+             * Runid
+             * Format: uuid
+             */
+            runId: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "chat" | "task" | "widget" | "schedule";
+        };
+        /** UsageReport */
+        UsageReport: {
+            activity: components["schemas"]["UsageActivity"];
+            /** Byagent */
+            byAgent: components["schemas"]["AgentUsage"][];
+            /** Bykind */
+            byKind: components["schemas"]["KindUsage"][];
+            /** Bymodel */
+            byModel: components["schemas"]["ModelUsage"][];
+            /** Bysource */
+            bySource: components["schemas"]["SourceUsage"][];
+            /**
+             * Daily
+             * @description One entry per UTC day, oldest first, no gaps
+             */
+            daily: components["schemas"]["DailyUsage"][];
+            /**
+             * Days
+             * @enum {integer}
+             */
+            days: 7 | 30 | 90;
+            /**
+             * From
+             * @description First day in the range, YYYY-MM-DD in UTC
+             */
+            from: string;
+            totals: components["schemas"]["UsageTotals"];
+        };
+        /** UsageTotals */
+        UsageTotals: {
+            /** Cachedtokens */
+            cachedTokens: number;
+            /** Inputtokens */
+            inputTokens: number;
+            /** Outputtokens */
+            outputTokens: number;
+            /** Reasoningtokens */
+            reasoningTokens: number;
+            /** Requests */
+            requests: number;
+            /** Runs */
+            runs: number;
+            /** Totaltokens */
+            totalTokens: number;
         };
         /** UserAdminOut */
         UserAdminOut: {
@@ -3447,6 +3636,85 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TagInfo"][];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_usage_v1_usage_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A background run recording for another agent */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    usage_report_v1_usage_report_get: {
+        parameters: {
+            query?: {
+                /** @description 7, 30 or 90; anything else is 30 */
+                days?: string | null;
+                /** @description Defaults to the caller */
+                userId?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageReport"];
+                };
+            };
+            /** @description Another user's usage without `usage.read_all` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

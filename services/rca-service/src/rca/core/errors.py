@@ -20,6 +20,7 @@ STATUS_CODES = {
     503: "unavailable",
 }
 INVALID_REQUEST = "The request isn't valid."
+NO_ACCESS = "You don't have access to this."
 
 
 class DomainError(Exception):
