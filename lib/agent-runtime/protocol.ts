@@ -72,6 +72,9 @@ export type ChatCard =
   | { kind: "widget_designs"; proposal: WidgetProposal; outcome?: WidgetProposalOutcome }
   | { kind: "schedule"; proposal: ScheduleProposal; outcome?: ScheduleProposalOutcome };
 
+/** Stands in for a saved card that can't be drawn (`readViewCards`). It has no data and no actions. */
+export type UnreadableCard = { kind: "unreadable" };
+
 /** What a reply is made of so far. */
 export type ReplyParts = { content: string; steps: string[]; logins: LoginRequest[]; cards: ChatCard[]; workLog?: string; touchedPrivateData?: boolean };
 
@@ -123,7 +126,7 @@ export type ChatMessageView = {
   attachments: string[];
   steps: string[];
   logins: LoginRequest[];
-  cards: ChatCard[];
+  cards: (ChatCard | UnreadableCard)[];
   failed: boolean;
 };
 

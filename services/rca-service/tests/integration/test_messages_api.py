@@ -352,6 +352,12 @@ async def test_unreadable_stored_cards_do_not_break_history(api_client, api_engi
     no_proposal_id = {"kind": "widget_designs", "proposal": {"title": "no id"}}
     not_even_a_dict = "stray"
     bad_expiry = approval(str(uuid4()), "tomorrow")  # stored before the format was checked
+    # unreadable cards that still carry a sealed token: it must never reach the browser
+    leaky_approval = {
+        "kind": "approval",
+        "approval": {"id": str(uuid4()), "token": "SECRET", "expiresAt": FAR_AHEAD},
+    }
+    leaky_unknown = {"kind": "poll", "token": "SECRET"}
     good_cards = [
         approval(expired_id, LONG_AGO),
         {"kind": "widget_offer", "title": "W", "reason": "r"},
@@ -359,7 +365,14 @@ async def test_unreadable_stored_cards_do_not_break_history(api_client, api_engi
     async with api_engine.begin() as conn:
         for cards in (
             [unknown_kind, good_cards[0], missing_key, good_cards[1]],
-            [approval_not_an_object, no_proposal_id, not_even_a_dict, bad_expiry],
+            [
+                approval_not_an_object,
+                no_proposal_id,
+                not_even_a_dict,
+                bad_expiry,
+                leaky_approval,
+                leaky_unknown,
+            ],
         ):
             await conn.execute(
                 insert(agent_messages).values(
@@ -368,14 +381,29 @@ async def test_unreadable_stored_cards_do_not_break_history(api_client, api_engi
             )
 
     with structlog.testing.capture_logs() as logs:
-        first, second = (await page(api_client, headers, agent_id))["messages"]
+        r = await api_client.get(f"/v1/agents/{agent_id}/messages", headers=headers)
+    assert "SECRET" not in r.text
+    first, second = r.json()["messages"]
     assert first["cards"][0] == unknown_kind  # as stored, for the UI to draw what it can
     assert first["cards"][1]["outcome"] == {"status": "expired"}  # the good ones still work
     assert first["cards"][1]["approval"]["token"] == ""
     assert first["cards"][2] == missing_key
     assert first["cards"][3] == good_cards[1]
     # a stray non-object has nothing to draw, so it is left out
-    assert second["cards"] == [approval_not_an_object, no_proposal_id, bad_expiry]
+    # an approval whose expiry can't be read counts as expired; unreadable cards lose their token
+    expired_bad = {
+        **bad_expiry,
+        "approval": {**bad_expiry["approval"], "token": ""},
+        "outcome": {"status": "expired"},
+    }
+    blanked = {**leaky_approval, "approval": {**leaky_approval["approval"], "token": ""}}
+    assert second["cards"] == [
+        approval_not_an_object,
+        no_proposal_id,
+        expired_bad,
+        blanked,
+        {"kind": "poll", "token": ""},
+    ]
     warnings = [entry for entry in logs if entry["event"] == "unreadable_card"]
     assert len(warnings) == 2 and all(
         set(entry) == {"event", "log_level", "message_id"} for entry in warnings

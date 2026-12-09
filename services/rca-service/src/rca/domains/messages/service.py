@@ -108,6 +108,16 @@ def _cards_of(row: Row) -> list[Card]:
     return cards
 
 
+def _without_token(card: dict) -> dict:
+    """An unreadable card is handed on as stored, but never with a sealed approval token."""
+    if "token" in card:
+        card["token"] = ""
+    approval = _part(card, "approval")
+    if approval is not None and "token" in approval:
+        approval["token"] = ""
+    return card
+
+
 def _readable(row: Row, cards: list[Card], *, keep_unreadable: bool) -> list:
     """Each card as a `ChatCard` model. One that no longer fits is kept as stored (the page, so the
     chat draws what it can) or left out (the model's history), with one warning per message."""
@@ -119,7 +129,7 @@ def _readable(row: Row, cards: list[Card], *, keep_unreadable: bool) -> list:
         except ValidationError:
             unreadable = True
             if keep_unreadable and isinstance(card, dict):
-                readable.append(card)
+                readable.append(_without_token(card))
     if unreadable:
         log.warning("unreadable_card", message_id=str(row.id))
     return readable
@@ -135,10 +145,12 @@ def _ids_of(cards: Iterable[Card], kind: str, key: str, *, target: str | None = 
 
 
 def _is_past(moment: object, now: datetime) -> bool:
+    """Whether an approval's expiry has passed. One that can't be read counts as passed: a card
+    that can't say when it stops working must not stay open."""
     try:
-        return isinstance(moment, str) and datetime.fromisoformat(moment) <= now
+        return not isinstance(moment, str) or datetime.fromisoformat(moment) <= now
     except (ValueError, TypeError):
-        return False
+        return True
 
 
 async def _approval_outcomes(

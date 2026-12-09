@@ -3,7 +3,8 @@
 import { api, ApiError, expectOk, type ApiAuth } from "./client.ts";
 import type { components } from "./types.ts";
 import type { ModelRow } from "../agent-runtime/history.ts";
-import { taskMessageText, type MessagePage, type ReplyParts } from "../agent-runtime/protocol.ts";
+import { taskMessageText, type ChatMessageView, type MessagePage, type ReplyParts } from "../agent-runtime/protocol.ts";
+import { readViewCards } from "../agent-runtime/read-card.ts";
 
 type MessageIn = components["schemas"]["MessageIn"];
 
@@ -40,11 +41,14 @@ export async function saveAgentReply(auth: ApiAuth, agentId: string, reply: Repl
 export const saveTaskMessage = (auth: ApiAuth, task: { agentId: string; title: string; result: string | null; error: string | null; source?: string }, touchedPrivateData = false) =>
   save(auth, task.agentId, [message({ role: "agent", content: taskMessageText(task), failed: !!task.error, touchedPrivateData })]);
 
-/** The latest messages, or with `before` the ones before that cursor, with the answers to their cards. */
+/**
+ * The latest messages, or with `before` the ones before that cursor, with the answers to their cards. rca-api hands a card
+ * that no longer fits on as it was stored, so every card is checked here (`readViewCards`) and an unreadable one becomes
+ * a placeholder: the chat never draws a card it can't trust.
+ */
 export async function getMessagePage(auth: ApiAuth, agentId: string, before?: number): Promise<MessagePage> {
   const page = expectOk(await api(auth, "get", "/v1/agents/{id}/messages", { params: { id: agentId }, query: { before } }));
-  // The cards are the ones the runtime wrote (protocol.ts); the generated types only know them as strings.
-  return page as unknown as MessagePage;
+  return { messages: page.messages.map((message) => ({ ...message, cards: readViewCards(message.cards) }) as ChatMessageView), nextCursor: page.nextCursor };
 }
 
 /** The rows the model's history is built from (`buildModelHistory`), and whether a reply in them read private data. */

@@ -6,7 +6,7 @@ import { AgentAvatar } from "@/components/dashboard/agent-avatar";
 import { DeleteAgentButton } from "@/components/dashboard/delete-agent-button";
 import { fetchAgentTasks, isTaskActive } from "@/components/dashboard/background-tasks";
 import { BrowserLoginDialog } from "@/components/dashboard/browser-login-dialog";
-import { AppApprovalCard, AppConnectCard, PastConnectCard, ResultCardView } from "@/components/dashboard/chat-cards";
+import { AppApprovalCard, AppConnectCard, PastConnectCard, ResultCardView, UnreadableCardNote } from "@/components/dashboard/chat-cards";
 import { ScheduleCard } from "@/components/schedules/schedule-card";
 import {
   AlertDialog,
@@ -606,7 +606,8 @@ function ChatBubble({
           if (card.kind === "schedule") {
             return <ScheduleCard key={`${card.proposal.id}:${card.outcome?.status ?? "open"}`} proposal={card.proposal} outcome={card.outcome} past={message.past} widgets={widgets} onScheduled={onScheduled} />;
           }
-          return <ResultCardView key={index} card={card.card} />;
+          if (card.kind === "result") return <ResultCardView key={index} card={card.card} />;
+          return <UnreadableCardNote key={index} />;
         })}
         {working && <TypingDots agentName={agent.name} />}
       </MessageContent>

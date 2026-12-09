@@ -7,6 +7,7 @@ import { ConnectControl } from "@/components/apps/connect-button";
 import { fetchAppConnection, useAppConnect } from "@/components/apps/use-app-connect";
 import { Button } from "@/components/ui/button";
 import type { ApprovalOutcome, AppApproval, ResultBlock, ResultCard } from "@/lib/agent-runtime/protocol";
+import { UNREADABLE_CARD_NOTE } from "@/lib/agent-runtime/read-card";
 import { getApp } from "@/lib/apps/catalog";
 import { cn } from "@/lib/utils";
 
@@ -297,6 +298,11 @@ function ResultBlockView({ block }: { block: ResultBlock }) {
     case "text":
       return <p className="px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap">{block.text}</p>;
   }
+}
+
+/** Where a saved card can't be read: a note, never data or actions. */
+export function UnreadableCardNote() {
+  return <p className="text-xs text-muted-foreground">{UNREADABLE_CARD_NOTE}</p>;
 }
 
 export function ResultCardView({ card }: { card: ResultCard }) {
