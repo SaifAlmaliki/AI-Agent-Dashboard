@@ -96,8 +96,8 @@ volume. After changing a database password, change it in the env files and run
 
 ### Adopt the new login on an existing volume
 
-Volumes created before the data-access change have the logins `twin_app` and `blyzk_app`. They keep working until you
-do this once (your data stays; never `down -v`):
+Volumes created before the data-access change have the logins `twin_app` and `blyzk_app`. Containers that are still running keep working with them until step 3 drops them, and the new images cannot start without
+`blyzk_api`, so do all the steps in one go (your data stays; never `down -v`):
 
 1. Generate a password (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), put it as `BLYZK_API_PASSWORD` in
    `infra/env/db.env` (replacing `TWIN_APP_PASSWORD` and `BLYZK_APP_PASSWORD`) and in a new `infra/env/api.env`

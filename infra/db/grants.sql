@@ -41,6 +41,7 @@ BEGIN
         GRANT EXECUTE ON FUNCTION twin.drop_raw_chunks(timestamptz) TO blyzk_api;
     END IF;
     FOR r IN SELECT rolname FROM pg_roles WHERE rolname IN ('twin_app', 'blyzk_app') LOOP
+        EXECUTE format('REASSIGN OWNED BY %I TO blyzk_owner', r.rolname);
         EXECUTE format('DROP OWNED BY %I', r.rolname);
         EXECUTE format('DROP ROLE %I', r.rolname);
     END LOOP;
