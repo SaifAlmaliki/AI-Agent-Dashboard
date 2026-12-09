@@ -1,0 +1,21 @@
+# Override for developing the Next.js app on the host (npm run dev on http://localhost:3000) while the rest runs in Docker.
+# Use it only then, and name it on every compose command that should keep this setting:
+#
+#   docker compose stop web
+#   docker compose -f docker-compose.yml -f docker-compose.host-dev.yml up -d rca-api rca-jobs
+#   npm run dev
+#
+# Back to the `web` container: stop npm run dev, then recreate without this file:
+#   docker compose up -d rca-api rca-jobs web
+#
+# The background-task dispatcher (rca-jobs, and rca-api's kick()) then calls the host instead of the web container, and
+# `web` is put in a profile so that a plain `up -d` with this file doesn't start a second app on port 3000.
+services:
+  rca-api:
+    environment:
+      JOBS_TARGET_URL: http://host.docker.internal:3000
+  rca-jobs:
+    environment:
+      JOBS_TARGET_URL: http://host.docker.internal:3000
+  web:
+    profiles: ["container-web"]

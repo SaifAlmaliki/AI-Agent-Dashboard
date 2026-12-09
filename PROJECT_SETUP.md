@@ -124,20 +124,22 @@ also reads `infra/env/jobs.env`. Then:
 docker compose up -d --build web
 ```
 
-It listens on http://127.0.0.1:3000 and finds the API at `http://rca-api:8080` by itself; `rca-api` and `rca-jobs`
+It listens on http://localhost:3000 and finds the API at `http://rca-api:8080` by itself; `rca-api` and `rca-jobs`
 hand background tasks to `http://web:3000`. `NEXT_PUBLIC_APP_URL` is a build argument (default `http://localhost:3000`;
-set it in the shell or the repo-root `.env` before building for another public URL). The session cookie is marked
-`Secure`, so use a browser that accepts it over `http://localhost` / `127.0.0.1` (Chrome, Edge, Firefox), not Safari.
+set it in the shell or the repo-root `.env` before building for another public URL). Always open the app on that same host
+(`localhost`, not `127.0.0.1`): the session cookie belongs to one host, and the connected-apps return URL is built from it. The cookie is
+marked `Secure`, so use a browser that accepts it over `http://localhost` (Chrome, Edge, Firefox), not Safari.
 
-**On the host (development).** Stop `web` (`docker compose stop web`), point the two containers at the host and start the
-dev server:
+**On the host (development).** Stop `web` (`docker compose stop web`), point the two containers at the host with the override
+file `docker-compose.host-dev.yml` and start the dev server:
 
 ```powershell
-$env:JOBS_TARGET_URL="http://host.docker.internal:3000"; docker compose up -d rca-api rca-jobs
+docker compose -f docker-compose.yml -f docker-compose.host-dev.yml up -d rca-api rca-jobs
 npm run dev
 ```
 
-Back to the container: stop `npm run dev` and run `docker compose up -d rca-api rca-jobs web` (without the variable).
+Use the override file only for this (it also keeps `web` from starting on port 3000). Back to the container: stop `npm run dev` and run
+`docker compose up -d rca-api rca-jobs web` (without the file, which recreates the two with `http://web:3000`).
 
 Open http://localhost:3000, sign in and create your first dashboard.
 
@@ -157,7 +159,7 @@ Open http://localhost:3000, sign in and create your first dashboard.
 | `COMPOSIO_API_KEY` | — | Turns on connected apps. Must be a **project key (`ak_…`)**, not a consumer key (`ck_…`) |
 | `JOBS_API_URL`, `JOBS_API_KEY` | — | CloudHike Jobs for background tasks and cron schedules |
 | `JOBS_SIGNING_SECRET` | ✅ | Signs the calls from `rca-jobs` / `rca-api` to the run route (≥ 32 characters). `infra/env/jobs.env` for Docker, `.env.local` for `npm run dev` |
-| `JOBS_TARGET_URL` | — | Where `rca-api` and `rca-jobs` find the web app. Set by `docker-compose.yml` to `http://web:3000`; export it before `docker compose up` to use `http://host.docker.internal:3000` for `npm run dev` |
+| `JOBS_TARGET_URL` | — | Where `rca-api` and `rca-jobs` find the web app. Set by `docker-compose.yml` to `http://web:3000`; `docker-compose.host-dev.yml` changes it to `http://host.docker.internal:3000` for `npm run dev`. Never set it in `.env` or the shell |
 | `JOBS_TIMEOUT_SECONDS` | — | Optional run time limit in seconds. Defaults to 300, maximum 1800 |
 
 ---
@@ -177,7 +179,7 @@ agent in to a site, use **Sign in** on the browser card. Logins are saved per ag
 ### Scheduled widget updates and tasks (`rca-jobs`)
 The `rca-jobs` worker (Docker Compose) starts due widget updates, schedules and background tasks by calling the web app's
 run route, signed with `JOBS_SIGNING_SECRET`. It reaches the `web` container at `http://web:3000`, or the dev server on the
-host through `JOBS_TARGET_URL` (see 3.6). No tunnel is needed.
+host through `docker-compose.host-dev.yml` (see 3.6). No tunnel is needed.
 
 ### A different model
 Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `openai/gpt-5.4`. Agents, web search and the cloud browser all use that model.
@@ -204,7 +206,7 @@ Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `openai/gpt-5.4`. Age
 | Can't sign in | Ask an admin to reset your password in **Settings → Users**. After 5 wrong passwords an account is locked for 15 minutes. No admin yet? Run `docker compose exec rca-api python -m rca.cli create-admin --email … --name …` |
 | Apps page says "not set up" | `COMPOSIO_API_KEY` is missing or is a `ck_` consumer key. Use an `ak_` project key |
 | No browser tools in chat | `BROWSERBASE_API_KEY` isn't set, or `OPENROUTER_API_KEY` is missing |
-| Widgets or tasks don't run on their own | `rca-jobs` is not running, or cannot reach the web app: with `npm run dev` on the host, start `rca-api` and `rca-jobs` with `JOBS_TARGET_URL=http://host.docker.internal:3000` (see 3.6); with the `web` container check `docker compose logs rca-jobs` and that `JOBS_SIGNING_SECRET` is the same in `infra/env/jobs.env` and `.env.local` |
+| Widgets or tasks don't run on their own | `rca-jobs` is not running, or cannot reach the web app: with `npm run dev` on the host, start `rca-api` and `rca-jobs` with `docker-compose.host-dev.yml` (see 3.6); with the `web` container check `docker compose logs rca-jobs` and that `JOBS_SIGNING_SECRET` is the same in `infra/env/jobs.env` and `.env.local` |
 | `npm run lint` fails | Next 16 removed `next lint`. Run `npx eslint .` instead |
 | Stagehand warns about Node version | Upgrade to Node 22.18 or newer |
 

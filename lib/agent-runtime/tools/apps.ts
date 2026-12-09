@@ -4,6 +4,7 @@ import { z } from "zod";
 import { describeArguments, sealApproval } from "@/lib/agent-runtime/apps/approval";
 import { isReadOnlyAction } from "@/lib/agent-runtime/apps/action-policy";
 import type { AppsMcp } from "@/lib/agent-runtime/apps/mcp";
+import { SecretsKeyError } from "@/lib/agent-runtime/secrets";
 import type { BrowserGuard } from "@/lib/agent-runtime/browser/run";
 import type { RunMode } from "@/lib/agent-runtime/limits";
 import type { AgentRunEvent } from "@/lib/agent-runtime/protocol";
@@ -248,6 +249,10 @@ export function createAppTools({
         // It may have gone through before the connection dropped.
         record(null, null);
         if (details?.signal?.aborted) throw err;
+        if (err instanceof SecretsKeyError) {
+          console.error("App approval can't be created:", err.message);
+          return fail("approvals_not_configured", "Approvals aren't configured (AGENT_SECRETS_KEY).", "Tell the user briefly that an administrator has to set this up before anything can be sent or changed. Don't retry.");
+        }
         logAppsFailure("App action failed", err);
         return unavailable();
       }

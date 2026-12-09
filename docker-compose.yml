@@ -1,7 +1,7 @@
 # Knowledge twin (rca-service) pilot stack. All ports bind to 127.0.0.1.
 # Setup: copy every infra/env/*.env.example to infra/env/*.env and services/rca-service/.env.example to
 # services/rca-service/.env, then replace every REPLACE_ME (scripts/dev-replay.ps1 and `make up` do the copy).
-# The Next.js app is the web service (http://127.0.0.1:3000); npm run dev on the host still works (see rca-jobs).
+# The Next.js app is the web service (http://localhost:3000); npm run dev on the host still works (docker-compose.host-dev.yml).
 #
 #   docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect rca-jobs web
 #   docker compose --profile replay up -d --build replay      # feed the CSV export at REPLAY_SPEED
@@ -17,7 +17,7 @@
 #               services/rca-service/.env settings, RCA_SHARED_SECRET, BUS_* (no database password, no source credentials)
 #   rca-api, rca-jobs, web
 #               infra/env/jobs.env        JOBS_SIGNING_SECRET (signs the calls to the web app's run route, which verifies them), JOBS_TIMEOUT_SECONDS
-#   web         infra/env/web.env         OPENROUTER_*, AGENT_SECRETS_KEY, BROWSERBASE_API_KEY, COMPOSIO_API_KEY (no database login, no RCA_SHARED_SECRET)
+#   web         infra/env/web.env         OPENROUTER_*, AGENT_SECRETS_KEY, BROWSERBASE_API_KEY, COMPOSIO_API_KEY (optional file; no database login, no RCA_SHARED_SECRET)
 #   ingest-mqtt     infra/env/ingest.env      source broker login and TLS (MQTT_*)
 #   collector-opcua infra/env/collector.env   OPC UA security and account (OPCUA_*)
 #   replay          infra/env/replay.env      dev broker login for the replay (REPLAY_BROKER_*)
@@ -95,7 +95,7 @@ services:
       - infra/env/api.env
       - infra/env/jobs.env
     environment:
-      JOBS_TARGET_URL: ${JOBS_TARGET_URL:-http://web:3000}
+      JOBS_TARGET_URL: http://web:3000
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -145,8 +145,7 @@ services:
 
   # The background-task worker; one instance at a time (Postgres advisory lock). Every JOBS_POLL_SECONDS it ends
   # runs that died, and hands queued tasks to the web app's run route (JOBS_TARGET_URL, signed with
-  # JOBS_SIGNING_SECRET): the `web` service. For `npm run dev` on the host, stop `web` and start this and rca-api with
-  #   $env:JOBS_TARGET_URL="http://host.docker.internal:3000"; docker compose up -d rca-api rca-jobs
+  # JOBS_SIGNING_SECRET): the `web` service. For `npm run dev` on the host, add docker-compose.host-dev.yml (see there).
   rca-jobs:
     <<: *rca-service
     command: ["python", "-m", "rca.workers.jobs"]
@@ -155,7 +154,7 @@ services:
       - infra/env/api.env
       - infra/env/jobs.env
     environment:
-      JOBS_TARGET_URL: ${JOBS_TARGET_URL:-http://web:3000}
+      JOBS_TARGET_URL: http://web:3000
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -166,7 +165,9 @@ services:
   # The Next.js app (Dockerfile.web). It talks to rca-api by service name; the browser reaches the stream through
   # RCA_WS_PUBLIC_URL on the host port. No database login and no RCA_SHARED_SECRET: it has no database access.
   # NEXT_PUBLIC_* are build args (baked into the browser bundle); set NEXT_PUBLIC_APP_URL in the shell or the repo-root
-  # .env before `docker compose build web` when the public URL is not http://localhost:3000.
+  # .env before `docker compose build web` when the public URL is not http://localhost:3000. Use that one host everywhere
+  # (the Composio return URL is built from it, and the session cookie belongs to the host the browser used).
+  # infra/env/web.env is optional so that no compose command fails on a fresh clone; without it the app has no model key.
   web:
     build:
       context: .
@@ -175,7 +176,8 @@ services:
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
     image: blyzk/web:dev
     env_file:
-      - infra/env/web.env
+      - path: infra/env/web.env
+        required: false
       - infra/env/jobs.env
     environment:
       RCA_API_URL: http://rca-api:8080

@@ -4,10 +4,20 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 const VERSION = "v1";
 const IV_BYTES = 12;
 
+/** AGENT_SECRETS_KEY is missing or isn't 32 bytes of base64. */
+export class SecretsKeyError extends Error {
+  constructor() {
+    super("AGENT_SECRETS_KEY must be 32 bytes, base64 encoded.");
+  }
+}
+
+const decodeKey = (value: string | undefined) => Buffer.from(value ?? "", "base64");
+
+export const hasSecretsKey = (value: string | undefined = process.env.AGENT_SECRETS_KEY) => decodeKey(value).length === 32;
+
 function getKey(): Buffer {
-  const key = Buffer.from(process.env.AGENT_SECRETS_KEY ?? "", "base64");
-  if (key.length !== 32) throw new Error("AGENT_SECRETS_KEY must be 32 bytes, base64 encoded.");
-  return key;
+  if (!hasSecretsKey()) throw new SecretsKeyError();
+  return decodeKey(process.env.AGENT_SECRETS_KEY);
 }
 
 export function encryptSecret(plaintext: string): string {
