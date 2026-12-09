@@ -67,7 +67,8 @@ def test_usage_report_has_camel_case_query_parameters_and_todays_shape():
         "activity",
     }
     assert shape["properties"]["days"]["enum"] == [7, 30, 90]
-    assert "403" in spec["paths"]["/v1/usage"]["post"]["responses"]
+    assert "404" in spec["paths"]["/v1/usage"]["post"]["responses"]
+    assert "403" not in spec["paths"]["/v1/usage"]["post"]["responses"]
 
 
 def test_contract_lists_every_v1_route_with_bearer_security():

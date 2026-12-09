@@ -6912,8 +6912,8 @@
           "204": {
             "description": "Successful Response"
           },
-          "403": {
-            "description": "A background run recording for another agent"
+          "404": {
+            "description": "A background run recording for an agent other than its own"
           },
           "422": {
             "content": {

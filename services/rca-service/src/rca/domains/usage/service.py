@@ -5,8 +5,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from rca.core.auth import Principal
-from rca.core.errors import NO_ACCESS, Forbidden
+from rca.core.errors import NO_ACCESS, Forbidden, NotFound
 from rca.core.permissions import Permission
+from rca.domains.agents.service import MISSING_AGENT
 from rca.domains.usage import repository
 from rca.domains.usage.schemas import (
     DEFAULT_RANGE,
@@ -25,6 +26,11 @@ from rca.domains.usage.schemas import (
 DELETED_AGENT = "Deleted agent"
 
 
+def utc_now() -> datetime:
+    """The report's "now"; tests replace it so they never depend on the wall clock."""
+    return datetime.now(UTC)
+
+
 def parse_range(value: str | None) -> int:
     """7, 30 or 90 days; anything else is 30, so a mistyped link still shows a page."""
     try:
@@ -41,9 +47,10 @@ def range_start(now: datetime, days: int) -> datetime:
 
 
 async def record(engine: AsyncEngine, principal: Principal, body: UsageIn) -> None:
-    """Saves one run's usage for the caller. A background run may record only for its own agent."""
+    """Saves one run's usage for the caller. A background run sees only the agent it runs for;
+    any other is as good as missing, like a foreign id in a path."""
     if principal.kind == "run" and principal.agent_id != str(body.agent_id):
-        raise Forbidden(NO_ACCESS)
+        raise NotFound(MISSING_AGENT)
     if not body.entries:
         return
     entries = [entry.model_dump() for entry in body.entries]
@@ -62,6 +69,7 @@ async def report(
     engine: AsyncEngine, principal: Principal, days: str | None, user_id: str | None
 ) -> UsageReport:
     """The last `days` days of the caller's usage, or of `user_id`'s for whoever may read all."""
+    user_id = user_id or None  # `?userId=` with nothing in it is not asking for anyone else
     if (
         user_id is not None
         and user_id != principal.sub
@@ -70,7 +78,7 @@ async def report(
         raise Forbidden(NO_ACCESS)
     owner = user_id or principal.sub
     count = parse_range(days)
-    start = range_start(datetime.now(UTC), count)
+    start = range_start(utc_now(), count)
     async with engine.connect() as conn:
         totals = await repository.totals(conn, owner, start)
         per_day = await repository.tokens_per_day(conn, owner, start)

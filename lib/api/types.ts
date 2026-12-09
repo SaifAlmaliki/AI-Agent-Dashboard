@@ -3668,8 +3668,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description A background run recording for another agent */
-            403: {
+            /** @description A background run recording for an agent other than its own */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

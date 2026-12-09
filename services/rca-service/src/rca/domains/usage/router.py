@@ -18,7 +18,7 @@ OwnerOrRun = Annotated[Principal, Depends(require(Permission.AGENTS_USE, allow_r
 @router.post(
     "",
     status_code=204,
-    responses={403: {"description": "A background run recording for another agent"}},
+    responses={404: {"description": "A background run recording for an agent other than its own"}},
 )
 async def record_usage(body: UsageIn, caller: OwnerOrRun, engine: EngineDep) -> Response:
     """Saves what one run used, as the run ends. No entries saves nothing."""
@@ -33,7 +33,11 @@ async def record_usage(body: UsageIn, caller: OwnerOrRun, engine: EngineDep) -> 
 async def usage_report(
     owner: Owner,
     engine: EngineDep,
-    days: str | None = query_alias("days", description="7, 30 or 90; anything else is 30"),
-    user_id: str | None = query_alias("user_id", description="Defaults to the caller"),
+    days: Annotated[
+        str | None, query_alias("days", description="7, 30 or 90; anything else is 30")
+    ] = None,
+    user_id: Annotated[
+        str | None, query_alias("user_id", description="Defaults to the caller")
+    ] = None,
 ) -> UsageReport:
     return await service.report(engine, owner, days, user_id)

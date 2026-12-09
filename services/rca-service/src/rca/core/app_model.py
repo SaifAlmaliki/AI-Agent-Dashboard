@@ -3,6 +3,7 @@ from typing import Any
 from fastapi import Query
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
+from pydantic_core import PydanticUndefined
 
 
 class AppModel(BaseModel):
@@ -14,7 +15,9 @@ class AppModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
 
 
-def query_alias(name: str, default: Any = None, **kwargs: Any) -> Any:
-    """A query parameter that is camelCase on the wire and snake_case in Python:
-    `user_id: str | None = query_alias("user_id")` is read from `?userId=`, never `?user_id=`."""
+def query_alias(name: str, default: Any = PydanticUndefined, **kwargs: Any) -> Any:
+    """A query parameter that is camelCase on the wire and snake_case in Python. Used inside
+    `Annotated`, the repo's style: `user_id: Annotated[str | None, query_alias("user_id")] = None`
+    reads `?userId=` and never `?user_id=`. With no default anywhere the parameter is required;
+    `default` is for the plain form `user_id: str = query_alias("user_id", "x")`."""
     return Query(default, alias=to_camel(name), **kwargs)

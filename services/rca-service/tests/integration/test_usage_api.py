@@ -13,12 +13,16 @@ from rca.db.app_tables import (
     ai_usage,
     widgets,
 )
+from rca.domains.usage import service
 
 pytestmark = pytest.mark.integration
 
 SECRET = "x" * 32
+NOW = datetime(2026, 12, 9, 15, 30, tzinfo=UTC)
 DELETED = "Deleted agent"
 NO_ACCESS = "You don't have access to this."
+GONE = "This agent no longer exists."
+INT_MAX = 2**31 - 1
 REPORT = "/v1/usage/report"
 
 
@@ -34,9 +38,21 @@ async def admin(make_user, login):
     return account, await login(account)
 
 
+class Clock:
+    now = NOW
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    """The report's "now" is fixed, so no test depends on the wall clock crossing midnight."""
+    frozen = Clock()
+    monkeypatch.setattr(service, "utc_now", lambda: frozen.now)
+    return frozen
+
+
 def midnight(days_ago: int = 0) -> datetime:
-    """Midnight UTC, `days_ago` days back: the report's day buckets start here."""
-    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    """Midnight UTC, `days_ago` days back from the frozen now: the day buckets start here."""
+    today = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
     return today - timedelta(days=days_ago)
 
 
@@ -266,14 +282,24 @@ async def test_the_three_ranges(api_client, user, days):
 async def test_deleted_agent_name(api_client, api_engine, user):
     me, headers = user
     ada = await seed_agent(api_engine, me, "Ada")
-    gone = str(uuid4())
+    doomed = await seed_agent(api_engine, me, "Doomed")
     await seed_usage(api_engine, me, midnight(0), agent_id=ada, input_tokens=10)
-    await seed_usage(api_engine, me, midnight(0), agent_id=gone, input_tokens=30)
     await seed_usage(api_engine, me, midnight(0), agent_id=None, input_tokens=20)
+
+    # the real sequence: an agent runs and records usage, then it is deleted
+    recorded = await api_client.post(
+        "/v1/usage",
+        headers=headers,
+        json=recording(doomed, [entry(inputTokens=25, outputTokens=5)]),
+    )
+    assert recorded.status_code == 204
+    named = await api_client.get(REPORT, headers=headers)
+    assert [a["name"] for a in named.json()["byAgent"]] == ["Doomed", DELETED, "Ada"]
+    assert (await api_client.delete(f"/v1/agents/{doomed}", headers=headers)).status_code == 200
 
     report = (await api_client.get(REPORT, headers=headers)).json()
     assert report["byAgent"] == [
-        {"agentId": gone, "name": DELETED, "totalTokens": 30, "runs": 1},
+        {"agentId": doomed, "name": DELETED, "totalTokens": 30, "runs": 1},
         {"agentId": None, "name": DELETED, "totalTokens": 20, "runs": 1},
         {"agentId": ada, "name": "Ada", "totalTokens": 10, "runs": 1},
     ]
@@ -396,6 +422,45 @@ async def test_other_user_needs_usage_read_all(api_client, api_engine, user, adm
     assert nobody.status_code == 200 and nobody.json()["totals"]["totalTokens"] == 0
 
 
+async def test_an_empty_user_id_is_the_same_as_none(api_client, api_engine, user, admin):
+    me, headers = user
+    boss, boss_headers = admin
+    await seed_usage(api_engine, me, midnight(0), input_tokens=11, output_tokens=1)
+    await seed_usage(api_engine, boss, midnight(0), input_tokens=500)
+
+    for caller, expected in ((headers, 12), (boss_headers, 500)):
+        r = await api_client.get(REPORT, params={"userId": ""}, headers=caller)
+        assert r.status_code == 200 and r.json()["totals"]["totalTokens"] == expected
+
+
+async def test_the_range_starts_at_utc_midnight_of_the_frozen_now(api_client, user, clock):
+    _, headers = user
+    clock.now = datetime(2026, 12, 9, 23, 59, 59, tzinfo=UTC)
+    before = (await api_client.get(REPORT, params={"days": 7}, headers=headers)).json()
+    clock.now = datetime(2026, 12, 10, 0, 0, 0, tzinfo=UTC)
+    after = (await api_client.get(REPORT, params={"days": 7}, headers=headers)).json()
+    assert (before["from"], before["daily"][-1]["date"]) == ("2026-12-03", "2026-12-09")
+    assert (after["from"], after["daily"][-1]["date"]) == ("2026-12-04", "2026-12-10")
+
+
+async def test_huge_counts_add_up_without_overflowing(api_client, api_engine, user):
+    me, headers = user
+    for _ in range(2):
+        await seed_usage(
+            api_engine, me, midnight(0), input_tokens=INT_MAX, output_tokens=INT_MAX, requests=1
+        )
+    r = await api_client.get(REPORT, params={"days": 7}, headers=headers)
+    assert r.status_code == 200, r.text
+    report = r.json()
+    each = 2 * INT_MAX
+    assert report["totals"]["totalTokens"] == 2 * each
+    assert report["daily"][-1] == {"date": date_of(midnight(0)), "tokens": 2 * each}
+    assert report["byModel"][0]["totalTokens"] == 2 * each
+    assert report["byAgent"][0]["totalTokens"] == 2 * each
+    assert report["bySource"][0]["totalTokens"] == 2 * each
+    assert report["byKind"][0]["totalTokens"] == 2 * each
+
+
 async def test_report_query_is_camel_case(api_client, api_engine, user, admin):
     me, _ = user
     _, boss_headers = admin
@@ -486,10 +551,11 @@ async def test_run_token_records_only_its_agent(api_client, api_engine, user):
 
     own = await api_client.post("/v1/usage", headers=headers, json=recording(mine, [entry()]))
     assert own.status_code == 204
+    # someone else's agent is as good as missing: the same 404 as a foreign id in a path
     other = await api_client.post("/v1/usage", headers=headers, json=recording(sibling, [entry()]))
-    assert (other.status_code, other.json()) == (403, {"detail": NO_ACCESS, "code": "forbidden"})
+    assert (other.status_code, other.json()) == (404, {"detail": GONE, "code": "not_found"})
     nothing = await api_client.post("/v1/usage", headers=headers, json=recording(sibling, []))
-    assert nothing.status_code == 403  # the agent is checked before the entries are looked at
+    assert nothing.status_code == 404  # the agent is checked before the entries are looked at
 
     rows = await stored_usage(api_engine, me["id"])
     assert [str(r["agent_id"]) for r in rows] == [mine]

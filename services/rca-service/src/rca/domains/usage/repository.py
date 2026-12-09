@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Row, and_, func, literal_column, select
+from sqlalchemy import BigInteger, Row, and_, cast, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from rca.db.app_tables import (
@@ -17,7 +17,17 @@ from rca.db.app_tables import (
     widgets,
 )
 
-_TOTAL_TOKENS = func.coalesce(func.sum(ai_usage.c.input_tokens + ai_usage.c.output_tokens), 0)
+# The columns are int4: added as they are, two large counts overflow before they are summed. The
+# sum of bigints is numeric, so it is cast back to bigint (a plain int in Python).
+_TOTAL_TOKENS = cast(
+    func.coalesce(
+        func.sum(
+            cast(ai_usage.c.input_tokens, BigInteger) + cast(ai_usage.c.output_tokens, BigInteger)
+        ),
+        0,
+    ),
+    BigInteger,
+)
 _RUNS = func.count(ai_usage.c.run_id.distinct())
 # Literal text, not bound parameters: the same expression is selected and grouped by, and the
 # database only treats the two as one when they read the same
