@@ -291,7 +291,7 @@ components/plant/                 stacker-grid, alarms-per-stacker, top-alarms, 
 - `ingest-mqtt`, `collector-opcua` (profile `opcua`), `rca-api`, `replay` (profile `replay`), `web` (Next.js production build; not built in Phase 1: Next.js runs on the host with `npm run dev`).
 
 Env (both `.env.example` files updated, no secrets committed):
-- Next.js: `RCA_API_URL`, `RCA_WS_PUBLIC_URL`, `RCA_SHARED_SECRET`.
+- Next.js: `RCA_API_URL`, `RCA_WS_PUBLIC_URL` (`RCA_SHARED_SECRET` is not a Next.js variable: it signs run and stream tokens inside rca-service only).
 - rca-service: `RCA_DATABASE_URL`, `RCA_SHARED_SECRET`, `MQTT_HOST/PORT/USERNAME/PASSWORD/CLIENT_ID/TOPICS/TLS_CA/TLS_CERT/TLS_KEY`,
   `OPCUA_ENABLED=false`, `OPCUA_ENDPOINT`, `OPCUA_SECURITY_POLICY`, `OPCUA_CLIENT_CERT/KEY`, `OPCUA_SERVER_CERT`, `OPCUA_USERNAME/PASSWORD`, `OPCUA_NODES_FILE`,
   `TWIN_OVERVIEW_SCOPE`, `TWIN_RCA_SCOPE`, `TWIN_SOURCE_MODE=live|replay`, `RETENTION_DAYS=30` (was 14; changed 2026-12-07),
@@ -408,8 +408,8 @@ keeps its header. No code from non-permissive sources.
 - **Laptop resources.** Full replay of all stackers is ~330k msg/h; overview scope ingests alarms + mode only for other stackers.
 - **Causal graph quality.** Until the PowerCo engineer has reviewed the skeleton, real-data reports carry a "graph not reviewed" note.
 - **Data leaving the laptop.** LLM prompts carry alarm texts, tag summaries and document excerpts to OpenRouter. Embeddings are local by default.
-- **CloudHike Jobs needs a public URL.** On the laptop, scheduled widget updates only run while the dashboard is open (existing behaviour on localhost).
-- **Role change** touches sign-in-adjacent code and migrates `member` rows; covered by `policy.test.ts` updates and a `roles.test.ts` matrix test. The migration runs with the existing pending `db:push` caveat in CLAUDE.md in mind (use a targeted SQL update, not a blind push).
+- **Scheduled widget updates** run in the `rca-jobs` container, which calls the web app over the Compose network (`JOBS_TARGET_URL`); no public URL is needed (CloudHike is gone).
+- **Role change** touches sign-in-adjacent code and migrates `member` rows; covered by `policy.test.ts` updates and a `roles.test.ts` matrix test. The migration is an Alembic revision run by the `migrate` service (`db:push` and Drizzle are gone).
 
 ## 13. Decided in conversation (2026-12-07)
 Pilot laptop, everything local in Docker Compose · OpenRouter for the LLM · Composio stays · Cybus Connectware is the only

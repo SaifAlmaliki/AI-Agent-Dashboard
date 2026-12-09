@@ -114,6 +114,22 @@ CSV replay of the plant data. The `migrate` service creates or upgrades the tabl
 To start only the app and what it needs: `docker compose up -d --build web` (Compose starts `rca-api`, its migrations and
 the broker first; `rca-jobs` and the plant workers are separate services).
 
+**The plant data (`replay` profile).** The `replay` service feeds the recorded CSV export (folder `nov 19 all signals`)
+into the broker so the plant pages have incidents to show. It only starts when you ask for its profile, and `scripts\dev-replay.ps1`
+does exactly that after the rest is up. By hand:
+
+```bash
+docker compose --profile replay up -d replay        # add --build the first time or after a code change
+```
+
+`REPLAY_SPEED` (default `10`, in the repo-root `.env` or the shell) is how many times faster than real time the data plays;
+`scripts\dev-replay.ps1 -Speed 20` sets it for one run. At speed 10 the whole export takes about 50 minutes, and incidents
+appear as the replay reaches them. The first run also converts the CSV to a parquet file first, which takes a moment.
+
+**First build.** The first `docker compose up -d --build` pulls the base images (TimescaleDB, Mosquitto, Python, Node) and
+builds the Python and web images, including `npm ci` and `npm run build` for the web image: expect roughly ten minutes on a
+fresh machine. Later builds reuse Docker's cache and take a minute or two.
+
 Never run `docker compose down -v` on a stack you use: the volume `blyzk-db` holds all app data (users, dashboards,
 agents, widgets) as well as the plant data.
 
