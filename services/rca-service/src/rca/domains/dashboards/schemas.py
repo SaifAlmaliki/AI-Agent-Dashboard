@@ -1,20 +1,17 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field, StrictBool
 
 from rca.core.app_model import AppModel
 from rca.core.appearance import Background, ThemeBackground
+from rca.core.keys import Key
 
 DASHBOARD_NAME_MAX = 40
 # The form limit is checked on the trimmed name by the service (with today's message); the
 # schema only bounds the raw text so a huge body is refused before any work
 NAME_HARD_MAX = 1000
-# icon, color and template are keys of the display lists in lib/dashboard-options.ts; the API
-# only keeps them to a safe shape
-KEY_PATTERN = r"^[a-z0-9-]{1,40}$"
-Key = Annotated[str, Field(pattern=KEY_PATTERN)]
 
 
 class DashboardAppearance(AppModel):

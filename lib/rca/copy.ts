@@ -1,3 +1,4 @@
+import { SIGNED_OUT_MESSAGE } from "../api/messages.ts";
 import { INCIDENT_HISTORY_HOURS, INCIDENT_RANGE_HOURS, JOURNAL_HOURS, rangeLabel } from "./ranges.ts";
 import { STATUS_META } from "./status.ts";
 
@@ -46,7 +47,7 @@ export function reasonCounter(length: number, max: number): string {
 }
 
 /** One sentence for a 401 from the BFF, wherever a page's own request is refused. */
-const SIGNED_OUT = "Please sign in again.";
+const SIGNED_OUT = SIGNED_OUT_MESSAGE;
 
 export const plantCopy = {
   nav: {

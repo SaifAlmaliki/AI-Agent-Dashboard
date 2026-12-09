@@ -17,14 +17,7 @@ export async function deleteUser(auth: ApiAuth, userId: string): Promise<{ warni
   const { browsers } = expectOk(await disableUser(auth, userId, "delete"));
 
   for (const browser of browsers) {
-    try {
-      if (!(await forgetBrowser(browser))) warnings.add(BROWSER_WARNING);
-    } catch (err) {
-      console.error("Couldn't remove a cloud browser login while deleting a user", {
-        name: err instanceof Error ? err.name : typeof err,
-      });
-      warnings.add(BROWSER_WARNING);
-    }
+    if (!(await forgetBrowser(browser))) warnings.add(BROWSER_WARNING);
   }
 
   try {

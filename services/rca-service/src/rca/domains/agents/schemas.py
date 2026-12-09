@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import Field
 
 from rca.core.app_model import AppModel
-from rca.domains.dashboards.schemas import Key
+from rca.core.keys import Key
 
 # What the agent form allows; lib/agent-options.ts keeps the same numbers only for the inputs'
 # maxLength (pinned against openapi.json by lib/api/limits.test.ts)

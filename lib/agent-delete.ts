@@ -12,11 +12,5 @@ export async function deleteAgent(auth: ApiAuth, agentId: string): Promise<ApiRe
   const result = await deleteAgentRow(auth, agentId);
   if (!result.ok) return result;
   const { browser } = result.data;
-  if (!browser) return { ok: true, data: { browserForgotten: true } };
-  try {
-    return { ok: true, data: { browserForgotten: await forgetBrowser(browser) } };
-  } catch (err) {
-    console.error("Couldn't remove a cloud browser login while deleting an agent", { name: err instanceof Error ? err.name : typeof err });
-    return { ok: true, data: { browserForgotten: false } };
-  }
+  return { ok: true, data: { browserForgotten: browser ? await forgetBrowser(browser) : true } };
 }

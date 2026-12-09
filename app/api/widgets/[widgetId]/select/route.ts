@@ -4,7 +4,7 @@ import { EMPTY_REPLY } from "@/lib/agent-runtime/protocol";
 import { MISSING_AGENT, getUserAgent } from "@/lib/api/agents";
 import { orFailure } from "@/lib/api/client";
 import { getActiveDashboard } from "@/lib/dashboards";
-import { getApiAuth, sessionOrFailure } from "@/lib/session";
+import { routeSession } from "@/lib/session";
 import { applyWidgetEdit } from "@/lib/widgets/edit";
 import { registerWidgetSchedule } from "@/lib/widgets/refresh";
 import { chosenDesign, MAX_PROPOSED_DESIGNS } from "@/lib/widgets/spec";
@@ -19,11 +19,10 @@ const bodySchema = z.object({ design: z.number().int().min(0).max(MAX_PROPOSED_D
  * A proposal that edits an existing widget changes that widget instead.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ widgetId: string }> }) {
-  const session = await sessionOrFailure();
+  const session = await routeSession();
   if (session instanceof Response) return session;
-  const auth = await getApiAuth();
-  if (!session || !auth) return Response.json({ error: "Please sign in again." }, { status: 401 });
-  const userId = session.user.id;
+  const { user, auth } = session;
+  const userId = user.id;
 
   const id = z.uuid().safeParse((await params).widgetId);
   const body = bodySchema.safeParse(await request.json().catch(() => null));
