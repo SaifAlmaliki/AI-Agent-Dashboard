@@ -1,5 +1,6 @@
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.engine import make_url
 
 from rca.core.settings import Settings, get_settings
 
@@ -42,6 +43,29 @@ def test_database_url_is_built_from_the_api_password(monkeypatch):
         Settings(_env_file=None).RCA_DATABASE_URL
         == "postgresql+asyncpg://blyzk_api:pw@127.0.0.1:5432/blyzk"
     )
+
+
+def test_a_password_with_url_characters_survives_the_built_url(monkeypatch):
+    monkeypatch.delenv("RCA_DATABASE_URL", raising=False)
+    monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)
+    monkeypatch.setenv("BLYZK_API_PASSWORD", "p@ss/w:rd#?%")
+    url = make_url(Settings(_env_file=None).RCA_DATABASE_URL)
+    assert (url.username, url.password, url.host, url.database) == (
+        "blyzk_api",
+        "p@ss/w:rd#?%",
+        "db",
+        "blyzk",
+    )
+
+
+def test_a_poll_interval_below_three_seconds_is_refused(monkeypatch):
+    monkeypatch.setenv("RCA_DATABASE_URL", "postgresql+asyncpg://u:p@h/twin")
+    monkeypatch.setenv("RCA_SHARED_SECRET", "x" * 32)
+    monkeypatch.setenv("JOBS_POLL_SECONDS", "2")
+    with pytest.raises(ValidationError, match="JOBS_POLL_SECONDS"):
+        Settings(_env_file=None)
+    monkeypatch.setenv("JOBS_POLL_SECONDS", "3")
+    assert Settings(_env_file=None).JOBS_POLL_SECONDS == 3
 
 
 def test_explicit_database_url_wins(monkeypatch):

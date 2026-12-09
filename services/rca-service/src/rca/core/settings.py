@@ -3,6 +3,7 @@ from typing import Literal, Self
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL
 
 MIN_SECRET_LENGTH = 32
 
@@ -64,7 +65,8 @@ class Settings(BaseSettings):
     JOBS_SIGNING_SECRET: SecretStr | None = None
     # The longest a background run may take; the web app reads the same variable
     JOBS_TIMEOUT_SECONDS: int = Field(300, ge=120, le=1800)
-    JOBS_POLL_SECONDS: int = Field(15, ge=1)
+    # Not below 3: the tick's timeout has to outlast the dispatch HTTP call
+    JOBS_POLL_SECONDS: int = Field(15, ge=3)
     # Runs that may be going at once
     JOBS_MAX_RUNNING: int = Field(3, ge=1)
 
@@ -84,9 +86,14 @@ class Settings(BaseSettings):
             if self.BLYZK_API_PASSWORD is None:
                 raise ValueError("set RCA_DATABASE_URL or BLYZK_API_PASSWORD")
             password = self.BLYZK_API_PASSWORD.get_secret_value()
-            self.RCA_DATABASE_URL = (
-                f"postgresql+asyncpg://blyzk_api:{password}@{self.DB_HOST}:5432/blyzk"
-            )
+            self.RCA_DATABASE_URL = URL.create(
+                "postgresql+asyncpg",
+                username="blyzk_api",
+                password=password,
+                host=self.DB_HOST,
+                port=5432,
+                database="blyzk",
+            ).render_as_string(hide_password=False)
         return self
 
     @property
