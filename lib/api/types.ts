@@ -247,6 +247,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{id}/schedule-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Schedule
+         * @description Saves a schedule for the user to confirm on a chat card. Nothing runs until they do.
+         */
+        post: operations["propose_schedule_v1_agents__id__schedule_proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Schedules
+         * @description The agent's schedules in this status (paused ones included), newest first. A pure read.
+         */
+        get: operations["list_schedules_v1_agents__id__schedules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/scheduling": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scheduling View
+         * @description What the panel's Scheduling section shows: the widgets' updates, the scheduled tasks and
+         *     the latest runs. A pure read: what is due is started by the worker.
+         */
+        get: operations["scheduling_view_v1_agents__id__scheduling_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{id}/tasks": {
         parameters: {
             query?: never;
@@ -645,6 +706,55 @@ export interface paths {
         get: operations["ready_v1_ready_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Schedule
+         * @description The schedule in any status (a card's proposal included).
+         */
+        get: operations["get_schedule_v1_schedules__id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Schedule
+         * @description Deletes a confirmed schedule; its past runs stay in the history.
+         */
+        delete: operations["delete_schedule_v1_schedules__id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change Schedule
+         * @description Pauses or resumes (`{enabled}`) or edits (the schedule form) a confirmed schedule.
+         */
+        patch: operations["change_schedule_v1_schedules__id__patch"];
+        trace?: never;
+    };
+    "/v1/schedules/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Schedule
+         * @description The user answered a schedule card: confirming makes it a schedule (and removes the one it
+         *     replaces), declining turns it down. Of two confirms exactly one wins.
+         */
+        post: operations["answer_schedule_v1_schedules__id__confirm_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1359,6 +1469,21 @@ export interface components {
             /** Timeoutseconds */
             timeoutSeconds: number;
         };
+        /** ConfirmSchedule */
+        ConfirmSchedule: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            answer: "confirm";
+            schedule: components["schemas"]["ScheduleEdits"];
+        };
+        /** ConfirmedSchedule */
+        ConfirmedSchedule: {
+            /** Nextrunat */
+            nextRunAt: string | null;
+            schedule: components["schemas"]["ScheduleOut"];
+        };
         /** ConnectCard */
         ConnectCard: {
             /** App */
@@ -1504,6 +1629,14 @@ export interface components {
              */
             updatedAt: string;
         };
+        /** DeclineSchedule */
+        DeclineSchedule: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            answer: "decline";
+        };
         /** DeclinedOutcome */
         DeclinedOutcome: {
             /**
@@ -1513,6 +1646,14 @@ export interface components {
             status: "declined";
         } & {
             [key: string]: unknown;
+        };
+        /** DeclinedSchedule */
+        DeclinedSchedule: {
+            /**
+             * Declined
+             * @constant
+             */
+            declined: true;
         };
         /** DisableIn */
         DisableIn: {
@@ -1593,6 +1734,16 @@ export interface components {
             value: string;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * FixedValue
+         * @description An argument the model can't choose, such as the channel: every run uses this value.
+         */
+        FixedValue: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: string;
         };
         /** GeneratedPassword */
         GeneratedPassword: {
@@ -1828,6 +1979,16 @@ export interface components {
              * @enum {string}
              */
             type: "lagged";
+        };
+        /** LastRun */
+        LastRun: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Status */
+            status: string;
         };
         /** LayoutItem */
         LayoutItem: {
@@ -2164,6 +2325,21 @@ export interface components {
             /** Size */
             size?: ("small" | "medium" | "large") | null;
         };
+        /**
+         * PauseIn
+         * @description Pauses or resumes.
+         */
+        PauseIn: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** PermittedAction */
+        PermittedAction: {
+            /** Action */
+            action: string;
+            /** Fixed */
+            fixed: components["schemas"]["FixedValue"][];
+        };
         /** ProposalCreated */
         ProposalCreated: {
             /**
@@ -2171,6 +2347,29 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /**
+         * ProposeScheduleIn
+         * @description A schedule for the user to confirm on a chat card. Nothing runs until they do.
+         */
+        ProposeScheduleIn: {
+            /** Brief */
+            brief: string;
+            /** Isprivate */
+            isPrivate: boolean;
+            permissions?: components["schemas"]["RunPermissions"] | null;
+            /** Replacesscheduleid */
+            replacesScheduleId: string | null;
+            /** Rule */
+            rule: components["schemas"]["Once"] | components["schemas"]["Interval"] | components["schemas"]["Daily"] | components["schemas"]["Weekly"] | components["schemas"]["Monthly"];
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
+            /** Usebrowser */
+            useBrowser: boolean;
+            /** Widgetid */
+            widgetId: string | null;
         };
         /**
          * ProposeWidgetIn
@@ -2236,6 +2435,18 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * RunPermissions
+         * @description `schedulePermissionsSchema` in lib/schedules/permissions.ts, which is what's stored in
+         *     `permissions`: what each run may do with nobody watching. `browser` is one sentence on what it
+         *     may submit in the browser.
+         */
+        RunPermissions: {
+            /** Actions */
+            actions: components["schemas"]["PermittedAction"][];
+            /** Browser */
+            browser: string | null;
+        };
         /** SaveLayoutIn */
         SaveLayoutIn: {
             /** Items */
@@ -2297,6 +2508,27 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * ScheduleEdits
+         * @description What the schedule form sends (`scheduleEditsSchema` in lib/schedules/input.ts). The privacy
+         *     of the brief isn't in here, because the browser doesn't get to lower it. `permissions` only
+         *     narrows what the agent offered.
+         */
+        ScheduleEdits: {
+            /** Brief */
+            brief: string;
+            permissions: components["schemas"]["RunPermissions"];
+            /** Rule */
+            rule: components["schemas"]["Once"] | components["schemas"]["Interval"] | components["schemas"]["Daily"] | components["schemas"]["Weekly"] | components["schemas"]["Monthly"];
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
+            /** Usebrowser */
+            useBrowser: boolean;
+            /** Widgetid */
+            widgetId: string | null;
+        };
+        /**
          * ScheduleForRun
          * @description What a scheduled run reads of its schedule. `permissions` is the stored JSON as it is.
          */
@@ -2338,6 +2570,56 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * ScheduleOut
+         * @description A schedule as the chat, the tools and the panel read it, in any status.
+         */
+        ScheduleOut: {
+            /**
+             * Agentid
+             * Format: uuid
+             */
+            agentId: string;
+            /** Brief */
+            brief: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Duesince
+             * Format: date-time
+             */
+            dueSince: string;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            permissions: components["schemas"]["RunPermissions"];
+            /** Privatebrief */
+            privateBrief: boolean;
+            /** Replacesscheduleid */
+            replacesScheduleId: string | null;
+            /** Rule */
+            rule: components["schemas"]["Once"] | components["schemas"]["Interval"] | components["schemas"]["Daily"] | components["schemas"]["Weekly"] | components["schemas"]["Monthly"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "proposed" | "active" | "declined" | "finished";
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
+            /** Usebrowser */
+            useBrowser: boolean;
+            /** Widgetid */
+            widgetId: string | null;
+        };
         /** SchedulePermissions */
         SchedulePermissions: {
             /** Actions */
@@ -2376,6 +2658,57 @@ export interface components {
             widgetId: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * ScheduleRunView
+         * @description One run in the history. `actions_taken` is stored as the run wrote it.
+         */
+        ScheduleRunView: {
+            /** Actionstaken */
+            actionsTaken: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Duration */
+            duration: string | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "widget" | "task";
+            /** Result */
+            result: string | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Usedbrowser */
+            usedBrowser: boolean;
+        };
+        /**
+         * SchedulingView
+         * @description What the panel's Scheduling section shows: `SchedulingView` in lib/schedules/rule.ts.
+         */
+        SchedulingView: {
+            /** Hasmoreruns */
+            hasMoreRuns: boolean;
+            /** Runs */
+            runs: components["schemas"]["ScheduleRunView"][];
+            /** Tasks */
+            tasks: components["schemas"]["TaskScheduleView"][];
+            /** Widgets */
+            widgets: components["schemas"]["WidgetScheduleView"][];
         };
         /**
          * SelectDesignIn
@@ -2737,6 +3070,38 @@ export interface components {
             userId: string;
             /** Widgetid */
             widgetId: string | null;
+        };
+        /** TaskScheduleView */
+        TaskScheduleView: {
+            /** Brief */
+            brief: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Finished */
+            finished: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            lastRun: components["schemas"]["LastRun"] | null;
+            /** Nextrunat */
+            nextRunAt: string | null;
+            permissions: components["schemas"]["RunPermissions"];
+            /** Rule */
+            rule: components["schemas"]["Once"] | components["schemas"]["Interval"] | components["schemas"]["Daily"] | components["schemas"]["Weekly"] | components["schemas"]["Monthly"];
+            /** Running */
+            running: boolean;
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
+            /** Usebrowser */
+            useBrowser: boolean;
+            /** Widgetid */
+            widgetId: string | null;
+            /** Widgettitle */
+            widgetTitle: string | null;
         };
         /**
          * TaskSummary
@@ -3502,6 +3867,30 @@ export interface components {
             subtitle: string | null;
             /** Syncerror */
             syncError: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * WidgetScheduleView
+         * @description When a widget updates, for the panel: `WidgetScheduleView` in lib/schedules/rule.ts.
+         */
+        WidgetScheduleView: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            lastRun: components["schemas"]["LastRun"] | null;
+            /** Nextrunat */
+            nextRunAt: string | null;
+            /** Rule */
+            rule: components["schemas"]["Once"] | components["schemas"]["Interval"] | components["schemas"]["Daily"] | components["schemas"]["Weekly"] | components["schemas"]["Monthly"];
+            /** Running */
+            running: boolean;
             /** Timezone */
             timezone: string;
             /** Title */
@@ -4343,6 +4732,136 @@ export interface operations {
             };
         };
     };
+    propose_schedule_v1_agents__id__schedule_proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeScheduleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalCreated"];
+                };
+            };
+            /** @description No such agent of yours, or no such widget or schedule of it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `limit_reached`: the agent has 20 scheduled tasks */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_schedules_v1_agents__id__schedules_get: {
+        parameters: {
+            query?: {
+                status?: "active";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"][];
+                };
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    scheduling_view_v1_agents__id__scheduling_get: {
+        parameters: {
+            query?: {
+                /** @description How many runs of history */
+                runs?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchedulingView"];
+                };
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_tasks_v1_agents__id__tasks_get: {
         parameters: {
             query?: {
@@ -5146,6 +5665,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ready"];
+                };
+            };
+        };
+    };
+    get_schedule_v1_schedules__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"];
+                };
+            };
+            /** @description No such schedule of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_schedule_v1_schedules__id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such schedule of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_schedule_v1_schedules__id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PauseIn"] | components["schemas"]["ScheduleEdits"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"];
+                };
+            };
+            /** @description No such schedule of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `finished` or `time_passed`: it can't be resumed as it is */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_schedule_v1_schedules__id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeclineSchedule"] | components["schemas"]["ConfirmSchedule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmedSchedule"] | components["schemas"]["DeclinedSchedule"];
+                };
+            };
+            /** @description No such schedule of yours, or it expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `already_confirmed` or `already_declined`: answered already */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

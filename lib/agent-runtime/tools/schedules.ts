@@ -7,14 +7,20 @@ import { isReadOnlyAction } from "@/lib/agent-runtime/apps/action-policy";
 import { appForAction } from "@/lib/apps/catalog";
 import { getAppConnection } from "@/lib/apps/composio";
 import { cleanFixedArguments, type ScheduleAction } from "@/lib/schedules/permissions";
-import type { ApiAuth } from "@/lib/api/client";
+import { userMessage, type ApiAuth, type ApiFailure } from "@/lib/api/client";
+import { getSchedule, proposeSchedule } from "@/lib/api/schedules";
 import { getWidget } from "@/lib/api/widgets";
 import { ruleProblem, type ScheduleProposal } from "@/lib/schedules/rule";
-import { createScheduleProposal, getOwnedSchedule, hasRoomForSchedule } from "@/lib/schedules/store";
 
 type Owner = { userId: string; agentId: string; auth: ApiAuth };
 
 const failure = (code: string, message: string, next: string) => JSON.stringify({ ok: false, code, message, next });
+
+function proposalRefused(refused: ApiFailure): string {
+  if (refused.code === "limit_reached") return failure("too_many", "This agent has the most scheduled tasks it can have.", "Tell the user to delete one first.");
+  if (refused.code === "bad_schedule") return failure("bad_schedule", refused.detail, "Pick another time, or ask the user which they meant.");
+  return failure("not_saved", userMessage(refused), "Tell the user it couldn't be saved right now, and offer to try again.");
+}
 
 /** Shows the user a form for a schedule. Nothing runs from this: only their Confirm on the card creates or changes anything. */
 export function createScheduleTool({ owner, guard, priorPrivateData, timezone, emit }: { owner: Owner; guard: BrowserGuard; priorPrivateData: boolean; timezone: string; emit: (event: AgentRunEvent) => void }) {
@@ -64,9 +70,8 @@ export function createScheduleTool({ owner, guard, priorPrivateData, timezone, e
         if (!task) return failure("no_brief", "The brief is empty.", "Say what each run should do.");
         const widget = refresh_widget_id ? await ownWidget(refresh_widget_id) : undefined;
         if (refresh_widget_id && !widget) return failure("not_found", "That widget doesn't exist.", "Use an id from your list of widgets, or null.");
-        const replaced = replaces_schedule_id ? await getOwnedSchedule(owner.userId, replaces_schedule_id).catch(() => undefined) : undefined;
+        const replaced = replaces_schedule_id ? await getSchedule(owner.auth, replaces_schedule_id) : undefined;
         if (replaces_schedule_id && (!replaced || replaced.agentId !== owner.agentId)) return failure("not_found", "That schedule doesn't exist.", "Use an id from your list of scheduled tasks, or null.");
-        if (!replaced && !(await hasRoomForSchedule(owner))) return failure("too_many", "This agent has the most scheduled tasks it can have.", "Tell the user to delete one first.");
 
         const actions: ScheduleAction[] = [];
         for (const { action, fixed_arguments } of allowed_actions.slice(0, 5)) {
@@ -83,7 +88,9 @@ export function createScheduleTool({ owner, guard, priorPrivateData, timezone, e
 
         const shortTitle = title.trim().slice(0, 120) || "Scheduled task";
         // What this reply has read can end up in the brief, so a run of it mustn't have tools that reach other sites.
-        const id = await createScheduleProposal(owner, { title: shortTitle, brief: task, rule, timezone, useBrowser: use_browser, isPrivate: guard.onPrivateData || priorPrivateData || !!replaced?.privateBrief, permissions, widgetId: widget?.id ?? null, replacesScheduleId: replaced?.id ?? null });
+        const saved = await proposeSchedule(owner.auth, owner.agentId, { title: shortTitle, brief: task, rule, timezone, useBrowser: use_browser, isPrivate: guard.onPrivateData || priorPrivateData || !!replaced?.privateBrief, permissions, widgetId: widget?.id ?? null, replacesScheduleId: replaced?.id ?? null });
+        if (!saved.ok) return proposalRefused(saved);
+        const { id } = saved.data;
         proposal = { id, target: "task", title: shortTitle, brief: task, rule, timezone, useBrowser: use_browser, permissions, widgetId: widget?.id ?? null, replaces: !!replaced };
       }
       emit({ type: "schedule_proposal", proposal });

@@ -133,6 +133,23 @@ async def lock_widget(conn: AsyncConnection, user_id: str, widget_id: UUID) -> R
     return result.first()
 
 
+async def hold_widget(conn: AsyncConnection, user_id: str, widget_id: UUID, agent_id: UUID) -> bool:
+    """Keeps the user's active widget of this agent from being deleted until the transaction ends
+    (`FOR KEY SHARE`: changing it is still fine), for a row that is about to name it. Taken after
+    the agent and before any schedule or task row. False when there is no such widget."""
+    result = await conn.execute(
+        select(widgets.c.id)
+        .where(
+            widgets.c.id == widget_id,
+            widgets.c.user_id == user_id,
+            widgets.c.agent_id == agent_id,
+            widgets.c.status == "active",
+        )
+        .with_for_update(key_share=True)
+    )
+    return result.first() is not None
+
+
 async def claim_proposal(
     conn: AsyncConnection, user_id: str, widget_id: UUID, changes: dict
 ) -> Row | None:

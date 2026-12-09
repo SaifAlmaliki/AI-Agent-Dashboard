@@ -164,6 +164,28 @@ def test_widget_proposal_and_update_endpoints_are_documented():
     assert set(schemas["ScheduleChanged"]["required"]) == {"widget", "moved", "enabledChanged"}
 
 
+def test_schedule_endpoints_are_documented():
+    spec = build_openapi()
+    paths = spec["paths"]
+    assert set(paths["/v1/schedules/{id}"]) == {"get", "patch", "delete"}
+    assert "201" in paths["/v1/agents/{id}/schedule-proposals"]["post"]["responses"]
+    assert "409" in paths["/v1/agents/{id}/schedule-proposals"]["post"]["responses"]
+    confirm = paths["/v1/schedules/{id}/confirm"]["post"]["responses"]
+    assert {"200", "404", "409"} <= set(confirm)
+    assert "409" in paths["/v1/schedules/{id}"]["patch"]["responses"]
+    assert "204" in paths["/v1/schedules/{id}"]["delete"]["responses"]
+    runs = next(
+        p for p in paths["/v1/agents/{id}/scheduling"]["get"]["parameters"] if p["name"] == "runs"
+    )
+    assert (runs["schema"]["minimum"], runs["schema"]["maximum"]) == (1, 200)
+    schemas = spec["components"]["schemas"]
+    assert set(schemas["SchedulingView"]["required"]) == {"widgets", "tasks", "runs", "hasMoreRuns"}
+    assert "jobsAvailable" not in schemas["SchedulingView"]["properties"]  # CloudHike is gone
+    assert set(schemas["ConfirmedSchedule"]["required"]) == {"schedule", "nextRunAt"}
+    assert "dueSince" in schemas["ScheduleOut"]["required"]
+    assert "jobScheduleIds" not in schemas["ScheduleOut"]["properties"]
+
+
 def test_contract_lists_every_v1_route_with_bearer_security():
     spec = build_openapi()
     assert set(spec["paths"]) == {
@@ -208,6 +230,11 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/widgets/{id}/schedule",
         "/v1/widgets/{id}/refresh",
         "/v1/dashboards/{id}/layout",
+        "/v1/agents/{id}/schedule-proposals",
+        "/v1/agents/{id}/schedules",
+        "/v1/agents/{id}/scheduling",
+        "/v1/schedules/{id}",
+        "/v1/schedules/{id}/confirm",
         "/v1/meta",
         "/v1/assets",
         "/v1/assets/{stacker}",

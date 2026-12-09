@@ -1,165 +1,19 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { agentSchedules, agentTasks, db, type AgentSchedule, type AgentTask } from "@/db";
+import { eq } from "drizzle-orm";
+import { agentSchedules, agentTasks, db } from "@/db";
 import { describeRunError } from "@/lib/agent-runtime/errors";
 import { getJobTimeoutSeconds } from "@/lib/agent-runtime/limits";
-import { EMPTY_REPLY, type ActionTaken } from "@/lib/agent-runtime/protocol";
+import type { ActionTaken } from "@/lib/agent-runtime/protocol";
 import { streamAgentReply } from "@/lib/agent-runtime/run";
 import { isBrowserStep } from "@/lib/agent-runtime/tools";
 import type { Agent } from "@/lib/api/agents";
 import type { ApiAuth } from "@/lib/api/client";
-import { saveAgentReply } from "@/lib/api/conversation";
+import { listActiveSchedules, type Schedule } from "@/lib/api/schedules";
 import { finishTask, type ScheduleForRun, type TaskRef } from "@/lib/api/tasks";
-import { areJobsAvailable } from "@/lib/jobs";
-import { describeRule, formatRunTime, nextRunAfter, normalizeRule, ruleProblem, type ScheduleRule, type SchedulingView, type TaskScheduleView, type WidgetScheduleView } from "@/lib/schedules/rule";
-import { actionLabel, appForAction } from "@/lib/apps/catalog";
-import { hasPermissions, narrowPermissions, type SchedulePermissions } from "@/lib/schedules/permissions";
-import { getOwnedSchedule, hasRoomForSchedule, listConfirmedSchedules } from "@/lib/schedules/store";
-import { deleteJobSchedules, replaceJobSchedules, switchJobSchedules, type JobScheduleSpec } from "@/lib/schedules/sync";
-import { getWidget, listWidgets } from "@/lib/api/widgets";
-import { taskDuration } from "@/lib/widgets/format";
+import type { SchedulePermissions } from "@/lib/schedules/permissions";
+import { nextRunAfter } from "@/lib/schedules/rule";
 
-export const SCHEDULED_TASK_PATH = "/api/jobs/scheduled-task";
-
-const ACTIVE_TASKS = ["queued", "running"];
 /** How many due schedules one look at the panel can start, because each one is an agent run. */
 const MAX_CATCH_UPS = 3;
-const JOBS_REFUSED = "The scheduling service refused this schedule, so nothing changed.";
-
-export type ScheduleEdits = { title: string; brief: string; rule: ScheduleRule; timezone: string; useBrowser: boolean; widgetId: string | null; permissions: SchedulePermissions };
-export type ScheduleResult<T = AgentSchedule> = { ok: true; schedule: T } | { ok: false; status: number; message: string };
-
-const fail = (status: number, message: string) => ({ ok: false as const, status, message });
-
-function jobSpec(schedule: Pick<AgentSchedule, "id" | "title" | "rule" | "timezone" | "enabled">): JobScheduleSpec {
-  return { seed: schedule.id, name: `Task: ${schedule.title}`, rule: schedule.rule, timezone: schedule.timezone, path: SCHEDULED_TASK_PATH, body: { scheduleId: schedule.id }, enabled: schedule.enabled };
-}
-
-/** The checks both confirming and editing need. Throws an ApiError when rca-api can't answer. */
-async function editsProblem(auth: ApiAuth, agentId: string, seed: string, edits: ScheduleEdits): Promise<string | undefined> {
-  const problem = ruleProblem(edits.rule, edits.timezone, seed);
-  if (problem) return problem;
-  if (!edits.widgetId) return undefined;
-  const widget = await getWidget(auth, edits.widgetId);
-  return widget?.status === "active" && widget.agentId === agentId ? undefined : "That widget no longer exists.";
-}
-
-/**
- * The user pressed Confirm. Taking the proposal comes first, so a second press or another tab can't create it twice,
- * and a refusal from Jobs hands it back so they can try again. The brief's privacy was set when it was proposed and stays.
- */
-export async function confirmSchedule(auth: ApiAuth, userId: string, id: string, edits: ScheduleEdits): Promise<ScheduleResult<{ row: AgentSchedule; message: string }>> {
-  const proposal = await getOwnedSchedule(userId, id);
-  if (!proposal) return fail(404, "This schedule expired. Ask the agent to set it up again.");
-  if (proposal.status !== "proposed") return fail(409, proposal.status === "declined" ? "You turned this schedule down." : "You've already confirmed this schedule.");
-  const problem = await editsProblem(auth, proposal.agentId, id, edits);
-  if (problem) return fail(400, problem);
-  if (!proposal.replacesScheduleId && !(await hasRoomForSchedule(proposal))) return fail(400, "This agent has the most scheduled tasks it can have. Delete one first.");
-  const permissions = narrowPermissions(proposal.permissions, edits.permissions);
-  if (typeof permissions === "string") return fail(400, permissions);
-
-  const rule = normalizeRule(edits.rule);
-  const [claimed] = await db
-    .update(agentSchedules)
-    .set({ ...edits, rule, permissions: edits.useBrowser ? permissions : { ...permissions, browser: null }, status: "active", enabled: true, dueSince: new Date() })
-    .where(and(eq(agentSchedules.id, id), eq(agentSchedules.status, "proposed")))
-    .returning();
-  if (!claimed) return fail(409, "You've already confirmed this schedule.");
-
-  let jobScheduleIds: string[];
-  try {
-    jobScheduleIds = await replaceJobSchedules(jobSpec(claimed), []);
-  } catch (err) {
-    console.error("Jobs refused a schedule", { status: (err as { status?: unknown })?.status });
-    await db.update(agentSchedules).set({ status: "proposed" }).where(eq(agentSchedules.id, id));
-    return fail(502, JOBS_REFUSED);
-  }
-  const [row] = await db.update(agentSchedules).set({ jobScheduleIds }).where(eq(agentSchedules.id, id)).returning();
-
-  if (claimed.replacesScheduleId) {
-    const old = await getOwnedSchedule(userId, claimed.replacesScheduleId);
-    if (old && old.status === "active") await deleteSchedule(old);
-  }
-
-  const next = nextRunAfter(row.rule, row.timezone, row.id);
-  const allowed = hasPermissions(row.permissions) ? ` Each run will do this without asking: ${describePermissions(row.permissions)}.` : "";
-  const message = `Scheduled "${row.title}": ${describeRule(row.rule)} (${row.timezone}).${next ? ` The first run is ${formatRunTime(next, row.timezone)}.` : ""}${allowed} You can pause or change it under Scheduling in this agent's panel.`;
-  // The model reads this later, so it knows the schedule exists. A failure here doesn't undo it.
-  await saveAgentReply(auth, row.agentId, { ...EMPTY_REPLY, content: message }).catch((err) => console.error("Couldn't save a schedule message", err));
-  return { ok: true, schedule: { row, message } };
-}
-
-export async function declineSchedule(userId: string, id: string): Promise<boolean> {
-  const rows = await db
-    .update(agentSchedules)
-    .set({ status: "declined" })
-    .where(and(eq(agentSchedules.id, id), eq(agentSchedules.userId, userId), eq(agentSchedules.status, "proposed")))
-    .returning({ id: agentSchedules.id });
-  return rows.length > 0;
-}
-
-/** Changes a confirmed schedule. Jobs goes first and a refusal leaves it as it was, so the panel always shows what's really scheduled. */
-export async function editSchedule(auth: ApiAuth, schedule: AgentSchedule, edits: ScheduleEdits): Promise<ScheduleResult> {
-  const problem = await editsProblem(auth, schedule.agentId, schedule.id, edits);
-  if (problem) return fail(400, problem);
-  const permissions = narrowPermissions(schedule.permissions, edits.permissions);
-  if (typeof permissions === "string") return fail(400, permissions);
-  const rule = normalizeRule(edits.rule);
-  const moved = JSON.stringify(rule) !== JSON.stringify(schedule.rule) || edits.timezone !== schedule.timezone || edits.title !== schedule.title;
-  // A finished one-time schedule that gets a new time comes back to life.
-  const status = "active";
-  try {
-    const jobScheduleIds = moved || schedule.status === "finished" ? await replaceJobSchedules(jobSpec({ ...schedule, ...edits, rule }), schedule.jobScheduleIds) : schedule.jobScheduleIds;
-    const [row] = await db
-      .update(agentSchedules)
-      .set({ ...edits, rule, permissions: edits.useBrowser ? permissions : { ...permissions, browser: null }, status, jobScheduleIds, ...(moved && { dueSince: new Date() }) })
-      .where(eq(agentSchedules.id, schedule.id))
-      .returning();
-    return { ok: true, schedule: row };
-  } catch (err) {
-    console.error("Jobs refused a schedule change", { status: (err as { status?: unknown })?.status });
-    return fail(502, JOBS_REFUSED);
-  }
-}
-
-/** Pauses or resumes. Resuming counts the next run from now, so the time it missed while paused doesn't fire at once. */
-export async function setScheduleEnabled(schedule: AgentSchedule, enabled: boolean): Promise<ScheduleResult> {
-  if (schedule.status !== "active") return fail(409, "This schedule has finished. Edit it to give it a new time.");
-  if (enabled && !nextRunAfter(schedule.rule, schedule.timezone, schedule.id)) return fail(409, "Its time passed while it was paused. Edit it to pick a new one.");
-  try {
-    const jobScheduleIds = await switchJobSchedules(jobSpec({ ...schedule, enabled }), schedule.jobScheduleIds);
-    const [row] = await db
-      .update(agentSchedules)
-      .set({ enabled, jobScheduleIds, ...(enabled && !schedule.enabled && { dueSince: new Date() }) })
-      .where(eq(agentSchedules.id, schedule.id))
-      .returning();
-    return { ok: true, schedule: row };
-  } catch (err) {
-    console.error("Jobs refused to resume a schedule", { status: (err as { status?: unknown })?.status });
-    return fail(502, "The scheduling service couldn't resume this, so it's still paused. Please try again.");
-  }
-}
-
-/** Past runs stay in the history. If Jobs can't delete its side, that schedule's next run finds nothing and does nothing. */
-export async function deleteSchedule(schedule: AgentSchedule): Promise<void> {
-  await db.delete(agentSchedules).where(eq(agentSchedules.id, schedule.id));
-  await deleteJobSchedules(schedule.jobScheduleIds);
-}
-
-/** A one-time schedule is over once its time has come. */
-async function finishIfOneTime(schedule: AgentSchedule) {
-  if (schedule.rule.kind !== "once") return;
-  await db.update(agentSchedules).set({ status: "finished", jobScheduleIds: [] }).where(eq(agentSchedules.id, schedule.id));
-  await deleteJobSchedules(schedule.jobScheduleIds);
-}
-
-/** The actions in words, for messages to the user and the run's own record. */
-function describePermissions({ actions, browser }: SchedulePermissions): string {
-  const apps = actions.map(({ action, fixed }) => {
-    const where = fixed.map(({ name, value }) => `${name.replace(/_/g, " ")}: ${value}`).join(", ");
-    return `${appForAction(action)?.name ?? "App"}: ${actionLabel(action)}${where ? ` (${where})` : ""}`;
-  });
-  return [...apps, ...(browser ? [`In the browser: ${browser}`] : [])].join("; ");
-}
 
 /** What the user confirmed on the form. It comes from the schedule's own row, so nothing a run reads can add to it. */
 function permissionsPrompt({ actions, browser }: SchedulePermissions): string {
@@ -236,10 +90,10 @@ function describeActionTaken({ app, action, ok, error }: ActionTaken): string {
  * Queues a run without waiting for it: rca-jobs hands it to the web app to run within a poll. The row is the
  * schedule's one run (the unique index), so False means one is already going.
  */
-export async function startScheduleRun(schedule: AgentSchedule): Promise<boolean> {
+export async function startScheduleRun(userId: string, schedule: Pick<Schedule, "id" | "agentId" | "title" | "brief">): Promise<boolean> {
   const [task] = await db
     .insert(agentTasks)
-    .values({ agentId: schedule.agentId, userId: schedule.userId, title: schedule.title, prompt: schedule.brief, source: "schedule", scheduleId: schedule.id })
+    .values({ agentId: schedule.agentId, userId, title: schedule.title, prompt: schedule.brief, source: "schedule", scheduleId: schedule.id })
     .onConflictDoNothing()
     .returning({ id: agentTasks.id });
   if (!task) return false;
@@ -247,99 +101,30 @@ export async function startScheduleRun(schedule: AgentSchedule): Promise<boolean
   return true;
 }
 
-/** Called whenever the panel looks. Retries a schedule Jobs doesn't have yet, and without Jobs queues what's due. Never throws, because the read matters more. */
-async function catchUpSchedules(rows: AgentSchedule[]) {
+/** A one-time schedule is over once its time has come. */
+async function finishIfOneTime(schedule: Schedule) {
+  if (schedule.rule.kind !== "once") return;
+  await db.update(agentSchedules).set({ status: "finished" }).where(eq(agentSchedules.id, schedule.id));
+}
+
+/**
+ * Called whenever the panel looks, until the worker takes this over (Task 16): queues what is due. Never throws,
+ * because the read matters more.
+ */
+export async function catchUpSchedules(auth: ApiAuth, userId: string, agentId: string) {
   try {
-    const live = rows.filter((row) => row.status === "active" && row.enabled);
-    if (areJobsAvailable()) {
-      await Promise.all(
-        live
-          .filter((row) => row.jobScheduleIds.length === 0)
-          .map(async (row) => {
-            const jobScheduleIds = await replaceJobSchedules(jobSpec(row), []);
-            await db.update(agentSchedules).set({ jobScheduleIds }).where(eq(agentSchedules.id, row.id));
-          }),
-      );
-      return;
-    }
     const now = Date.now();
-    const due = live.filter((row) => {
-      const next = nextRunAfter(row.rule, row.timezone, row.id, row.dueSince);
+    const due = (await listActiveSchedules(auth, agentId)).filter((row) => {
+      if (!row.enabled) return false;
+      const next = nextRunAfter(row.rule, row.timezone, row.id, new Date(row.dueSince));
       return !!next && next.getTime() <= now;
     });
     await Promise.all(
       due.slice(0, MAX_CATCH_UPS).map(async (row) => {
-        if (await startScheduleRun(row)) await finishIfOneTime(row);
+        if (await startScheduleRun(userId, row)) await finishIfOneTime(row);
       }),
     );
   } catch (err) {
     console.error("Schedule catch-up failed", err);
   }
-}
-
-type LastRun = WidgetScheduleView["lastRun"];
-
-/** Everything the panel's Scheduling section shows. The owner is part of every query, so a foreign agent gives nothing. Throws an ApiError when rca-api can't answer. */
-export async function getSchedulingView(auth: ApiAuth, userId: string, agentId: string, runLimit: number): Promise<SchedulingView> {
-  const initial = await listConfirmedSchedules(userId, agentId);
-  await catchUpSchedules(initial);
-  const [schedules, widgetRows] = await Promise.all([listConfirmedSchedules(userId, agentId), listWidgets(auth, { agentId })]);
-  const updatable = widgetRows.filter((row) => row.schedule);
-
-  const owned = and(eq(agentTasks.userId, userId), eq(agentTasks.agentId, agentId));
-  const [latestByWidget, latestBySchedule, runRows] = await Promise.all([
-    db.selectDistinctOn([agentTasks.widgetId]).from(agentTasks).where(and(owned, eq(agentTasks.source, "widget"))).orderBy(agentTasks.widgetId, desc(agentTasks.createdAt)),
-    db.selectDistinctOn([agentTasks.scheduleId]).from(agentTasks).where(and(owned, eq(agentTasks.source, "schedule"))).orderBy(agentTasks.scheduleId, desc(agentTasks.createdAt)),
-    db.select().from(agentTasks).where(and(owned, inArray(agentTasks.source, ["widget", "schedule"]))).orderBy(desc(agentTasks.createdAt)).limit(runLimit + 1),
-  ]);
-  const lastRun = (task?: AgentTask): LastRun => (task ? { status: task.status, at: (task.finishedAt ?? task.createdAt).toISOString() } : null);
-  const isRunning = (task?: AgentTask) => !!task && ACTIVE_TASKS.includes(task.status);
-  const widgetTask = new Map(latestByWidget.map((task) => [task.widgetId, task]));
-  const scheduleTask = new Map(latestBySchedule.map((task) => [task.scheduleId, task]));
-  const titles = new Map(widgetRows.map((row) => [row.id, row.title]));
-
-  const widgetViews: WidgetScheduleView[] = updatable.map((row) => ({
-    id: row.id,
-    title: row.title,
-    rule: row.schedule!,
-    timezone: row.timezone,
-    enabled: row.scheduleEnabled,
-    nextRunAt: row.nextRunAt ?? null,
-    lastRun: lastRun(widgetTask.get(row.id)),
-    running: isRunning(widgetTask.get(row.id)),
-  }));
-  const taskViews: TaskScheduleView[] = schedules.map((row) => ({
-    id: row.id,
-    title: row.title,
-    brief: row.brief,
-    rule: row.rule,
-    timezone: row.timezone,
-    enabled: row.enabled,
-    finished: row.status === "finished",
-    useBrowser: row.useBrowser,
-    permissions: row.permissions,
-    widgetId: row.widgetId,
-    widgetTitle: row.widgetId ? (titles.get(row.widgetId) ?? null) : null,
-    nextRunAt: row.status === "active" && row.enabled ? (nextRunAfter(row.rule, row.timezone, row.id)?.toISOString() ?? null) : null,
-    lastRun: lastRun(scheduleTask.get(row.id)),
-    running: isRunning(scheduleTask.get(row.id)),
-  }));
-
-  return {
-    widgets: widgetViews,
-    tasks: taskViews,
-    runs: runRows.slice(0, runLimit).map((row) => ({
-      id: row.id,
-      title: row.title,
-      kind: row.source === "widget" ? "widget" : "task",
-      status: row.status,
-      result: row.result,
-      error: row.error,
-      createdAt: row.createdAt.toISOString(),
-      duration: row.finishedAt ? taskDuration(row.createdAt, row.finishedAt) : null,
-      usedBrowser: row.usedBrowser,
-      actionsTaken: row.actionsTaken,
-    })),
-    hasMoreRuns: runRows.length > runLimit,
-  };
 }

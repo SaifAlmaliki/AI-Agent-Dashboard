@@ -5,10 +5,11 @@ dispatcher and the sweeper ask (`queued_ready`, `dead_running_tasks`, ...) look 
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import Row, and_, func, or_, select, text, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from rca.core.lock import JOBS_DISPATCH_KEY
@@ -29,6 +30,16 @@ _SUMMARY_COLUMNS = (
     agent_tasks.c.result,
     agent_tasks.c.error,
     agent_tasks.c.created_at,
+)
+# What the panel's run history shows of a task
+_RUN_COLUMNS = (
+    agent_tasks.c.id,
+    agent_tasks.c.source,
+    agent_tasks.c.status,
+    agent_tasks.c.created_at,
+    agent_tasks.c.finished_at,
+    agent_tasks.c.used_browser,
+    agent_tasks.c.actions_taken,
 )
 _WIDGET_RUN_COLUMNS = (
     widgets.c.id,
@@ -130,6 +141,41 @@ async def list_chat_tasks(
             agent_tasks.c.user_id == user_id,
             agent_tasks.c.agent_id == agent_id,
             agent_tasks.c.source == "chat",
+        )
+        .order_by(agent_tasks.c.created_at.desc(), agent_tasks.c.id.desc())
+        .limit(limit)
+    )
+    return list(result.all())
+
+
+async def latest_run_per(
+    conn: AsyncConnection, user_id: str, agent_id: UUID, source: Literal["widget", "schedule"]
+) -> dict[UUID, Row]:
+    """The agent's latest widget updates by widget (`source="widget"`) or latest scheduled runs by
+    schedule (`source="schedule"`)."""
+    owner = agent_tasks.c.widget_id if source == "widget" else agent_tasks.c.schedule_id
+    result = await conn.execute(
+        select(owner.label("owner_id"), *_RUN_COLUMNS)
+        .where(
+            agent_tasks.c.user_id == user_id,
+            agent_tasks.c.agent_id == agent_id,
+            agent_tasks.c.source == source,
+            owner.is_not(None),
+        )
+        .ext(distinct_on(owner))
+        .order_by(owner, agent_tasks.c.created_at.desc(), agent_tasks.c.id.desc())
+    )
+    return {row.owner_id: row for row in result}
+
+
+async def recent_runs(conn: AsyncConnection, user_id: str, agent_id: UUID, limit: int) -> list[Row]:
+    """The agent's latest widget updates and scheduled runs, newest first."""
+    result = await conn.execute(
+        select(*_RUN_COLUMNS, agent_tasks.c.title, agent_tasks.c.result, agent_tasks.c.error)
+        .where(
+            agent_tasks.c.user_id == user_id,
+            agent_tasks.c.agent_id == agent_id,
+            agent_tasks.c.source.in_(("widget", "schedule")),
         )
         .order_by(agent_tasks.c.created_at.desc(), agent_tasks.c.id.desc())
         .limit(limit)

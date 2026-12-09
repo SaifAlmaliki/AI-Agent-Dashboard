@@ -11,10 +11,10 @@ import { createWorkLog } from "@/lib/agent-runtime/work-log";
 import { saveWidgetDataFromRun, writeWrapUp } from "@/lib/agent-runtime/wrap-up";
 import { hasPermissions, type SchedulePermissions } from "@/lib/schedules/permissions";
 import { describeRule } from "@/lib/schedules/rule";
-import { listActiveSchedules } from "@/lib/schedules/store";
 import { userModelParts, type PreparedAttachment } from "@/lib/chat-files";
 import { fittingForms, resolveWidgetForm, type WidgetRecord } from "@/lib/widgets/spec";
 import { createUsageMeter, type UsageSource } from "@/lib/usage/meter";
+import { listActiveSchedules } from "@/lib/api/schedules";
 import { recordUsage } from "@/lib/api/usage";
 import { listWidgets } from "@/lib/api/widgets";
 
@@ -84,7 +84,7 @@ export async function* streamAgentReply(
   const runRecord = { runId: randomUUID(), agentId: agent.id, source: options.source ?? (options.mode === "chat" ? "chat" : "task") } as const;
   const savedLoginHosts = options.useBrowser && isBrowserAvailable() ? await getSavedLoginHosts(options.auth, agent.id) : [];
   const widgets = options.mode === "chat" ? await listWidgets(options.auth, { agentId: agent.id }) : [];
-  const schedules = options.mode === "chat" ? await listActiveSchedules(agent.userId, agent.id) : [];
+  const schedules = options.mode === "chat" ? await listActiveSchedules(options.auth, agent.id) : [];
   const toolset = createAgentToolset(
     { userId: agent.userId, agentId: agent.id, auth: options.auth },
     {

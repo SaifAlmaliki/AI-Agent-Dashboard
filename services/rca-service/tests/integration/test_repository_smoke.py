@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
-from sqlalchemy import insert
+from sqlalchemy import func, insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from rca.core.db import create_engine
@@ -18,6 +18,7 @@ from rca.domains.auth import repository as auth
 from rca.domains.browsers import repository as browsers_repository
 from rca.domains.dashboards import repository as dashboards_repository
 from rca.domains.messages import repository as messages_repository
+from rca.domains.schedules import repository as schedules_repository
 from rca.domains.tasks import repository as tasks_repository
 from rca.domains.usage import repository as usage_repository
 from rca.domains.users import repository as users_repository
@@ -157,6 +158,43 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "widgets.lock_due_widget": lambda c: widgets_repository.lock_due_widget(
         c, SimpleNamespace(id=UUID(int=1), agent_id=UUID(int=2), last_run_at=None)
     ),
+    "widgets.hold_widget": lambda c: widgets_repository.hold_widget(
+        c, "u1", UUID(int=1), UUID(int=2)
+    ),
+    "schedules.find_schedule": lambda c: schedules_repository.find_schedule(c, "u1", UUID(int=1)),
+    "schedules.find_confirmed": lambda c: schedules_repository.find_confirmed(c, "u1", UUID(int=1)),
+    "schedules.lock_confirmed": lambda c: schedules_repository.lock_confirmed(c, "u1", UUID(int=1)),
+    "schedules.list_schedules": lambda c: schedules_repository.list_schedules(
+        c, "u1", UUID(int=1), ("active", "finished")
+    ),
+    "schedules.count_active": lambda c: schedules_repository.count_active(c, "u1", UUID(int=1)),
+    "schedules.lock_active": lambda c: schedules_repository.lock_active(c, "u1", UUID(int=1)),
+    "schedules.insert_proposal": lambda c: _insert_schedule_proposal(c),
+    "schedules.delete_stale_proposals": lambda c: schedules_repository.delete_stale_proposals(
+        c, "u1", UUID(int=1)
+    ),
+    "schedules.claim_proposal": lambda c: schedules_repository.claim_proposal(
+        c,
+        "u1",
+        UUID(int=1),
+        {
+            "status": "active",
+            "rule": {"kind": "daily", "times": ["08:00"]},
+            "due_since": func.now(),
+        },
+    ),
+    "schedules.decline_proposal": lambda c: schedules_repository.decline_proposal(
+        c, "u1", UUID(int=1)
+    ),
+    "schedules.update_confirmed": lambda c: schedules_repository.update_confirmed(
+        c, "u1", UUID(int=1), {"enabled": False, "due_since": func.now()}
+    ),
+    "schedules.delete_confirmed": lambda c: schedules_repository.delete_confirmed(
+        c, "u1", UUID(int=1)
+    ),
+    "schedules.delete_replaced": lambda c: schedules_repository.delete_replaced(
+        c, "u1", UUID(int=1), UUID(int=2)
+    ),
     "usage.insert_usage": lambda c: _insert_usage(c),
     "usage.totals": lambda c: usage_repository.totals(c, "u1", _START),
     "usage.tokens_per_day": lambda c: usage_repository.tokens_per_day(c, "u1", _START),
@@ -174,6 +212,10 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "tasks.insert_task": lambda c: _insert_task(c),
     "tasks.find_task": lambda c: tasks_repository.find_task(c, "u1", UUID(int=1)),
     "tasks.list_chat_tasks": lambda c: tasks_repository.list_chat_tasks(c, "u1", UUID(int=1), 10),
+    "tasks.latest_run_per": lambda c: tasks_repository.latest_run_per(
+        c, "u1", UUID(int=1), "schedule"
+    ),
+    "tasks.recent_runs": lambda c: tasks_repository.recent_runs(c, "u1", UUID(int=1), 21),
     "tasks.claim_task": lambda c: tasks_repository.claim_task(c, UUID(int=1), "u1"),
     "tasks.finish_task": lambda c: tasks_repository.finish_task(
         c,
@@ -251,6 +293,20 @@ async def _insert_proposal(conn: AsyncConnection) -> None:
             "data": {},
             "proposed_designs": [],
             "schedule": None,
+        },
+    )
+
+
+async def _insert_schedule_proposal(conn: AsyncConnection) -> None:
+    agent_id = await _smoke_agent(conn)
+    await schedules_repository.insert_proposal(
+        conn,
+        {
+            "user_id": "smoke-chat",
+            "agent_id": agent_id,
+            "title": "S",
+            "brief": "b",
+            "rule": {"kind": "daily", "times": ["08:00"]},
         },
     )
 

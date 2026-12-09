@@ -1,6 +1,3 @@
-import { z } from "zod";
-
-
 /**
  * What a scheduled run may do without asking, because the user asked for it and confirmed it on the form. By default
  * that's nothing. A run happens with nobody watching while reading web pages and emails that can try to steer it,
@@ -20,33 +17,7 @@ export const NO_PERMISSIONS: SchedulePermissions = { actions: [], browser: null 
 
 export const hasPermissions = (permissions?: SchedulePermissions | null) => !!permissions && (permissions.actions.length > 0 || !!permissions.browser);
 
-export const schedulePermissionsSchema = z.object({
-  actions: z
-    .array(
-      z.object({
-        action: z.string().regex(/^[A-Z0-9_]+$/).max(120),
-        fixed: z.array(z.object({ name: z.string().max(80), value: z.string().max(500) })).max(10),
-      }),
-    )
-    .max(5),
-  browser: z.string().max(300).nullable(),
-});
-
-/**
- * The form can only keep, switch off or fill in what the agent offered, and it can't add an action. A new action
- * goes through the agent again, which also checks that the action exists and its app is connected.
- */
-export function narrowPermissions(offered: SchedulePermissions, sent: SchedulePermissions): SchedulePermissions | string {
-  const actions: ScheduleAction[] = [];
-  for (const asked of sent.actions) {
-    const allowed = offered.actions.find(({ action }) => action === asked.action);
-    if (!allowed) return "That action wasn't part of this schedule. Ask the agent to add it.";
-    const fixed = allowed.fixed.map(({ name, value }) => ({ name, value: asked.fixed.find((item) => item.name === name)?.value.trim() ?? value }));
-    if (fixed.some(({ value }) => !value)) return "Fill in where each action should go.";
-    actions.push({ action: allowed.action, fixed });
-  }
-  return { actions, browser: offered.browser ? sent.browser?.trim() || null : null };
-}
+/** What the form may do with these is narrowed by rca-api (`narrow_permissions`): keep, switch off or fill in, never add. */
 
 /** Fields a run writes itself each time. Left empty, one of these is something for the run to fill in, not a destination for the user to set. */
 const CONTENT_FIELD = /(^|_)(text|body|content|message|subject|title|summary|description|markdown|html|caption|comment|commentary)(_|$)/i;

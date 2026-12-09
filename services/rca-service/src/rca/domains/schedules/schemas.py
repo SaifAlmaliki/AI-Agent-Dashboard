@@ -1,6 +1,8 @@
-from typing import Annotated, Literal
+from datetime import datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
 
-from pydantic import Field, StrictInt, StringConstraints
+from pydantic import Field, StrictBool, StrictInt, StringConstraints
 
 from rca.core.app_model import AppModel
 
@@ -48,3 +50,174 @@ class Monthly(AppModel):
 
 
 ScheduleRule = Annotated[Once | Interval | Daily | Weekly | Monthly, Field(discriminator="kind")]
+
+
+# ---- what a confirmed schedule may do without asking ----
+
+MAX_ACTIONS = 5
+MAX_FIXED_ARGUMENTS = 10
+MAX_TIMEZONE_LENGTH = 64
+
+
+class FixedValue(AppModel):
+    """An argument the model can't choose, such as the channel: every run uses this value."""
+
+    name: Annotated[str, StringConstraints(max_length=80)]
+    value: Annotated[str, StringConstraints(max_length=500)]
+
+
+class PermittedAction(AppModel):
+    action: Annotated[str, StringConstraints(pattern=r"^[A-Z0-9_]+$", max_length=120)]
+    fixed: Annotated[list[FixedValue], Field(max_length=MAX_FIXED_ARGUMENTS)]
+
+
+class RunPermissions(AppModel):
+    """`schedulePermissionsSchema` in lib/schedules/permissions.ts, which is what's stored in
+    `permissions`: what each run may do with nobody watching. `browser` is one sentence on what it
+    may submit in the browser."""
+
+    actions: Annotated[list[PermittedAction], Field(max_length=MAX_ACTIONS)]
+    browser: Annotated[str, StringConstraints(max_length=300)] | None
+
+
+NO_PERMISSIONS = RunPermissions(actions=[], browser=None)
+
+# ---- requests ----
+
+Title = Annotated[str, StringConstraints(min_length=1, max_length=120)]
+Brief = Annotated[str, StringConstraints(min_length=1, max_length=4_000)]
+Timezone = Annotated[str, StringConstraints(max_length=MAX_TIMEZONE_LENGTH)]
+
+
+class ProposeScheduleIn(AppModel):
+    """A schedule for the user to confirm on a chat card. Nothing runs until they do."""
+
+    title: Title
+    brief: Brief
+    rule: ScheduleRule
+    timezone: Timezone
+    use_browser: StrictBool
+    is_private: StrictBool
+    permissions: RunPermissions | None = None
+    widget_id: UUID | None
+    replaces_schedule_id: UUID | None
+
+
+class ScheduleEdits(AppModel):
+    """What the schedule form sends (`scheduleEditsSchema` in lib/schedules/input.ts). The privacy
+    of the brief isn't in here, because the browser doesn't get to lower it. `permissions` only
+    narrows what the agent offered."""
+
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    brief: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)]
+    rule: ScheduleRule
+    timezone: Timezone
+    use_browser: StrictBool
+    widget_id: UUID | None
+    permissions: RunPermissions
+
+
+class DeclineSchedule(AppModel):
+    answer: Literal["decline"]
+
+
+class ConfirmSchedule(AppModel):
+    answer: Literal["confirm"]
+    schedule: ScheduleEdits
+
+
+AnswerIn = Annotated[DeclineSchedule | ConfirmSchedule, Field(discriminator="answer")]
+
+
+class PauseIn(AppModel):
+    """Pauses or resumes."""
+
+    enabled: StrictBool
+
+
+# the first that fits: a body with `enabled` is a pause or resume, whatever else it carries
+PatchScheduleIn = Annotated[PauseIn | ScheduleEdits, Field(union_mode="left_to_right")]
+
+# ---- responses ----
+
+ScheduleStatus = Literal["proposed", "active", "declined", "finished"]
+
+
+class ScheduleOut(AppModel):
+    """A schedule as the chat, the tools and the panel read it, in any status."""
+
+    id: UUID
+    agent_id: UUID
+    status: ScheduleStatus
+    enabled: bool
+    title: str
+    brief: str
+    rule: ScheduleRule
+    timezone: str
+    use_browser: bool
+    private_brief: bool
+    permissions: RunPermissions
+    widget_id: UUID | None
+    replaces_schedule_id: UUID | None
+    due_since: datetime
+    created_at: datetime
+
+
+class ConfirmedSchedule(AppModel):
+    schedule: ScheduleOut
+    next_run_at: datetime | None
+
+
+class DeclinedSchedule(AppModel):
+    declined: Literal[True]
+
+
+class LastRun(AppModel):
+    status: str
+    at: datetime
+
+
+class WidgetScheduleView(AppModel):
+    """When a widget updates, for the panel: `WidgetScheduleView` in lib/schedules/rule.ts."""
+
+    id: UUID
+    title: str
+    rule: ScheduleRule
+    timezone: str
+    enabled: bool
+    next_run_at: datetime | None
+    last_run: LastRun | None
+    running: bool
+
+
+class TaskScheduleView(WidgetScheduleView):
+    brief: str
+    use_browser: bool
+    permissions: RunPermissions
+    widget_id: UUID | None
+    widget_title: str | None
+    finished: bool
+
+
+class ScheduleRunView(AppModel):
+    """One run in the history. `actions_taken` is stored as the run wrote it."""
+
+    id: UUID
+    title: str
+    kind: Literal["widget", "task"]
+    status: str
+    result: str | None
+    error: str | None
+    created_at: datetime
+    duration: str | None
+    used_browser: bool
+    actions_taken: list[dict[str, Any]]
+
+
+class SchedulingView(AppModel):
+    """What the panel's Scheduling section shows: `SchedulingView` in lib/schedules/rule.ts."""
+
+    widgets: list[WidgetScheduleView]
+    tasks: list[TaskScheduleView]
+    runs: list[ScheduleRunView]
+    has_more_runs: bool

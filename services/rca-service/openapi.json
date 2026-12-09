@@ -840,6 +840,49 @@
         "title": "ConfirmLeaseIn",
         "type": "object"
       },
+      "ConfirmSchedule": {
+        "properties": {
+          "answer": {
+            "const": "confirm",
+            "title": "Answer",
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/ScheduleEdits"
+          }
+        },
+        "required": [
+          "answer",
+          "schedule"
+        ],
+        "title": "ConfirmSchedule",
+        "type": "object"
+      },
+      "ConfirmedSchedule": {
+        "properties": {
+          "nextRunAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextrunat"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/ScheduleOut"
+          }
+        },
+        "required": [
+          "schedule",
+          "nextRunAt"
+        ],
+        "title": "ConfirmedSchedule",
+        "type": "object"
+      },
       "ConnectCard": {
         "additionalProperties": true,
         "properties": {
@@ -1186,6 +1229,20 @@
         "title": "DashboardOut",
         "type": "object"
       },
+      "DeclineSchedule": {
+        "properties": {
+          "answer": {
+            "const": "decline",
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "DeclineSchedule",
+        "type": "object"
+      },
       "DeclinedOutcome": {
         "additionalProperties": true,
         "properties": {
@@ -1199,6 +1256,20 @@
           "status"
         ],
         "title": "DeclinedOutcome",
+        "type": "object"
+      },
+      "DeclinedSchedule": {
+        "properties": {
+          "declined": {
+            "const": true,
+            "title": "Declined",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "declined"
+        ],
+        "title": "DeclinedSchedule",
         "type": "object"
       },
       "DisableIn": {
@@ -1387,6 +1458,27 @@
           "value"
         ],
         "title": "FixedArgument",
+        "type": "object"
+      },
+      "FixedValue": {
+        "description": "An argument the model can't choose, such as the channel: every run uses this value.",
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "maxLength": 500,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "FixedValue",
         "type": "object"
       },
       "GeneratedPassword": {
@@ -1944,6 +2036,25 @@
           "dropped"
         ],
         "title": "LaggedMessage",
+        "type": "object"
+      },
+      "LastRun": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "at"
+        ],
+        "title": "LastRun",
         "type": "object"
       },
       "LayoutItem": {
@@ -2873,6 +2984,44 @@
         "title": "PatchWidgetIn",
         "type": "object"
       },
+      "PauseIn": {
+        "description": "Pauses or resumes.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "PauseIn",
+        "type": "object"
+      },
+      "PermittedAction": {
+        "properties": {
+          "action": {
+            "maxLength": 120,
+            "pattern": "^[A-Z0-9_]+$",
+            "title": "Action",
+            "type": "string"
+          },
+          "fixed": {
+            "items": {
+              "$ref": "#/components/schemas/FixedValue"
+            },
+            "maxItems": 10,
+            "title": "Fixed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "fixed"
+        ],
+        "title": "PermittedAction",
+        "type": "object"
+      },
       "ProposalCreated": {
         "properties": {
           "id": {
@@ -2885,6 +3034,112 @@
           "id"
         ],
         "title": "ProposalCreated",
+        "type": "object"
+      },
+      "ProposeScheduleIn": {
+        "description": "A schedule for the user to confirm on a chat card. Nothing runs until they do.",
+        "properties": {
+          "brief": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Brief",
+            "type": "string"
+          },
+          "isPrivate": {
+            "title": "Isprivate",
+            "type": "boolean"
+          },
+          "permissions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunPermissions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replacesScheduleId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacesscheduleid"
+          },
+          "rule": {
+            "discriminator": {
+              "mapping": {
+                "daily": "#/components/schemas/Daily",
+                "interval": "#/components/schemas/Interval",
+                "monthly": "#/components/schemas/Monthly",
+                "once": "#/components/schemas/Once",
+                "weekly": "#/components/schemas/Weekly"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Once"
+              },
+              {
+                "$ref": "#/components/schemas/Interval"
+              },
+              {
+                "$ref": "#/components/schemas/Daily"
+              },
+              {
+                "$ref": "#/components/schemas/Weekly"
+              },
+              {
+                "$ref": "#/components/schemas/Monthly"
+              }
+            ],
+            "title": "Rule"
+          },
+          "timezone": {
+            "maxLength": 64,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "useBrowser": {
+            "title": "Usebrowser",
+            "type": "boolean"
+          },
+          "widgetId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgetid"
+          }
+        },
+        "required": [
+          "title",
+          "brief",
+          "rule",
+          "timezone",
+          "useBrowser",
+          "isPrivate",
+          "widgetId",
+          "replacesScheduleId"
+        ],
+        "title": "ProposeScheduleIn",
         "type": "object"
       },
       "ProposeWidgetIn": {
@@ -3136,6 +3391,37 @@
         "title": "ResultChatCard",
         "type": "object"
       },
+      "RunPermissions": {
+        "description": "`schedulePermissionsSchema` in lib/schedules/permissions.ts, which is what's stored in\n`permissions`: what each run may do with nobody watching. `browser` is one sentence on what it\nmay submit in the browser.",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/PermittedAction"
+            },
+            "maxItems": 5,
+            "title": "Actions",
+            "type": "array"
+          },
+          "browser": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser"
+          }
+        },
+        "required": [
+          "actions",
+          "browser"
+        ],
+        "title": "RunPermissions",
+        "type": "object"
+      },
       "SaveLayoutIn": {
         "properties": {
           "items": {
@@ -3293,6 +3579,88 @@
         "title": "ScheduleDeclined",
         "type": "object"
       },
+      "ScheduleEdits": {
+        "description": "What the schedule form sends (`scheduleEditsSchema` in lib/schedules/input.ts). The privacy\nof the brief isn't in here, because the browser doesn't get to lower it. `permissions` only\nnarrows what the agent offered.",
+        "properties": {
+          "brief": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Brief",
+            "type": "string"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/RunPermissions"
+          },
+          "rule": {
+            "discriminator": {
+              "mapping": {
+                "daily": "#/components/schemas/Daily",
+                "interval": "#/components/schemas/Interval",
+                "monthly": "#/components/schemas/Monthly",
+                "once": "#/components/schemas/Once",
+                "weekly": "#/components/schemas/Weekly"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Once"
+              },
+              {
+                "$ref": "#/components/schemas/Interval"
+              },
+              {
+                "$ref": "#/components/schemas/Daily"
+              },
+              {
+                "$ref": "#/components/schemas/Weekly"
+              },
+              {
+                "$ref": "#/components/schemas/Monthly"
+              }
+            ],
+            "title": "Rule"
+          },
+          "timezone": {
+            "maxLength": 64,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "useBrowser": {
+            "title": "Usebrowser",
+            "type": "boolean"
+          },
+          "widgetId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgetid"
+          }
+        },
+        "required": [
+          "title",
+          "brief",
+          "rule",
+          "timezone",
+          "useBrowser",
+          "widgetId",
+          "permissions"
+        ],
+        "title": "ScheduleEdits",
+        "type": "object"
+      },
       "ScheduleForRun": {
         "description": "What a scheduled run reads of its schedule. `permissions` is the stored JSON as it is.",
         "properties": {
@@ -3371,6 +3739,141 @@
           "status"
         ],
         "title": "ScheduleGone",
+        "type": "object"
+      },
+      "ScheduleOut": {
+        "description": "A schedule as the chat, the tools and the panel read it, in any status.",
+        "properties": {
+          "agentId": {
+            "format": "uuid",
+            "title": "Agentid",
+            "type": "string"
+          },
+          "brief": {
+            "title": "Brief",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "dueSince": {
+            "format": "date-time",
+            "title": "Duesince",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/RunPermissions"
+          },
+          "privateBrief": {
+            "title": "Privatebrief",
+            "type": "boolean"
+          },
+          "replacesScheduleId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacesscheduleid"
+          },
+          "rule": {
+            "discriminator": {
+              "mapping": {
+                "daily": "#/components/schemas/Daily",
+                "interval": "#/components/schemas/Interval",
+                "monthly": "#/components/schemas/Monthly",
+                "once": "#/components/schemas/Once",
+                "weekly": "#/components/schemas/Weekly"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Once"
+              },
+              {
+                "$ref": "#/components/schemas/Interval"
+              },
+              {
+                "$ref": "#/components/schemas/Daily"
+              },
+              {
+                "$ref": "#/components/schemas/Weekly"
+              },
+              {
+                "$ref": "#/components/schemas/Monthly"
+              }
+            ],
+            "title": "Rule"
+          },
+          "status": {
+            "enum": [
+              "proposed",
+              "active",
+              "declined",
+              "finished"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "useBrowser": {
+            "title": "Usebrowser",
+            "type": "boolean"
+          },
+          "widgetId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgetid"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "status",
+          "enabled",
+          "title",
+          "brief",
+          "rule",
+          "timezone",
+          "useBrowser",
+          "privateBrief",
+          "permissions",
+          "widgetId",
+          "replacesScheduleId",
+          "dueSince",
+          "createdAt"
+        ],
+        "title": "ScheduleOut",
         "type": "object"
       },
       "SchedulePermissions": {
@@ -3509,6 +4012,134 @@
           "replaces"
         ],
         "title": "ScheduleProposal",
+        "type": "object"
+      },
+      "ScheduleRunView": {
+        "description": "One run in the history. `actions_taken` is stored as the run wrote it.",
+        "properties": {
+          "actionsTaken": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Actionstaken",
+            "type": "array"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "widget",
+              "task"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "usedBrowser": {
+            "title": "Usedbrowser",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "status",
+          "result",
+          "error",
+          "createdAt",
+          "duration",
+          "usedBrowser",
+          "actionsTaken"
+        ],
+        "title": "ScheduleRunView",
+        "type": "object"
+      },
+      "SchedulingView": {
+        "description": "What the panel's Scheduling section shows: `SchedulingView` in lib/schedules/rule.ts.",
+        "properties": {
+          "hasMoreRuns": {
+            "title": "Hasmoreruns",
+            "type": "boolean"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleRunView"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskScheduleView"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "widgets": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetScheduleView"
+            },
+            "title": "Widgets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "widgets",
+          "tasks",
+          "runs",
+          "hasMoreRuns"
+        ],
+        "title": "SchedulingView",
         "type": "object"
       },
       "SelectDesignIn": {
@@ -4534,6 +5165,139 @@
           "scheduleId"
         ],
         "title": "TaskRef",
+        "type": "object"
+      },
+      "TaskScheduleView": {
+        "properties": {
+          "brief": {
+            "title": "Brief",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lastRun": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nextRunAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextrunat"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/RunPermissions"
+          },
+          "rule": {
+            "discriminator": {
+              "mapping": {
+                "daily": "#/components/schemas/Daily",
+                "interval": "#/components/schemas/Interval",
+                "monthly": "#/components/schemas/Monthly",
+                "once": "#/components/schemas/Once",
+                "weekly": "#/components/schemas/Weekly"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Once"
+              },
+              {
+                "$ref": "#/components/schemas/Interval"
+              },
+              {
+                "$ref": "#/components/schemas/Daily"
+              },
+              {
+                "$ref": "#/components/schemas/Weekly"
+              },
+              {
+                "$ref": "#/components/schemas/Monthly"
+              }
+            ],
+            "title": "Rule"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "useBrowser": {
+            "title": "Usebrowser",
+            "type": "boolean"
+          },
+          "widgetId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgetid"
+          },
+          "widgetTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgettitle"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "rule",
+          "timezone",
+          "enabled",
+          "nextRunAt",
+          "lastRun",
+          "running",
+          "brief",
+          "useBrowser",
+          "permissions",
+          "widgetId",
+          "widgetTitle",
+          "finished"
+        ],
+        "title": "TaskScheduleView",
         "type": "object"
       },
       "TaskSummary": {
@@ -6783,6 +7547,96 @@
         "title": "WidgetRecord",
         "type": "object"
       },
+      "WidgetScheduleView": {
+        "description": "When a widget updates, for the panel: `WidgetScheduleView` in lib/schedules/rule.ts.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lastRun": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nextRunAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextrunat"
+          },
+          "rule": {
+            "discriminator": {
+              "mapping": {
+                "daily": "#/components/schemas/Daily",
+                "interval": "#/components/schemas/Interval",
+                "monthly": "#/components/schemas/Monthly",
+                "once": "#/components/schemas/Once",
+                "weekly": "#/components/schemas/Weekly"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Once"
+              },
+              {
+                "$ref": "#/components/schemas/Interval"
+              },
+              {
+                "$ref": "#/components/schemas/Daily"
+              },
+              {
+                "$ref": "#/components/schemas/Weekly"
+              },
+              {
+                "$ref": "#/components/schemas/Monthly"
+              }
+            ],
+            "title": "Rule"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "rule",
+          "timezone",
+          "enabled",
+          "nextRunAt",
+          "lastRun",
+          "running"
+        ],
+        "title": "WidgetScheduleView",
+        "type": "object"
+      },
       "WidgetSeries": {
         "additionalProperties": true,
         "properties": {
@@ -7912,6 +8766,201 @@
         "summary": "Get Model Context",
         "tags": [
           "messages"
+        ]
+      }
+    },
+    "/v1/agents/{id}/schedule-proposals": {
+      "post": {
+        "description": "Saves a schedule for the user to confirm on a chat card. Nothing runs until they do.",
+        "operationId": "propose_schedule_v1_agents__id__schedule_proposals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeScheduleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours, or no such widget or schedule of it"
+          },
+          "409": {
+            "description": "`limit_reached`: the agent has 20 scheduled tasks"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Propose Schedule",
+        "tags": [
+          "schedules"
+        ]
+      }
+    },
+    "/v1/agents/{id}/schedules": {
+      "get": {
+        "description": "The agent's schedules in this status (paused ones included), newest first. A pure read.",
+        "operationId": "list_schedules_v1_agents__id__schedules_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "const": "active",
+              "default": "active",
+              "title": "Status",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScheduleOut"
+                  },
+                  "title": "Response List Schedules V1 Agents  Id  Schedules Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Schedules",
+        "tags": [
+          "schedules"
+        ]
+      }
+    },
+    "/v1/agents/{id}/scheduling": {
+      "get": {
+        "description": "What the panel's Scheduling section shows: the widgets' updates, the scheduled tasks and\nthe latest runs. A pure read: what is due is started by the worker.",
+        "operationId": "scheduling_view_v1_agents__id__scheduling_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many runs of history",
+            "in": "query",
+            "name": "runs",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "How many runs of history",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Runs",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchedulingView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Scheduling View",
+        "tags": [
+          "schedules"
         ]
       }
     },
@@ -9266,6 +10315,256 @@
           }
         },
         "summary": "Ready"
+      }
+    },
+    "/v1/schedules/{id}": {
+      "delete": {
+        "description": "Deletes a confirmed schedule; its past runs stay in the history.",
+        "operationId": "delete_schedule_v1_schedules__id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such schedule of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Schedule",
+        "tags": [
+          "schedules"
+        ]
+      },
+      "get": {
+        "description": "The schedule in any status (a card's proposal included).",
+        "operationId": "get_schedule_v1_schedules__id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such schedule of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Schedule",
+        "tags": [
+          "schedules"
+        ]
+      },
+      "patch": {
+        "description": "Pauses or resumes (`{enabled}`) or edits (the schedule form) a confirmed schedule.",
+        "operationId": "change_schedule_v1_schedules__id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PauseIn"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScheduleEdits"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such schedule of yours"
+          },
+          "409": {
+            "description": "`finished` or `time_passed`: it can't be resumed as it is"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Schedule",
+        "tags": [
+          "schedules"
+        ]
+      }
+    },
+    "/v1/schedules/{id}/confirm": {
+      "post": {
+        "description": "The user answered a schedule card: confirming makes it a schedule (and removes the one it\nreplaces), declining turns it down. Of two confirms exactly one wins.",
+        "operationId": "answer_schedule_v1_schedules__id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "confirm": "#/components/schemas/ConfirmSchedule",
+                    "decline": "#/components/schemas/DeclineSchedule"
+                  },
+                  "propertyName": "answer"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DeclineSchedule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ConfirmSchedule"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConfirmedSchedule"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DeclinedSchedule"
+                    }
+                  ],
+                  "title": "Response Answer Schedule V1 Schedules  Id  Confirm Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such schedule of yours, or it expired"
+          },
+          "409": {
+            "description": "`already_confirmed` or `already_declined`: answered already"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Answer Schedule",
+        "tags": [
+          "schedules"
+        ]
       }
     },
     "/v1/series": {

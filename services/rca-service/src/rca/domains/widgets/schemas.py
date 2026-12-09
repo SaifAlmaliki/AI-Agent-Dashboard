@@ -5,12 +5,11 @@ from uuid import UUID
 from pydantic import Field, StrictBool, StrictInt, model_validator
 
 from rca.core.app_model import AppModel
-from rca.domains.schedules.schemas import ScheduleRule
+from rca.domains.schedules.schemas import MAX_TIMEZONE_LENGTH, ScheduleRule
 from rca.domains.widgets.layout import WidgetBox, WidgetSize
 from rca.domains.widgets.schemas_data import WidgetAppearance, WidgetData, WidgetDesign
 
 MAX_LAYOUT_ITEMS = 200
-MAX_TIMEZONE_LENGTH = 64
 
 WidgetStatus = Literal["proposed", "active", "applied"]
 
