@@ -1855,7 +1855,7 @@
         "type": "object"
       },
       "ThemeBackground": {
-        "description": "The app's plain background.",
+        "description": "The widget's theme, or the app's plain background on a dashboard.",
         "properties": {
           "kind": {
             "const": "theme",
@@ -2931,6 +2931,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "description": "The name is blank or longer than the limit"
           },
           "422": {
             "content": {

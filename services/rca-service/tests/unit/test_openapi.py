@@ -32,6 +32,14 @@ def test_contract_includes_the_stream_union_and_its_members():
     assert "type" in schemas["HelloMessage"]["required"]
 
 
+def test_creating_a_dashboard_documents_its_name_errors_and_publishes_the_form_limit():
+    spec = build_openapi()
+    assert "400" in spec["paths"]["/v1/dashboards"]["post"]["responses"]
+    assert (
+        spec["components"]["schemas"]["CreateDashboardIn"]["properties"]["name"]["maxLength"] == 40
+    )
+
+
 def test_contract_lists_every_v1_route_with_bearer_security():
     spec = build_openapi()
     assert set(spec["paths"]) == {

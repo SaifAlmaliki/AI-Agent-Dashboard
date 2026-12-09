@@ -18,7 +18,11 @@ async def list_dashboards(owner: Owner, engine: EngineDep) -> list[DashboardOut]
     return await service.list_dashboards(engine, owner.sub)
 
 
-@router.post("", status_code=201)
+@router.post(
+    "",
+    status_code=201,
+    responses={400: {"description": "The name is blank or longer than the limit"}},
+)
 async def create_dashboard(
     body: CreateDashboardIn, owner: Owner, engine: EngineDep
 ) -> DashboardOut:

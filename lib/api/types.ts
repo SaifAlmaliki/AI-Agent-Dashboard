@@ -1240,7 +1240,7 @@ export interface components {
         };
         /**
          * ThemeBackground
-         * @description The app's plain background.
+         * @description The widget's theme, or the app's plain background on a dashboard.
          */
         ThemeBackground: {
             /**
@@ -1742,6 +1742,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DashboardOut"];
                 };
+            };
+            /** @description The name is blank or longer than the limit */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

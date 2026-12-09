@@ -140,6 +140,19 @@ async def test_create_validates_name(api_client, user):
     ).status_code == 201  # the limit is on the trimmed name
 
 
+async def test_create_name_has_a_hard_cap_far_above_the_published_limit(api_client, user):
+    _, headers = user
+    long = await api_client.post(
+        "/v1/dashboards", headers=headers, json={**NEW, "name": "x" * 1000}
+    )
+    assert (long.status_code, long.json()["code"]) == (400, "name_too_long")
+    huge = await api_client.post(
+        "/v1/dashboards", headers=headers, json={**NEW, "name": "x" * 1001}
+    )
+    assert (huge.status_code, huge.json()["code"]) == (422, "invalid_request")
+    assert (await api_client.get("/v1/dashboards", headers=headers)).json() == []
+
+
 async def test_create_refuses_keys_that_are_not_keys(api_client, user):
     _, headers = user
     for field, value in (
@@ -169,7 +182,9 @@ async def test_appearance_set_and_reset_to_null(api_client, api_engine, user):
     assert await stored_appearance(api_engine, created["id"]) == appearance
     listed = (await api_client.get("/v1/dashboards", headers=headers)).json()[0]
     assert listed["appearance"] == appearance
-    assert listed["updatedAt"] > created["updatedAt"]
+    assert datetime.fromisoformat(listed["updatedAt"]) > datetime.fromisoformat(
+        created["updatedAt"]
+    )
 
     r = await api_client.patch(path, headers=headers, json={"appearance": None})
     assert (r.status_code, r.content) == (204, b"")
