@@ -1,25 +1,15 @@
-import { getUserAgent } from "@/lib/agents";
+import { ownedAgent } from "@/lib/agent-route";
 import { BrowserError, getBrowserState, isBrowserAvailable, signOutOfAllSites } from "@/lib/agent-runtime/browser/lease";
 import type { BrowserStatus } from "@/lib/agent-runtime/protocol";
-import { getSession } from "@/lib/session";
 
 type Context = { params: Promise<{ agentId: string }> };
 
-async function findOwnedAgent(context: Context) {
-  const session = await getSession();
-  if (!session) return { error: Response.json({ error: "Please sign in again." }, { status: 401 }) };
-  const { agentId } = await context.params;
-  const agent = await getUserAgent(session.user.id, agentId);
-  if (!agent) return { error: Response.json({ error: "This agent no longer exists." }, { status: 404 }) };
-  return { agent };
-}
-
 /** What the agent's browser is doing and which sites it's signed in to. */
-export async function GET(_request: Request, context: Context) {
-  const { agent, error } = await findOwnedAgent(context);
-  if (!agent) return error;
+export async function GET(_request: Request, { params }: Context) {
+  const owned = await ownedAgent((await params).agentId);
+  if (owned instanceof Response) return owned;
 
-  const { row, open } = await getBrowserState(agent.id);
+  const { row, open } = await getBrowserState(owned.agent.id);
   const status: BrowserStatus = {
     available: isBrowserAvailable(),
     session:
@@ -32,11 +22,11 @@ export async function GET(_request: Request, context: Context) {
 }
 
 /** Signs the agent's browser out of every site. */
-export async function DELETE(_request: Request, context: Context) {
-  const { agent, error } = await findOwnedAgent(context);
-  if (!agent) return error;
+export async function DELETE(_request: Request, { params }: Context) {
+  const owned = await ownedAgent((await params).agentId);
+  if (owned instanceof Response) return owned;
   try {
-    await signOutOfAllSites(agent.id);
+    await signOutOfAllSites(owned.agent.id);
     return Response.json({ ok: true });
   } catch (err) {
     const message = err instanceof BrowserError ? err.message : "That didn't work. Please try again.";

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { saveAgentReply } from "@/lib/agent-messages";
-import { getUserAgent } from "@/lib/agents";
 import { EMPTY_REPLY } from "@/lib/agent-runtime/protocol";
+import { MISSING_AGENT, getUserAgent } from "@/lib/api/agents";
 import { orFailure } from "@/lib/api/client";
 import { getActiveDashboard } from "@/lib/dashboards";
 import { getApiAuth, sessionOrFailure } from "@/lib/session";
@@ -34,8 +34,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ wid
   if (!proposal || !chosen) return Response.json({ error: "These designs are no longer available. Ask the agent to make new ones." }, { status: 404 });
   if (proposal.status !== "proposed") return Response.json({ error: "You've already picked a design for this widget." }, { status: 409 });
 
-  const agent = await getUserAgent(userId, proposal.agentId);
-  if (!agent) return Response.json({ error: "This agent no longer exists." }, { status: 404 });
+  const agent = await orFailure(() => getUserAgent(auth, proposal.agentId));
+  if (agent instanceof Response) return agent;
+  if (!agent) return Response.json({ error: MISSING_AGENT }, { status: 404 });
 
   if (proposal.editsWidgetId) {
     const edited = await applyWidgetEdit(proposal, body.data.design);

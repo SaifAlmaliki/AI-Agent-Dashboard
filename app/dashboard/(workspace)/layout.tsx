@@ -5,7 +5,7 @@ import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { ServiceUnavailable } from "@/components/service-unavailable";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { getUserAgents } from "@/lib/agents";
+import { getUserAgents } from "@/lib/api/agents";
 import { tryApi } from "@/lib/api/client";
 import { getActiveDashboard, getUserDashboards } from "@/lib/dashboards";
 import { requireApiAuth, requireUser } from "@/lib/session";
@@ -18,7 +18,7 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
     const [dashboards, active, agents, cookieStore] = await Promise.all([
       getUserDashboards(auth),
       getActiveDashboard(auth),
-      getUserAgents(authUser.id),
+      getUserAgents(auth),
       cookies(),
     ]);
     return { authUser, dashboards, active, agents, cookieStore };

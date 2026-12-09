@@ -1,11 +1,10 @@
 import { z } from "zod";
 import { claimApproval, recordApprovalResult } from "@/lib/agent-messages";
-import { getUserAgent } from "@/lib/agents";
+import { ownedAgent } from "@/lib/agent-route";
 import { openApproval } from "@/lib/agent-runtime/apps/approval";
 import { createAppsMcp } from "@/lib/agent-runtime/apps/mcp";
 import { appForAction } from "@/lib/apps/catalog";
 import { areAppsAvailable, getAppConnection, logAppsFailure } from "@/lib/apps/composio";
-import { getSession } from "@/lib/session";
 
 const bodySchema = z.object({ token: z.string().max(200_000), decline: z.boolean().optional() });
 
@@ -20,18 +19,15 @@ export const maxDuration = 120;
  * `forAgent` goes back to the model in the next message. `message` is what the user sees.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ agentId: string }> }) {
-  const session = await getSession();
-  if (!session) return Response.json({ error: "Please sign in again." }, { status: 401 });
-
-  const { agentId } = await params;
-  const agent = await getUserAgent(session.user.id, agentId);
-  if (!agent) return Response.json({ error: "This agent no longer exists." }, { status: 404 });
+  const owned = await ownedAgent((await params).agentId);
+  if (owned instanceof Response) return owned;
+  const { user, agent } = owned;
 
   const body = bodySchema.safeParse(await request.json().catch(() => null));
-  const approved = body.success ? openApproval(body.data.token, session.user.id, agent.id) : undefined;
+  const approved = body.success ? openApproval(body.data.token, user.id, agent.id) : undefined;
   if (!approved) return Response.json({ error: "This approval has expired. Ask the agent to prepare it again." }, { status: 410 });
 
-  const owner = { agentId: agent.id, userId: session.user.id };
+  const owner = { agentId: agent.id, userId: user.id };
   if (body.data?.decline) {
     return (await claimApproval(approved.id, owner, "declined")) ? Response.json({ ok: true }) : alreadyAnswered();
   }
@@ -44,9 +40,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ age
     recordApprovalResult(approved.id, result).catch((err) => console.error("Couldn't save an approval result", err));
 
   let claimed = false;
-  const mcp = createAppsMcp(session.user.id);
+  const mcp = createAppsMcp(user.id);
   try {
-    const { status } = await getAppConnection(session.user.id, app.slug);
+    const { status } = await getAppConnection(user.id, app.slug);
     if (status !== "connected") {
       return Response.json({ ok: false, needsConnection: true, message: `${app.name} isn't connected any more, so this didn't run.`, forAgent: `It did not run, because ${app.name} is no longer connected.` });
     }

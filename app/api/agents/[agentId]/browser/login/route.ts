@@ -1,6 +1,6 @@
 import type { Stagehand } from "@browserbasehq/stagehand";
 import { z } from "zod";
-import { getUserAgent } from "@/lib/agents";
+import { ownedAgent } from "@/lib/agent-route";
 import {
   BrowserError,
   addSignedInHost,
@@ -12,7 +12,6 @@ import { activePage, connectStagehand } from "@/lib/agent-runtime/browser/stageh
 import { EndpointError, assertPublicHost } from "@/lib/agent-runtime/endpoint";
 import type { BrowserLoginEvent } from "@/lib/agent-runtime/protocol";
 import { parsePublicUrl } from "@/lib/agent-runtime/tools/read-webpage";
-import { getSession } from "@/lib/session";
 
 const LOGIN_SESSION_SECONDS = 600;
 const NAVIGATION_TIMEOUT_MS = 30_000;
@@ -28,11 +27,9 @@ type Context = { params: Promise<{ agentId: string }> };
  * the dialog does. Closing the dialog ends the session, which saves the login to the agent's context.
  */
 export async function POST(request: Request, context: Context) {
-  const session = await getSession();
-  if (!session) return Response.json({ error: "Please sign in again." }, { status: 401 });
-  const { agentId } = await context.params;
-  const agent = await getUserAgent(session.user.id, agentId);
-  if (!agent) return Response.json({ error: "This agent no longer exists." }, { status: 404 });
+  const owned = await ownedAgent((await context.params).agentId);
+  if (owned instanceof Response) return owned;
+  const { user, agent } = owned;
 
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "Enter a website address." }, { status: 400 });
@@ -57,7 +54,7 @@ export async function POST(request: Request, context: Context) {
       let sessionId: string | undefined;
       let stagehand: Stagehand | undefined;
       try {
-        const lease = await openSession({ agentId: agent.id, userId: session.user.id }, "login", LOGIN_SESSION_SECONDS);
+        const lease = await openSession({ agentId: agent.id, userId: user.id }, "login", LOGIN_SESSION_SECONDS);
         sessionId = lease.sessionId;
         stagehand = await connectStagehand(sessionId);
         await activePage(stagehand).goto(url.href, { waitUntil: "domcontentloaded", timeoutMs: NAVIGATION_TIMEOUT_MS });
@@ -102,13 +99,10 @@ export async function POST(request: Request, context: Context) {
 
 /** The owner finished signing in. Ends the session and waits, so the login is saving by the time this returns. */
 export async function DELETE(_request: Request, context: Context) {
-  const session = await getSession();
-  if (!session) return Response.json({ error: "Please sign in again." }, { status: 401 });
-  const { agentId } = await context.params;
-  const agent = await getUserAgent(session.user.id, agentId);
-  if (!agent) return Response.json({ error: "This agent no longer exists." }, { status: 404 });
+  const owned = await ownedAgent((await context.params).agentId);
+  if (owned instanceof Response) return owned;
 
-  const { row } = await getBrowserState(agent.id);
-  if (row?.sessionId && row.sessionKind === "login") await closeSession(agent.id, row.sessionId);
+  const { row } = await getBrowserState(owned.agent.id);
+  if (row?.sessionId && row.sessionKind === "login") await closeSession(owned.agent.id, row.sessionId);
   return Response.json({ ok: true });
 }

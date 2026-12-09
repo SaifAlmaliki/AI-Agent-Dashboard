@@ -1,14 +1,20 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { agents, db } from "@/db";
-import { AGENT_INSTRUCTIONS_MAX, AGENT_NAME_MAX, isAgentAvatarKey } from "@/lib/agent-options";
-import { deleteOwnedAgent } from "@/lib/agents-delete";
-import { getUserAgent } from "@/lib/agents";
+import { isAgentAvatarKey } from "@/lib/agent-options";
+import { deleteAgent } from "@/lib/agent-delete";
+import {
+  INVALID_SELECTION,
+  createAgent,
+  createFailureMessage,
+  deleteFailureMessage,
+  saveFailureMessage,
+  updateAgent,
+  type AgentChanges,
+} from "@/lib/api/agents";
 import { isColorKey } from "@/lib/dashboard-options";
 import { getUserDashboards, setActiveDashboardCookie } from "@/lib/dashboards";
-import { requireApiAuth, requireUser } from "@/lib/session";
+import { requireApiAuth } from "@/lib/session";
 
 /** Switch the active dashboard. Setting the cookie re-renders the current route. */
 export async function selectDashboardAction(dashboardId: string) {
@@ -23,33 +29,26 @@ export type CreateAgentInput = {
   instructions?: string;
 };
 
-/** Save a new agent and re-render the workspace layout so the sidebar lists it in this same response. */
+/** Save a new agent and re-render the workspace layout so the sidebar lists it in this same response. rca-api checks the name and the instructions and answers with the message to show. */
 export async function createAgentAction(
   input: CreateAgentInput,
 ): Promise<{ id: string; error?: never } | { id?: never; error: string }> {
-  const user = await requireUser();
+  const auth = await requireApiAuth();
 
-  const name = String(input?.name ?? "").trim();
-  const instructions = String(input?.instructions ?? "").trim();
   const { avatar, color } = input ?? {};
-  if (!name) return { error: "Please give your agent a name." };
-  if (name.length > AGENT_NAME_MAX) return { error: `Name must be ${AGENT_NAME_MAX} characters or fewer.` };
-  if (instructions.length > AGENT_INSTRUCTIONS_MAX)
-    return { error: `Instructions must be ${AGENT_INSTRUCTIONS_MAX} characters or fewer.` };
-  if (!isAgentAvatarKey(avatar) || !isColorKey(color)) return { error: "Invalid selection. Please try again." };
+  if (!isAgentAvatarKey(avatar) || !isColorKey(color)) return { error: INVALID_SELECTION };
 
-  try {
-    // The model isn't chosen per agent: every agent runs on the user's AI connection from Settings.
-    const [{ id }] = await db
-      .insert(agents)
-      .values({ userId: user.id, name, avatar, color, instructions: instructions || null })
-      .returning({ id: agents.id });
-    revalidatePath("/dashboard", "layout");
-    return { id };
-  } catch (err) {
-    console.error(err);
-    return { error: "Could not create your agent. Please try again." };
-  }
+  // The model isn't chosen per agent: every agent runs on the user's AI connection from Settings.
+  const result = await createAgent(auth, {
+    name: String(input?.name ?? ""),
+    avatar,
+    color,
+    instructions: String(input?.instructions ?? ""),
+  });
+  if (!result.ok) return { error: createFailureMessage(result) };
+
+  revalidatePath("/dashboard", "layout");
+  return { id: result.data.id };
 }
 
 export type UpdateAgentInput = {
@@ -61,55 +60,30 @@ export type UpdateAgentInput = {
 
 /** Update the given fields of one of the user's agents, and re-render the layout so the sidebar and header follow. */
 export async function updateAgentAction(agentId: string, input: UpdateAgentInput): Promise<{ error?: string }> {
-  const user = await requireUser();
-  const changes: { name?: string; avatar?: string; instructions?: string | null } = {};
+  const auth = await requireApiAuth();
+  const changes: AgentChanges = {};
 
-  if (input?.name !== undefined) {
-    const name = String(input.name).trim();
-    if (!name) return { error: "Please give your agent a name." };
-    if (name.length > AGENT_NAME_MAX) return { error: `Name must be ${AGENT_NAME_MAX} characters or fewer.` };
-    changes.name = name;
-  }
+  if (input?.name !== undefined) changes.name = String(input.name);
   if (input?.avatar !== undefined) {
-    if (!isAgentAvatarKey(input.avatar)) return { error: "Invalid selection. Please try again." };
+    if (!isAgentAvatarKey(input.avatar)) return { error: INVALID_SELECTION };
     changes.avatar = input.avatar;
   }
-  if (input?.instructions !== undefined) {
-    const instructions = String(input.instructions).trim();
-    if (instructions.length > AGENT_INSTRUCTIONS_MAX)
-      return { error: `Instructions must be ${AGENT_INSTRUCTIONS_MAX} characters or fewer.` };
-    changes.instructions = instructions || null;
-  }
+  if (input?.instructions !== undefined) changes.instructions = String(input.instructions);
   if (Object.keys(changes).length === 0) return {};
 
-  // Checked against the user's own list first: a malformed id would otherwise be a Postgres uuid error.
-  if (!(await getUserAgent(user.id, agentId))) return { error: "This agent no longer exists." };
+  const result = await updateAgent(auth, agentId, changes);
+  if (!result.ok) return { error: saveFailureMessage(result) };
 
-  try {
-    await db
-      .update(agents)
-      .set({ ...changes, updatedAt: new Date() })
-      .where(and(eq(agents.id, agentId), eq(agents.userId, user.id)));
-    revalidatePath("/dashboard", "layout");
-    return {};
-  } catch (err) {
-    console.error(err);
-    return { error: "Could not save your changes. Please try again." };
-  }
+  revalidatePath("/dashboard", "layout");
+  return {};
 }
 
 /** Removes one of the user's agents and everything that belongs to it. Usage rows stay. */
 export async function deleteAgentAction(agentId: string): Promise<{ error?: string }> {
-  const user = await requireUser();
-  if (!(await getUserAgent(user.id, agentId))) return { error: "This agent no longer exists." };
+  const auth = await requireApiAuth();
 
-  try {
-    const deleted = await deleteOwnedAgent(user.id, agentId);
-    if (!deleted) return { error: "This agent no longer exists." };
-  } catch (err) {
-    console.error(err);
-    return { error: "Could not delete this agent. Please try again." };
-  }
+  const result = await deleteAgent(auth, agentId);
+  if (!result.ok) return { error: deleteFailureMessage(result) };
 
   revalidatePath("/dashboard", "layout");
   return {};

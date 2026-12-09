@@ -1,12 +1,13 @@
 import { and, eq, inArray, lt } from "drizzle-orm";
 import { after } from "next/server";
 import { agentTasks, db, widgets, type AgentTask, type Widget } from "@/db";
-import { getUserAgent } from "@/lib/agents";
 import { describeRunError } from "@/lib/agent-runtime/errors";
 import { getJobTimeoutSeconds } from "@/lib/agent-runtime/limits";
 import { streamAgentReply } from "@/lib/agent-runtime/run";
 import { isBrowserStep } from "@/lib/agent-runtime/tools";
 import { finishTask } from "@/lib/agent-tasks";
+import { getUserAgent } from "@/lib/api/agents";
+import type { ApiAuth } from "@/lib/api/client";
 import { areJobsAvailable, startJobRun } from "@/lib/jobs";
 import { nextRunAfter, type ScheduleRule } from "@/lib/schedules/rule";
 import { deleteJobSchedules, replaceJobSchedules, switchJobSchedules, type JobScheduleSpec } from "@/lib/schedules/sync";
@@ -104,10 +105,10 @@ function updatePrompt(widget: Widget): string {
     .join("\n\n");
 }
 
-/** Runs one update to the end. Text only goes to the task record. The widget changes only if the tool delivered data, so a failed run keeps the last good values. */
-export async function runWidgetUpdate(task: AgentTask, widget: Widget): Promise<void> {
+/** Runs one update to the end. Text only goes to the task record. The widget changes only if the tool delivered data, so a failed run keeps the last good values. `auth` is the session of the request that started it. */
+export async function runWidgetUpdate(auth: ApiAuth, task: AgentTask, widget: Widget): Promise<void> {
   try {
-    const agent = await getUserAgent(widget.userId, widget.agentId);
+    const agent = await getUserAgent(auth, widget.agentId);
     if (!agent) {
       await finishTask(task.id, { error: "This agent no longer exists." });
       return;
@@ -146,14 +147,14 @@ export async function runWidgetUpdate(task: AgentTask, widget: Widget): Promise<
  * Starts an update without waiting for it. It goes through Jobs where that's available, because a run outlasts a request
  * there. Without Jobs (localhost) it runs after the response. False means there's nothing to do or it's already going.
  */
-export async function startWidgetUpdate(widget: Widget): Promise<boolean> {
+export async function startWidgetUpdate(auth: ApiAuth, widget: Widget): Promise<boolean> {
   const task = await claimWidgetUpdate(widget, "queued");
   if (!task) return false;
 
   if (!areJobsAvailable()) {
     after(async () => {
       const [claimed] = await db.update(agentTasks).set({ status: "running" }).where(eq(agentTasks.id, task.id)).returning();
-      if (claimed) await runWidgetUpdate(claimed, widget);
+      if (claimed) await runWidgetUpdate(auth, claimed, widget);
     });
     return true;
   }
@@ -181,11 +182,11 @@ export function isWidgetOverdue(widget: Widget, now = Date.now()): boolean {
  * Called whenever someone looks at widgets, so nobody reads old data because a run was missed. Also clears updates
  * whose job died, and retries a schedule that couldn't be created. Never throws, because the read matters more.
  */
-export async function catchUpWidgets(rows: Widget[]): Promise<void> {
+export async function catchUpWidgets(auth: ApiAuth, rows: Widget[]): Promise<void> {
   try {
     await Promise.all(rows.filter((row) => row.refreshBrief).map((row) => endDeadUpdates(row.id)));
     await Promise.all(rows.filter((row) => row.jobScheduleIds.length === 0).map(registerWidgetSchedule));
-    await Promise.all(rows.filter((row) => isWidgetOverdue(row)).slice(0, MAX_CATCH_UPS).map(startWidgetUpdate));
+    await Promise.all(rows.filter((row) => isWidgetOverdue(row)).slice(0, MAX_CATCH_UPS).map((row) => startWidgetUpdate(auth, row)));
   } catch (err) {
     console.error("Widget catch-up failed", err);
   }

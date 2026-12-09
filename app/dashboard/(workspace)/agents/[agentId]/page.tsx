@@ -3,23 +3,28 @@ import { notFound } from "next/navigation";
 import { AgentChat } from "@/components/dashboard/agent-chat";
 import { AgentConfigPanel } from "@/components/dashboard/agent-config-panel";
 import { AgentDetailsSheet } from "@/components/dashboard/agent-details-sheet";
+import { ServiceUnavailable } from "@/components/service-unavailable";
 import { getMessagePage } from "@/lib/agent-messages";
 import { BUILTIN_MODEL_LABEL } from "@/lib/agent-runtime/model";
-import { getUserAgent } from "@/lib/agents";
-import { requireUser } from "@/lib/session";
+import { getUserAgent } from "@/lib/api/agents";
+import { tryApi } from "@/lib/api/client";
+import { requireApiAuth, requireUser } from "@/lib/session";
 import { listWidgets } from "@/lib/widgets/store";
 
 type Props = { params: Promise<{ agentId: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const [{ agentId }, user] = await Promise.all([params, requireUser()]);
-  const agent = await getUserAgent(user.id, agentId);
-  return { title: agent?.name ?? "Agent not found" };
+  const [{ agentId }, auth] = await Promise.all([params, requireApiAuth()]);
+  const loaded = await tryApi(() => getUserAgent(auth, agentId));
+  if (!loaded.ok) return { title: "Agent" };
+  return { title: loaded.value?.name ?? "Agent not found" };
 }
 
 export default async function AgentPage({ params }: Props) {
-  const [{ agentId }, user] = await Promise.all([params, requireUser()]);
-  const agent = await getUserAgent(user.id, agentId);
+  const [{ agentId }, user, auth] = await Promise.all([params, requireUser(), requireApiAuth()]);
+  const loaded = await tryApi(() => getUserAgent(auth, agentId));
+  if (!loaded.ok) return <ServiceUnavailable message={loaded.message} />;
+  const agent = loaded.value;
   if (!agent) notFound();
 
   const [history, widgets] = await Promise.all([getMessagePage(user.id, agent.id), listWidgets(user.id, { agentId: agent.id })]);

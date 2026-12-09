@@ -7,8 +7,9 @@ import { getJobTimeoutSeconds } from "@/lib/agent-runtime/limits";
 import { EMPTY_REPLY, type ActionTaken } from "@/lib/agent-runtime/protocol";
 import { streamAgentReply } from "@/lib/agent-runtime/run";
 import { isBrowserStep } from "@/lib/agent-runtime/tools";
-import { getUserAgent } from "@/lib/agents";
 import { finishTask } from "@/lib/agent-tasks";
+import { getUserAgent } from "@/lib/api/agents";
+import type { ApiAuth } from "@/lib/api/client";
 import { areJobsAvailable, startJobRun } from "@/lib/jobs";
 import { describeRule, formatRunTime, nextRunAfter, normalizeRule, ruleProblem, type ScheduleRule, type SchedulingView, type TaskScheduleView, type WidgetScheduleView } from "@/lib/schedules/rule";
 import { actionLabel, appForAction } from "@/lib/apps/catalog";
@@ -207,13 +208,13 @@ function runPrompt(schedule: AgentSchedule): string {
     .join("\n\n");
 }
 
-/** Runs one scheduled task to the end and saves the outcome, then refreshes the widget it feeds, if any. */
-export async function runScheduledTask(task: AgentTask, schedule: AgentSchedule): Promise<void> {
+/** Runs one scheduled task to the end and saves the outcome, then refreshes the widget it feeds, if any. `auth` is the session of the request that started it. */
+export async function runScheduledTask(auth: ApiAuth, task: AgentTask, schedule: AgentSchedule): Promise<void> {
   let usedBrowser = false;
   let touchedPrivateData = false;
   const actionsTaken: ActionTaken[] = [];
   try {
-    const agent = await getUserAgent(schedule.userId, schedule.agentId);
+    const agent = await getUserAgent(auth, schedule.agentId);
     if (!agent) {
       await finishTask(task.id, { error: "This agent no longer exists." });
       return;
@@ -255,7 +256,7 @@ export async function runScheduledTask(task: AgentTask, schedule: AgentSchedule)
     await finishTask(task.id, { error: describeRunError(err, schedule.agentId) }, { usedBrowser, touchedPrivateData, actionsTaken });
     return;
   }
-  await refreshLinkedWidget(schedule);
+  await refreshLinkedWidget(auth, schedule);
 }
 
 function describeActionTaken({ app, action, ok, error }: ActionTaken): string {
@@ -263,24 +264,24 @@ function describeActionTaken({ app, action, ok, error }: ActionTaken): string {
 }
 
 /** A widget that's paused stays paused, whatever feeds it. */
-async function refreshLinkedWidget(schedule: AgentSchedule) {
+async function refreshLinkedWidget(auth: ApiAuth, schedule: AgentSchedule) {
   if (!schedule.widgetId) return;
   const widget = await getWidgetRow(schedule.widgetId);
   if (!widget || widget.status !== "active" || !widget.scheduleEnabled) return;
-  await startWidgetUpdate(widget).catch((err) => console.error("Couldn't refresh a schedule's widget", err));
+  await startWidgetUpdate(auth, widget).catch((err) => console.error("Couldn't refresh a schedule's widget", err));
 }
 
 /**
  * Starts a run without waiting for it: through Jobs where that's available, because a run outlasts a request there, and
  * otherwise after the response. False means one is already going, or it couldn't start.
  */
-export async function startScheduleRun(schedule: AgentSchedule): Promise<boolean> {
+export async function startScheduleRun(auth: ApiAuth, schedule: AgentSchedule): Promise<boolean> {
   const task = await claimScheduleRun(schedule, "queued");
   if (!task) return false;
   if (!areJobsAvailable()) {
     after(async () => {
       const [claimed] = await db.update(agentTasks).set({ status: "running" }).where(eq(agentTasks.id, task.id)).returning();
-      if (claimed) await runScheduledTask(claimed, schedule);
+      if (claimed) await runScheduledTask(auth, claimed, schedule);
     });
     return true;
   }
@@ -295,16 +296,8 @@ export async function startScheduleRun(schedule: AgentSchedule): Promise<boolean
   }
 }
 
-/** A schedule's time came and Jobs called. A one-time schedule is over from here, even if a run was already going. */
-export async function fireScheduleFromJobs(schedule: AgentSchedule, jobRunId: string | null) {
-  const task = await claimScheduleRun(schedule, "running", jobRunId);
-  await finishIfOneTime(schedule);
-  if (task) await runScheduledTask(task, schedule);
-  return !!task;
-}
-
 /** Called whenever the panel looks. Clears dead runs, retries a schedule Jobs doesn't have yet, and without Jobs starts what's due. Never throws, because the read matters more. */
-async function catchUpSchedules(rows: AgentSchedule[]) {
+async function catchUpSchedules(auth: ApiAuth, rows: AgentSchedule[]) {
   try {
     await endDeadRuns(rows.map(({ id }) => id));
     const live = rows.filter((row) => row.status === "active" && row.enabled);
@@ -326,7 +319,7 @@ async function catchUpSchedules(rows: AgentSchedule[]) {
     });
     await Promise.all(
       due.slice(0, MAX_CATCH_UPS).map(async (row) => {
-        if (await startScheduleRun(row)) await finishIfOneTime(row);
+        if (await startScheduleRun(auth, row)) await finishIfOneTime(row);
       }),
     );
   } catch (err) {
@@ -337,9 +330,9 @@ async function catchUpSchedules(rows: AgentSchedule[]) {
 type LastRun = WidgetScheduleView["lastRun"];
 
 /** Everything the panel's Scheduling section shows. The owner is part of every query, so a foreign agent gives nothing. */
-export async function getSchedulingView(userId: string, agentId: string, runLimit: number): Promise<SchedulingView> {
+export async function getSchedulingView(auth: ApiAuth, userId: string, agentId: string, runLimit: number): Promise<SchedulingView> {
   const initial = await listConfirmedSchedules(userId, agentId);
-  await catchUpSchedules(initial);
+  await catchUpSchedules(auth, initial);
   const [schedules, widgetRows] = await Promise.all([listConfirmedSchedules(userId, agentId), listWidgetRows(userId, { agentId })]);
   const updatable = widgetRows.filter((row) => row.refreshBrief && row.schedule);
 

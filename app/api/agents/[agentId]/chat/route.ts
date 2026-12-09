@@ -1,11 +1,10 @@
 import { z } from "zod";
 import { getModelHistory, historyHasPrivateData, saveAgentReply, saveUserMessage } from "@/lib/agent-messages";
-import { getUserAgent } from "@/lib/agents";
+import { ownedAgent } from "@/lib/agent-route";
 import { describeRunError } from "@/lib/agent-runtime/errors";
 import { applyRunEvent, EMPTY_REPLY, type AgentStreamEvent } from "@/lib/agent-runtime/protocol";
 import { streamAgentReply } from "@/lib/agent-runtime/run";
 import { MAX_CHAT_FILES, prepareChatFiles } from "@/lib/chat-files";
-import { getSession } from "@/lib/session";
 import { isValidTimeZone } from "@/lib/widgets/format";
 
 const bodySchema = z
@@ -33,17 +32,14 @@ export const maxDuration = 600;
  * The reply is saved before the stream closes, so the next message always finds it in the history.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ agentId: string }> }) {
-  const session = await getSession();
-  if (!session) return Response.json({ error: "Please sign in again." }, { status: 401 });
-
-  const { agentId } = await params;
-  const agent = await getUserAgent(session.user.id, agentId);
-  if (!agent) return Response.json({ error: "This agent no longer exists." }, { status: 404 });
+  const owned = await ownedAgent((await params).agentId);
+  if (owned instanceof Response) return owned;
+  const { user, agent } = owned;
 
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "That message couldn't be sent." }, { status: 400 });
 
-  const owner = { agentId: agent.id, userId: session.user.id };
+  const owner = { agentId: agent.id, userId: user.id };
   const { content, attachments, files, display, useBrowser, timezone } = body.data;
   const prepared = prepareChatFiles(files ?? []);
   if (!prepared.ok) return Response.json({ error: prepared.error }, { status: 400 });
