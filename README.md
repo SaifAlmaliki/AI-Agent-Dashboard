@@ -34,7 +34,7 @@ docker compose up -d --build web   # the app on http://localhost:3000 (infra/env
 
 For development on the host instead: `docker compose stop web`, start the two containers that call the app with the override file
 (`docker compose -f docker-compose.yml -f docker-compose.host-dev.yml up -d rca-api rca-jobs`), then `npm run dev`
-(`RCA_API_URL`, `RCA_WS_PUBLIC_URL` in `.env`, see `.env.example`). Details: [PROJECT_SETUP.md](PROJECT_SETUP.md) (3.5).
+(its settings go in `.env.local`, a copy of `.env.example`). Details: [PROJECT_SETUP.md](PROJECT_SETUP.md) (3.5).
 
 Pages (sign in first, then use the sidebar group **Plant**):
 
@@ -71,12 +71,14 @@ Design: [docs/rca/PLAN.md](docs/rca/PLAN.md). Phase 1 results: [docs/rca/phase-1
 git clone <your-repo-url> ai-agentic-dashboard
 cd ai-agentic-dashboard
 npm install
-npm run dev
 ```
 
-Start the Docker stack (the `web` service runs the app; for `npm run dev` set the variables in `.env.local`, see `.env.example`) and create the first admin with
+Start the Docker stack, whose `web` service runs the app (fill in the env files first, see PROJECT_SETUP.md 3.1 to 3.3), and create the first admin with
 `docker compose exec rca-api python -m rca.cli create-admin --email you@example.com --name "Your Name"` (it prints a
 password). Then open http://localhost:3000.
+
+To develop the app itself with `npm run dev` instead, follow PROJECT_SETUP.md 3.5 (the host-dev override file, settings in
+`.env.local`, port 3000 free: stop `web` first).
 
 For the full guide, including setup, every environment variable, deployment and troubleshooting, see
 **[PROJECT_SETUP.md](PROJECT_SETUP.md)**.

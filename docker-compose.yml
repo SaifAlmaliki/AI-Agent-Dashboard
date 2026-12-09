@@ -71,7 +71,7 @@ services:
     restart: unless-stopped
 
   # Runs `alembic upgrade heads` (branches "twin" and "app") as blyzk_owner, the only login that may change the schema.
-  # Existing deployment? See PROJECT_SETUP.md ("Adopt an existing database") before running it.
+  # An old database that Drizzle created (CloudHike)? See CLAUDE.md, Known Issues, before running it. The local volume needs nothing.
   migrate:
     <<: *rca-service
     env_file: infra/env/migrate.env

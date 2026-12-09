@@ -71,7 +71,7 @@ cp services/rca-service/.env.example services/rca-service/.env
 |------|-------|---------|
 | `infra/env/db.env` | `POSTGRES_PASSWORD`, `BLYZK_OWNER_PASSWORD`, `BLYZK_API_PASSWORD` | `db` |
 | `infra/env/migrate.env` | `BLYZK_OWNER_PASSWORD` | `migrate` |
-| `infra/env/api.env` | `BLYZK_API_PASSWORD`, the one database login of the backend programs | `rca-api`, `rca-jobs`, `rca-detect`, `ingest-mqtt` |
+| `infra/env/api.env` | `BLYZK_API_PASSWORD`, the one database login of the backend programs | `rca-api`, `rca-jobs`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
 | `infra/env/jobs.env` | `JOBS_SIGNING_SECRET` and optional `JOBS_TIMEOUT_SECONDS`, `JOBS_POLL_SECONDS`, `JOBS_MAX_RUNNING` | `rca-api`, `rca-jobs`, `web` |
 | `infra/env/web.env` | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `AGENT_SECRETS_KEY`, `BROWSERBASE_API_KEY`, `COMPOSIO_API_KEY` | `web` |
 | `infra/env/mosquitto.env`, `ingest.env`, `replay.env`, `collector.env` | Broker and plant source logins | their own container |
@@ -82,8 +82,9 @@ The same value must appear where the files list the same name (for example `BLYZ
 `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Details for every file:
 [services/rca-service/README.md](services/rca-service/README.md).
 
-The repo-root `.env` and `.env.local` are only for `npm run dev` on the host (section 3.5). The web app needs no database
-URL anywhere.
+`.env.local` (a copy of `.env.example`) is the one file for `npm run dev` on the host (section 3.5); the repo-root `.env` is
+only read by Compose, for shell-style variables such as `NEXT_PUBLIC_APP_URL` and `REPLAY_SPEED`. The web app needs no
+database URL anywhere.
 
 ### 3.2 Add the AI keys and app secret
 
@@ -131,7 +132,7 @@ Roles are `operator`, `engineer` and `admin`.
 **In Docker (the `web` service).** It listens on http://localhost:3000 and finds the API at `http://rca-api:8080` by
 itself; `rca-api` and `rca-jobs` hand background tasks to `http://web:3000`. After editing `infra/env/web.env` or
 `jobs.env`: `docker compose up -d --build web`. `NEXT_PUBLIC_APP_URL` is a build argument (default
-`http://localhost:3000`; set it in the shell or the repo-root `.env` before building for another public URL). Always open
+`http://localhost:3000`; set it in the shell or in the repo-root `.env` (read by Compose) before building for another public URL). Always open
 the app on that same host (`localhost`, not `127.0.0.1`): the session cookie belongs to one host, and the connected-apps
 return URL is built from it. The cookie is marked `Secure`, so use a browser that accepts it over `http://localhost`
 (Chrome, Edge, Firefox), not Safari.
@@ -145,7 +146,7 @@ docker compose -f docker-compose.yml -f docker-compose.host-dev.yml up -d rca-ap
 npm run dev
 ```
 
-Put the app's settings in `.env.local` (copy `.env.example`): `RCA_API_URL` (the dev server calls `http://127.0.0.1:8080`),
+Put every setting of the dev server in `.env.local` (`cp .env.example .env.local`): `NEXT_PUBLIC_APP_URL`, `RCA_API_URL` (the dev server calls `http://127.0.0.1:8080`),
 `RCA_WS_PUBLIC_URL`, `JOBS_SIGNING_SECRET` (the same value as in `infra/env/jobs.env`), `OPENROUTER_API_KEY`,
 `AGENT_SECRETS_KEY` and the optional keys. Use the override file only for this (it also keeps `web` from starting on
 port 3000; don't name `web` in a command that uses it, which would start it anyway). Back to the container: stop `npm run dev` and run `docker compose up -d rca-api rca-jobs web` (without the
@@ -164,7 +165,7 @@ The web app (container or `npm run dev`) reads only these. None of them is a dat
 | `RCA_API_URL` | ✅ | Where the server calls `rca-api`. The `web` container gets `http://rca-api:8080` from Compose; `.env.local` for `npm run dev` |
 | `RCA_WS_PUBLIC_URL` | ✅ | WebSocket URL the browser opens for the live plant stream (read at request time) |
 | `NEXT_PUBLIC_APP_URL` | ✅ | The app's public URL (`http://localhost:3000` in dev). Build argument for the container |
-| `AGENT_SECRETS_KEY` | ✅ | 32 bytes, base64. Seals approval-card tokens and encrypts saved model keys |
+| `AGENT_SECRETS_KEY` | ✅ | 32 bytes, base64. Seals the approval cards that connected apps show; without it agents can't ask to change anything |
 | `OPENROUTER_API_KEY` | ✅ | Agents, web search and the cloud browser |
 | `OPENROUTER_MODEL` | — | OpenRouter model slug. Defaults to `anthropic/claude-sonnet-5.5` |
 | `BROWSERBASE_API_KEY` | — | Turns on the cloud browser tools |

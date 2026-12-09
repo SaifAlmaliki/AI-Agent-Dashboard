@@ -36,7 +36,7 @@ Plant stack: `scripts\dev-replay.ps1 [-Speed 10]` (Windows) or `make replay` / `
 
 ## Env vars (`.env`, template in `.env.example`)
 The web app has no database URL. In the `web` container the values come from `infra/env/web.env` + `infra/env/jobs.env` and `docker-compose.yml`; for `npm run dev` they live in `.env` / `.env.local` (git-ignored).
-`.env`: `NEXT_PUBLIC_APP_URL` · `.env.local` (secrets), no auth keys (sign-in is in-app):
+`.env.local` is the one file of `npm run dev` (everything below, `NEXT_PUBLIC_APP_URL` too; git-ignored); the repo-root `.env` is only Compose's (the `NEXT_PUBLIC_APP_URL` build arg, `REPLAY_SPEED`). No auth keys (sign-in is in-app):
 `OPENROUTER_API_KEY` (agents, web search, cloud browser), `OPENROUTER_MODEL` (default `anthropic/claude-sonnet-5.5`), `AGENT_SECRETS_KEY` (seals approval-card tokens;
 32 bytes base64), `BROWSERBASE_API_KEY`,
 `COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `JOBS_TIMEOUT_SECONDS` (optional; default 300, max 1800), `JOBS_SIGNING_SECRET` (signs the worker's calls to the run route; same value in `infra/env/jobs.env`)
@@ -329,10 +329,7 @@ Dockerfile.web, .dockerignore        The `web` image: node:22-bookworm-slim, `np
 - [ ] No per-user limit on Composio usage either.
 - [ ] X/Twitter, TikTok and Threads have no Composio-managed sign-in, so they'd need our own developer app + auth config in Composio. Instagram works only for Business/Creator accounts; Facebook is Pages only.
       The v1 project-status response shape is assumed to match MCP get_project (`services[]`).
-- [ ] Not committed to git yet (everything untracked).
-- [ ] The current Vercel deployment still has the plan page. `users.plan` was dropped with `ALTER TABLE`, so that deployment fails when a signed-in page reads the column until this build is shipped.
 - [ ] Dashboard drag/resize and the Customize drawers aren't verified in a real browser yet (types, Tailwind output, layout logic and routes checked). Image backgrounds load from whatever https host the user pastes; no upload yet.
-- [ ] The 4 customization columns were added with direct `ALTER TABLE … ADD COLUMN IF NOT EXISTS` (not a schema push, which would also drop the pending legacy columns).
 
 - [ ] Plant pages (/dashboard/plant, stackers/7, trends, incidents, incidents/[id], alarms) are checked headless only (HTML, curl, tests), not in a real browser: live socket and stream frames, tooltips, dialogs and focus, Brush zoom, dark mode, 390 px, keyboard. Lists in docs/rca/phase-1-report.md and phase-2-report.md.
 - [ ] Phase 2 open decisions (docs/rca/phase-2-report.md): alarm ignore-list review by a PowerCo engineer, anomaly defaults and whether the z-score and EWMA anomalies of one drift are merged per tag, dismiss has no roles until Phase 5. Known: a quiet stacker's incident comes about 60 s after its last point (own clock + 30-s jitter allowance); `write_retry` warnings (a 10-s DB write timeout, retried at once and never dropped; 11 in the last replay, none in the first; cause unknown) in two of three replays. Also open (report, "Open decisions" 6 and 7): the Docker volumes lost on 2026-12-08 ~10:08 (external cleanup per Docker events; replay and dev admin rebuilt) and whether a re-report of an alarm older than 1200 s should be dropped instead of getting gateway time.

@@ -120,7 +120,7 @@ async def test_hypertables_use_one_day_chunks(database, as_role):
 
 
 async def test_app_branch_alone_works_on_plain_postgres(plain_owner_url, as_role):
-    """What the setup wizard does on hosted Postgres: no TimescaleDB, no twin schema."""
+    """The app branch alone on a plain Postgres server: no TimescaleDB, no twin schema."""
     owner = as_role(plain_owner_url)
     async with owner.connect() as conn:
         extensions = {r[0] for r in await conn.execute(text("SELECT extname FROM pg_extension"))}

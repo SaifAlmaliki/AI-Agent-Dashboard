@@ -17,7 +17,7 @@ depends_on = None
 
 # Output of `drizzle-kit export --dialect postgresql --schema ./db/schema.ts` (drizzle-kit 0.31), one
 # statement per entry. `drizzle-kit push` created these tables in existing deployments (CloudHike); adopt
-# those with `alembic stamp app@head` after checking that they match (PROJECT_SETUP.md).
+# those with `alembic stamp app@head` after checking that they match (CLAUDE.md, Known Issues).
 # The one change: `\\:` in the agent_schedules.permissions default, so that SQLAlchemy does not read
 # `:null` as a bind parameter. The database sees a plain `:`.
 TABLES = [
