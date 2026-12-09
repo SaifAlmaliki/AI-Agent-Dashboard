@@ -78,6 +78,132 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{id}/browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Browser */
+        get: operations["get_browser_v1_agents__id__browser_get"];
+        put?: never;
+        /**
+         * Create Browser
+         * @description Records the agent's login context. `created` is False when another run got there first.
+         */
+        post: operations["create_browser_v1_agents__id__browser_post"];
+        /**
+         * Sign Out
+         * @description Forgets every login. The caller then deletes the returned context at the provider.
+         */
+        delete: operations["sign_out_v1_agents__id__browser_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/browser/current-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Current Url */
+        post: operations["save_current_url_v1_agents__id__browser_current_url_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/browser/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Signed In Host
+         * @description A site the browser now has a login for; one already listed stays listed once.
+         */
+        post: operations["add_signed_in_host_v1_agents__id__browser_hosts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/browser/lease": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Confirm Lease
+         * @description The session was created: it takes the place of `starting`.
+         */
+        put: operations["confirm_lease_v1_agents__id__browser_lease_put"];
+        /**
+         * Take Lease
+         * @description Takes the browser for a session being created, if its session is still `held`.
+         */
+        post: operations["take_lease_v1_agents__id__browser_lease_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/browser/lease/abort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abort Lease
+         * @description The session failed to start: gives the browser back.
+         */
+        post: operations["abort_lease_v1_agents__id__browser_lease_abort_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/browser/lease/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release Lease
+         * @description The session ended: gives the browser back and notes when.
+         */
+        post: operations["release_lease_v1_agents__id__browser_lease_release_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{id}/messages": {
         parameters: {
             query?: never;
@@ -878,6 +1004,15 @@ export interface components {
             /** Stackers */
             stackers: components["schemas"]["StackerSummary"][];
         };
+        /**
+         * BrowserCreated
+         * @description `created` is False when another run created the row first; its context is the one in use.
+         */
+        BrowserCreated: {
+            /** Created */
+            created: boolean;
+            state: components["schemas"]["BrowserStateOut"];
+        };
         /** BrowserRef */
         BrowserRef: {
             /** Agentid */
@@ -886,6 +1021,40 @@ export interface components {
             contextId: string;
             /** Sessionid */
             sessionId: string | null;
+        };
+        /**
+         * BrowserRemoved
+         * @description The context the caller must delete at the browser provider; None when there was no row.
+         */
+        BrowserRemoved: {
+            /** Contextid */
+            contextId: string | null;
+        };
+        /**
+         * BrowserStateOut
+         * @description What the agent's browser is doing. An agent that never used a browser has `context_id`
+         *     None and nothing else set; `open` is a session that is running (not still starting) on a
+         *     lease that has not run out.
+         */
+        BrowserStateOut: {
+            /** Contextid */
+            contextId: string | null;
+            /** Currenturl */
+            currentUrl: string | null;
+            /** Lastsessionendedat */
+            lastSessionEndedAt: string | null;
+            /** Leaseexpiresat */
+            leaseExpiresAt: string | null;
+            /** Liveviewurl */
+            liveViewUrl: string | null;
+            /** Open */
+            open: boolean;
+            /** Sessionid */
+            sessionId: string | null;
+            /** Sessionkind */
+            sessionKind: ("agent" | "login") | null;
+            /** Signedinhosts */
+            signedInHosts: string[];
         };
         /** ChangePasswordIn */
         ChangePasswordIn: {
@@ -901,6 +1070,15 @@ export interface components {
              * @enum {string}
              */
             decision: "approved" | "declined";
+        };
+        /** ConfirmLeaseIn */
+        ConfirmLeaseIn: {
+            /** Liveviewurl */
+            liveViewUrl: string;
+            /** Sessionid */
+            sessionId: string;
+            /** Timeoutseconds */
+            timeoutSeconds: number;
         };
         /** ConnectCard */
         ConnectCard: {
@@ -929,6 +1107,11 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** CreateBrowserIn */
+        CreateBrowserIn: {
+            /** Contextid */
+            contextId: string;
+        };
         /** CreateDashboardIn */
         CreateDashboardIn: {
             /** Color */
@@ -953,6 +1136,13 @@ export interface components {
              * @enum {string}
              */
             role: "operator" | "engineer" | "admin";
+        };
+        /** CurrentUrlIn */
+        CurrentUrlIn: {
+            /** Sessionid */
+            sessionId: string;
+            /** Url */
+            url: string;
         };
         /** DailyRule */
         DailyRule: {
@@ -1117,6 +1307,11 @@ export interface components {
              * @enum {string}
              */
             type: "hello";
+        };
+        /** HostIn */
+        HostIn: {
+            /** Host */
+            host: string;
         };
         /**
          * ImageBackground
@@ -1295,6 +1490,20 @@ export interface components {
              * @enum {string}
              */
             type: "lagged";
+        };
+        /**
+         * LeaseIn
+         * @description `held` is the session id the caller saw (None for none): the lease is taken only if the
+         *     row still holds it.
+         */
+        LeaseIn: {
+            /** Held */
+            held: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agent" | "login";
         };
         /** ListBlock */
         ListBlock: {
@@ -1711,6 +1920,11 @@ export interface components {
             value: number;
         } & {
             [key: string]: unknown;
+        };
+        /** SessionIn */
+        SessionIn: {
+            /** Sessionid */
+            sessionId: string;
         };
         /** SessionOut */
         SessionOut: {
@@ -2736,6 +2950,374 @@ export interface operations {
                 content?: never;
             };
             /** @description No such agent of yours, or no such approval */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_browser_v1_agents__id__browser_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserStateOut"];
+                };
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_browser_v1_agents__id__browser_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBrowserIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserCreated"];
+                };
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_out_v1_agents__id__browser_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserRemoved"];
+                };
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A session holds the browser */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_current_url_v1_agents__id__browser_current_url_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurrentUrlIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_signed_in_host_v1_agents__id__browser_hosts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_lease_v1_agents__id__browser_lease_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmLeaseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_lease_v1_agents__id__browser_lease_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another session holds the browser */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    abort_lease_v1_agents__id__browser_lease_abort_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_lease_v1_agents__id__browser_lease_release_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such agent of yours */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -526,6 +526,24 @@
         "title": "AssetOverview",
         "type": "object"
       },
+      "BrowserCreated": {
+        "description": "`created` is False when another run created the row first; its context is the one in use.",
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BrowserStateOut"
+          }
+        },
+        "required": [
+          "created",
+          "state"
+        ],
+        "title": "BrowserCreated",
+        "type": "object"
+      },
       "BrowserRef": {
         "properties": {
           "agentId": {
@@ -554,6 +572,139 @@
           "sessionId"
         ],
         "title": "BrowserRef",
+        "type": "object"
+      },
+      "BrowserRemoved": {
+        "description": "The context the caller must delete at the browser provider; None when there was no row.",
+        "properties": {
+          "contextId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contextid"
+          }
+        },
+        "required": [
+          "contextId"
+        ],
+        "title": "BrowserRemoved",
+        "type": "object"
+      },
+      "BrowserStateOut": {
+        "description": "What the agent's browser is doing. An agent that never used a browser has `context_id`\nNone and nothing else set; `open` is a session that is running (not still starting) on a\nlease that has not run out.",
+        "properties": {
+          "contextId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contextid"
+          },
+          "currentUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currenturl"
+          },
+          "lastSessionEndedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastsessionendedat"
+          },
+          "leaseExpiresAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leaseexpiresat"
+          },
+          "liveViewUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liveviewurl"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "sessionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sessionid"
+          },
+          "sessionKind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "agent",
+                  "login"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sessionkind"
+          },
+          "signedInHosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Signedinhosts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "contextId",
+          "signedInHosts",
+          "sessionId",
+          "sessionKind",
+          "liveViewUrl",
+          "currentUrl",
+          "leaseExpiresAt",
+          "lastSessionEndedAt",
+          "open"
+        ],
+        "title": "BrowserStateOut",
         "type": "object"
       },
       "ChangePasswordIn": {
@@ -589,6 +740,35 @@
           "decision"
         ],
         "title": "ClaimIn",
+        "type": "object"
+      },
+      "ConfirmLeaseIn": {
+        "properties": {
+          "liveViewUrl": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Liveviewurl",
+            "type": "string"
+          },
+          "sessionId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Timeoutseconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessionId",
+          "liveViewUrl",
+          "timeoutSeconds"
+        ],
+        "title": "ConfirmLeaseIn",
         "type": "object"
       },
       "ConnectCard": {
@@ -659,6 +839,21 @@
         "title": "CreateAgentIn",
         "type": "object"
       },
+      "CreateBrowserIn": {
+        "properties": {
+          "contextId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Contextid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contextId"
+        ],
+        "title": "CreateBrowserIn",
+        "type": "object"
+      },
       "CreateDashboardIn": {
         "properties": {
           "color": {
@@ -724,6 +919,28 @@
           "password"
         ],
         "title": "CreateUserIn",
+        "type": "object"
+      },
+      "CurrentUrlIn": {
+        "properties": {
+          "sessionId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "url"
+        ],
+        "title": "CurrentUrlIn",
         "type": "object"
       },
       "DailyRule": {
@@ -1068,6 +1285,21 @@
           "states"
         ],
         "title": "HelloMessage",
+        "type": "object"
+      },
+      "HostIn": {
+        "properties": {
+          "host": {
+            "maxLength": 253,
+            "minLength": 1,
+            "title": "Host",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "title": "HostIn",
         "type": "object"
       },
       "ImageBackground": {
@@ -1492,6 +1724,38 @@
           "dropped"
         ],
         "title": "LaggedMessage",
+        "type": "object"
+      },
+      "LeaseIn": {
+        "description": "`held` is the session id the caller saw (None for none): the lease is taken only if the\nrow still holds it.",
+        "properties": {
+          "held": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held"
+          },
+          "kind": {
+            "enum": [
+              "agent",
+              "login"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "held"
+        ],
+        "title": "LeaseIn",
         "type": "object"
       },
       "ListBlock": {
@@ -2665,6 +2929,21 @@
           "value"
         ],
         "title": "SeriesPoint",
+        "type": "object"
+      },
+      "SessionIn": {
+        "properties": {
+          "sessionId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "title": "SessionIn",
         "type": "object"
       },
       "SessionOut": {
@@ -5294,6 +5573,481 @@
         "summary": "Record Approval Result",
         "tags": [
           "messages"
+        ]
+      }
+    },
+    "/v1/agents/{id}/browser": {
+      "delete": {
+        "description": "Forgets every login. The caller then deletes the returned context at the provider.",
+        "operationId": "sign_out_v1_agents__id__browser_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserRemoved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "409": {
+            "description": "A session holds the browser"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Sign Out",
+        "tags": [
+          "browsers"
+        ]
+      },
+      "get": {
+        "operationId": "get_browser_v1_agents__id__browser_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Browser",
+        "tags": [
+          "browsers"
+        ]
+      },
+      "post": {
+        "description": "Records the agent's login context. `created` is False when another run got there first.",
+        "operationId": "create_browser_v1_agents__id__browser_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBrowserIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Browser",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
+    "/v1/agents/{id}/browser/current-url": {
+      "post": {
+        "operationId": "save_current_url_v1_agents__id__browser_current_url_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CurrentUrlIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Current Url",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
+    "/v1/agents/{id}/browser/hosts": {
+      "post": {
+        "description": "A site the browser now has a login for; one already listed stays listed once.",
+        "operationId": "add_signed_in_host_v1_agents__id__browser_hosts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Signed In Host",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
+    "/v1/agents/{id}/browser/lease": {
+      "post": {
+        "description": "Takes the browser for a session being created, if its session is still `held`.",
+        "operationId": "take_lease_v1_agents__id__browser_lease_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "409": {
+            "description": "Another session holds the browser"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Take Lease",
+        "tags": [
+          "browsers"
+        ]
+      },
+      "put": {
+        "description": "The session was created: it takes the place of `starting`.",
+        "operationId": "confirm_lease_v1_agents__id__browser_lease_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmLeaseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Lease",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
+    "/v1/agents/{id}/browser/lease/abort": {
+      "post": {
+        "description": "The session failed to start: gives the browser back.",
+        "operationId": "abort_lease_v1_agents__id__browser_lease_abort_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Abort Lease",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
+    "/v1/agents/{id}/browser/lease/release": {
+      "post": {
+        "description": "The session ended: gives the browser back and notes when.",
+        "operationId": "release_lease_v1_agents__id__browser_lease_release_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Release Lease",
+        "tags": [
+          "browsers"
         ]
       }
     },

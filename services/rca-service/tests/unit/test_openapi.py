@@ -71,6 +71,27 @@ def test_usage_report_has_camel_case_query_parameters_and_todays_shape():
     assert "403" not in spec["paths"]["/v1/usage"]["post"]["responses"]
 
 
+def test_browser_endpoints_document_their_conflicts_and_the_state_shape():
+    spec = build_openapi()
+    base = spec["paths"]["/v1/agents/{id}/browser"]
+    assert set(base) == {"get", "post", "delete"}
+    assert "409" in base["delete"]["responses"] and "409" not in base["get"]["responses"]
+    lease = spec["paths"]["/v1/agents/{id}/browser/lease"]
+    assert set(lease) == {"post", "put"} and "409" in lease["post"]["responses"]
+    state = spec["components"]["schemas"]["BrowserStateOut"]
+    assert set(state["required"]) == {
+        "contextId",
+        "signedInHosts",
+        "sessionId",
+        "sessionKind",
+        "liveViewUrl",
+        "currentUrl",
+        "leaseExpiresAt",
+        "lastSessionEndedAt",
+        "open",
+    }
+
+
 def test_contract_lists_every_v1_route_with_bearer_security():
     spec = build_openapi()
     assert set(spec["paths"]) == {
@@ -91,6 +112,12 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/dashboards/{id}/appearance",
         "/v1/agents",
         "/v1/agents/{id}",
+        "/v1/agents/{id}/browser",
+        "/v1/agents/{id}/browser/lease",
+        "/v1/agents/{id}/browser/lease/abort",
+        "/v1/agents/{id}/browser/lease/release",
+        "/v1/agents/{id}/browser/current-url",
+        "/v1/agents/{id}/browser/hosts",
         "/v1/agents/{id}/messages",
         "/v1/agents/{id}/model-context",
         "/v1/agents/{id}/approvals/{cardId}/claim",

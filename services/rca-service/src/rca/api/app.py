@@ -32,6 +32,7 @@ from rca.detect.state import StateTracker
 from rca.domains.agents import router as agents_router
 from rca.domains.auth import router as auth_router
 from rca.domains.auth.service import AuthPrincipalSource
+from rca.domains.browsers import router as browsers_router
 from rca.domains.dashboards import router as dashboards_router
 from rca.domains.messages import router as messages_router
 from rca.domains.usage import router as usage_router
@@ -154,6 +155,7 @@ def create_app(
     app.include_router(users_router.router, prefix="/v1")
     app.include_router(dashboards_router.router, prefix="/v1")
     app.include_router(agents_router.router, prefix="/v1")
+    app.include_router(browsers_router.router, prefix="/v1")
     app.include_router(messages_router.router, prefix="/v1")
     app.include_router(usage_router.router, prefix="/v1")
     if twin:

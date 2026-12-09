@@ -14,6 +14,7 @@ from rca.core.db import create_engine
 from rca.db.app_tables import users
 from rca.domains.agents import repository as agents_repository
 from rca.domains.auth import repository as auth
+from rca.domains.browsers import repository as browsers_repository
 from rca.domains.dashboards import repository as dashboards_repository
 from rca.domains.messages import repository as messages_repository
 from rca.domains.usage import repository as usage_repository
@@ -86,6 +87,30 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "messages.schedule_states": lambda c: messages_repository.schedule_states(
         c, "u1", [UUID(int=2)]
     ),
+    "browsers.find_state": lambda c: browsers_repository.find_state(c, "u1", UUID(int=1)),
+    "browsers.insert_browser": lambda c: _insert_browser(c),
+    "browsers.lease": lambda c: browsers_repository.lease(c, "u1", UUID(int=1), "agent", None),
+    "browsers.confirm_lease": lambda c: browsers_repository.confirm_lease(
+        c,
+        "u1",
+        UUID(int=1),
+        session_id="s",
+        live_view_url="https://live.example",
+        timeout_seconds=60,
+    ),
+    "browsers.abort_lease": lambda c: browsers_repository.abort_lease(c, "u1", UUID(int=1)),
+    "browsers.release_lease": lambda c: browsers_repository.release_lease(
+        c, "u1", UUID(int=1), "s"
+    ),
+    "browsers.set_current_url": lambda c: browsers_repository.set_current_url(
+        c, "u1", UUID(int=1), "s", "https://example.com"
+    ),
+    "browsers.add_signed_in_host": lambda c: browsers_repository.add_signed_in_host(
+        c, "u1", UUID(int=1), "example.com"
+    ),
+    "browsers.delete_idle_browser": lambda c: browsers_repository.delete_idle_browser(
+        c, "u1", UUID(int=1)
+    ),
     "dashboards.list_dashboards": lambda c: dashboards_repository.list_dashboards(c, "u1"),
     "dashboards.insert_dashboard": lambda c: _insert_dashboard(c),
     "dashboards.set_appearance": lambda c: dashboards_repository.set_appearance(
@@ -124,6 +149,11 @@ async def _smoke_agent(conn: AsyncConnection) -> UUID:
         conn, "smoke-chat", name="N", avatar="bot", color="blue", instructions=None
     )
     return row.id
+
+
+async def _insert_browser(conn: AsyncConnection) -> None:
+    agent_id = await _smoke_agent(conn)
+    await browsers_repository.insert_browser(conn, "smoke-chat", agent_id, "ctx")
 
 
 async def _insert_messages(conn: AsyncConnection) -> None:

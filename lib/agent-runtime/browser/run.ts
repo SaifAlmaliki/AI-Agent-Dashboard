@@ -1,7 +1,9 @@
 import type { Stagehand } from "@browserbasehq/stagehand";
-import { BrowserBusyError, closeSession, openSession, saveCurrentUrl, type BrowserOwner } from "@/lib/agent-runtime/browser/lease";
+import { BrowserBusyError, closeSession, openSession, type BrowserOwner } from "@/lib/agent-runtime/browser/lease";
 import { registrableHost } from "@/lib/agent-runtime/browser/hosts";
 import { activePage, browserModelName, connectStagehand } from "@/lib/agent-runtime/browser/stagehand";
+import { saveCurrentUrl } from "@/lib/api/browsers";
+import type { ApiAuth } from "@/lib/api/client";
 import { usageCount, type UsageMeter } from "@/lib/usage/meter";
 
 const CLOSE_TIMEOUT_MS = 5_000;
@@ -63,12 +65,15 @@ export type BrowserRun = {
 };
 
 export function createBrowserRun({
+  auth,
   owner,
   usage,
   sessionSeconds,
   guard,
   waitSeconds = 0,
 }: {
+  /** What the lease calls rca-api with. */
+  auth: ApiAuth;
   owner: BrowserOwner;
   /** Gets the browser model's tokens when the session closes. */
   usage?: UsageMeter;
@@ -87,7 +92,7 @@ export function createBrowserRun({
     const giveUpAt = Date.now() + waitSeconds * 1000;
     while (true) {
       try {
-        return await openSession(owner, "agent", sessionSeconds);
+        return await openSession(auth, owner, "agent", sessionSeconds);
       } catch (err) {
         if (!(err instanceof BrowserBusyError) || Date.now() + BUSY_RETRY_MS > giveUpAt) throw err;
         await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
@@ -107,7 +112,7 @@ export function createBrowserRun({
       open = { sessionId, stagehand };
       return stagehand;
     } catch (err) {
-      await closeSession(owner.agentId, sessionId);
+      await closeSession(auth, owner.agentId, sessionId);
       throw err;
     }
   }
@@ -123,7 +128,7 @@ export function createBrowserRun({
       guard.note(url);
       visited.add(hostOf(url));
       if (requestedUrl) visited.add(hostOf(requestedUrl));
-      if (open) saveCurrentUrl(owner.agentId, open.sessionId, url);
+      if (open) saveCurrentUrl(auth, owner.agentId, open.sessionId, url);
       return url;
     },
     hasVisited: (url) => visited.has(hostOf(url)),
@@ -139,7 +144,7 @@ export function createBrowserRun({
         stagehand.close().catch(() => {}),
         new Promise((resolve) => setTimeout(resolve, CLOSE_TIMEOUT_MS)),
       ]);
-      await closeSession(owner.agentId, sessionId);
+      await closeSession(auth, owner.agentId, sessionId);
     },
   };
 }

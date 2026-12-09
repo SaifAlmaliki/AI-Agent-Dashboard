@@ -23,12 +23,11 @@ import { areJobsAvailable } from "@/lib/jobs";
 import type { SchedulePermissions } from "@/lib/schedules/permissions";
 import type { UsageMeter } from "@/lib/usage/meter";
 
-export type AgentToolContext = { userId: string; agentId: string };
+/** Who a run is for, and what its tools call rca-api with: the session of the request that started the run. */
+export type AgentToolContext = { userId: string; agentId: string; auth: ApiAuth };
 
 export type AgentToolOptions = {
   mode: RunMode;
-  /** What tools call rca-api with: the session of the request that started the run. */
-  auth: ApiAuth;
   useBrowser: boolean;
   /** What the user wrote. Sites named here stay reachable after the run has used a signed-in site. */
   userText?: string;
@@ -110,6 +109,7 @@ export function createAgentToolset(context: AgentToolContext, options: AgentTool
   // A background brief is written by the model, so naming a site in one doesn't count as the user choosing it.
   const guard = createBrowserGuard(options.mode === "chat" ? hostsMentionedIn(options.userText ?? "") : []);
   const browser = createBrowserRun({
+    auth: context.auth,
     owner: context,
     usage: options.usage,
     sessionSeconds: limits.browserSessionSeconds,
@@ -135,7 +135,7 @@ export function createAgentToolset(context: AgentToolContext, options: AgentTool
   if (options.useBrowser && isBrowserAvailable()) {
     tools.push(...createBrowserTools({ browser, guard, budget, savedLoginHosts: options.savedLoginHosts ?? [], emit }));
   }
-  if (options.mode === "chat" && areJobsAvailable()) tools.push(offOnPrivateData(createBackgroundTaskTool(options.auth, context, emit), guard));
+  if (options.mode === "chat" && areJobsAvailable()) tools.push(offOnPrivateData(createBackgroundTaskTool(context.auth, context, emit), guard));
   if (areAppsAvailable()) {
     tools.push(...createAppTools({ mcp: appsMcp, owner: context, mode: options.mode, guard, budget, emit, scheduledActions: options.mode === "background" ? options.permissions?.actions : [] }));
     if (options.mode === "chat") tools.push(createShowResultTool(emit));

@@ -1,7 +1,9 @@
 """A user's agents: validating the form, and the delete that hands back what Node cleans up."""
 
+from uuid import UUID
+
 from sqlalchemy import Row
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from rca.core.auth import Principal
 from rca.core.errors import NotFound, Validation
@@ -49,16 +51,26 @@ async def list_agents(engine: AsyncEngine, user_id: str) -> list[AgentOut]:
         return [_out(row) for row in await repository.list_agents(conn, user_id)]
 
 
-async def get_agent(engine: AsyncEngine, principal: Principal, agent_id: str) -> AgentOut:
-    """A background run sees only the agent it runs for; anything else is as good as missing."""
+def scoped_agent_id(principal: Principal, agent_id: str) -> UUID:
+    """The agent a path names. A background run sees only the agent it runs for; a malformed id
+    and any other agent are as good as missing."""
     found = parse_uuid(agent_id)
     if found is None or (principal.kind == "run" and principal.agent_id != str(found)):
         raise NotFound(MISSING_AGENT)
-    async with engine.connect() as conn:
-        row = await repository.find_agent(conn, principal.sub, found)
+    return found
+
+
+async def owned_agent(conn: AsyncConnection, principal: Principal, agent_id: str) -> Row:
+    """The caller's agent for `agent_id`; the domains that hang rows on an agent start here."""
+    row = await repository.find_agent(conn, principal.sub, scoped_agent_id(principal, agent_id))
     if row is None:
         raise NotFound(MISSING_AGENT)
-    return _out(row)
+    return row
+
+
+async def get_agent(engine: AsyncEngine, principal: Principal, agent_id: str) -> AgentOut:
+    async with engine.connect() as conn:
+        return _out(await owned_agent(conn, principal, agent_id))
 
 
 async def create_agent(engine: AsyncEngine, user_id: str, body: CreateAgentIn) -> AgentOut:

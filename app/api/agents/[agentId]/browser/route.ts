@@ -1,6 +1,8 @@
 import { ownedAgent } from "@/lib/agent-route";
-import { BrowserError, getBrowserState, isBrowserAvailable, signOutOfAllSites } from "@/lib/agent-runtime/browser/lease";
+import { BrowserError, isBrowserAvailable, signOutOfAllSites } from "@/lib/agent-runtime/browser/lease";
 import type { BrowserStatus } from "@/lib/agent-runtime/protocol";
+import { getBrowserState } from "@/lib/api/browsers";
+import { ApiError, expectOk, orFailure, userMessage } from "@/lib/api/client";
 
 type Context = { params: Promise<{ agentId: string }> };
 
@@ -9,14 +11,15 @@ export async function GET(_request: Request, { params }: Context) {
   const owned = await ownedAgent((await params).agentId);
   if (owned instanceof Response) return owned;
 
-  const { row, open } = await getBrowserState(owned.agent.id);
+  const state = await orFailure(async () => expectOk(await getBrowserState(owned.auth, owned.agent.id)));
+  if (state instanceof Response) return state;
   const status: BrowserStatus = {
     available: isBrowserAvailable(),
     session:
-      open && row?.liveViewUrl
-        ? { kind: row.sessionKind ?? "agent", liveViewUrl: row.liveViewUrl, currentUrl: row.currentUrl }
+      state.open && state.liveViewUrl
+        ? { kind: state.sessionKind ?? "agent", liveViewUrl: state.liveViewUrl, currentUrl: state.currentUrl }
         : null,
-    signedInHosts: row?.signedInHosts ?? [],
+    signedInHosts: state.signedInHosts,
   };
   return Response.json(status, { headers: { "Cache-Control": "no-store" } });
 }
@@ -26,9 +29,10 @@ export async function DELETE(_request: Request, { params }: Context) {
   const owned = await ownedAgent((await params).agentId);
   if (owned instanceof Response) return owned;
   try {
-    await signOutOfAllSites(owned.agent.id);
+    await signOutOfAllSites(owned.auth, owned.agent.id);
     return Response.json({ ok: true });
   } catch (err) {
+    if (err instanceof ApiError) return Response.json({ error: userMessage(err) }, { status: err.status });
     const message = err instanceof BrowserError ? err.message : "That didn't work. Please try again.";
     return Response.json({ error: message }, { status: 409 });
   }
