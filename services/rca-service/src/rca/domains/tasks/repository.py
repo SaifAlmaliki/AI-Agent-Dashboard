@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from rca.core.lock import JOBS_DISPATCH_KEY
 from rca.db.app_tables import agent_schedules, agent_tasks, users, widgets
 from rca.domains.agents import repository as agents
+from rca.domains.widgets import repository as widgets_repository
 
 ACTIVE = ("queued", "running")
 # A task still queued this long after it was handed to the dispatcher was not taken: send it again
@@ -204,18 +205,27 @@ async def linked_widget(conn: AsyncConnection, user_id: str, schedule_id: UUID) 
 
 
 async def claim_widget_update(conn: AsyncConnection, widget: Row) -> Row | None:
-    """Takes the widget's one update slot: None when it has no update task, or one is already
-    queued or running (the partial unique index). `widget` needs `id`, `user_id`, `agent_id`,
-    `title` and `refresh_brief`."""
-    if not widget.refresh_brief:
+    """Takes the widget's one update slot: None when the widget is gone or not active, has no
+    update task, or one is already queued or running (the partial unique index). `widget` needs
+    `id`, `user_id` and `agent_id`.
+
+    The one lock order of every path that queues a widget's update (Update now, the overdue
+    sweep, a schedule's finish): the agent (`FOR KEY SHARE`), then the widget row (`FOR UPDATE`),
+    and only then the task. Inserting the task first and touching the widget after deadlocks with
+    a claimer that already holds the widget and waits for the task's unique-index entry. The
+    task is made from the locked row, so it names what the widget says now."""
+    if not await agents.hold_agent(conn, widget.agent_id):
+        return None
+    current = await widgets_repository.lock_widget(conn, widget.user_id, widget.id)
+    if current is None or not current.refresh_brief:
         return None
     result = await conn.execute(
         insert(agent_tasks)
         .values(
-            agent_id=widget.agent_id,
-            user_id=widget.user_id,
-            title=f"Update: {widget.title}",
-            prompt=widget.refresh_brief,
+            agent_id=current.agent_id,
+            user_id=current.user_id,
+            title=f"Update: {current.title}",
+            prompt=current.refresh_brief,
             source="widget",
             widget_id=widget.id,
         )

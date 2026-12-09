@@ -63,6 +63,7 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "users.browsers_of": lambda c: users_repository.browsers_of(c, "u1"),
     "agents.list_agents": lambda c: agents_repository.list_agents(c, "u1"),
     "agents.find_agent": lambda c: agents_repository.find_agent(c, "u1", UUID(int=1)),
+    "agents.hold_agent": lambda c: agents_repository.hold_agent(c, UUID(int=1)),
     "agents.insert_agent": lambda c: _insert_agent(c),
     "agents.update_agent": lambda c: agents_repository.update_agent(
         c, "u1", UUID(int=1), {"name": "N", "instructions": None}
@@ -154,7 +155,7 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     ),
     "widgets.overdue_candidates": lambda c: widgets_repository.overdue_candidates(c),
     "widgets.lock_due_widget": lambda c: widgets_repository.lock_due_widget(
-        c, SimpleNamespace(id=UUID(int=1), last_run_at=None)
+        c, SimpleNamespace(id=UUID(int=1), agent_id=UUID(int=2), last_run_at=None)
     ),
     "usage.insert_usage": lambda c: _insert_usage(c),
     "usage.totals": lambda c: usage_repository.totals(c, "u1", _START),

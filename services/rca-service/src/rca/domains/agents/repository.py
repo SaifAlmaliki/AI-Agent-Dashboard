@@ -36,6 +36,17 @@ async def find_agent(conn: AsyncConnection, user_id: str, agent_id: UUID) -> Row
     return result.first()
 
 
+async def hold_agent(conn: AsyncConnection, agent_id: UUID) -> bool:
+    """Keeps the agent from being deleted until the transaction ends (`FOR KEY SHARE`: renaming
+    it is still fine), for work that locks its widgets and then adds a row that names it. Taken
+    before those locks, so a delete (which locks the agent, then its widgets) can't deadlock
+    with it. False when the agent is gone."""
+    result = await conn.execute(
+        select(agents.c.id).where(agents.c.id == agent_id).with_for_update(key_share=True)
+    )
+    return result.first() is not None
+
+
 async def insert_agent(
     conn: AsyncConnection,
     user_id: str,

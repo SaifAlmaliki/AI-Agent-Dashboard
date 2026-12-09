@@ -743,6 +743,32 @@ async def test_a_widget_deleted_after_the_listing_is_skipped_without_an_error(
     assert task["widget_id"] == UUID(other)
 
 
+async def test_an_agent_delete_waits_for_a_claim_instead_of_deadlocking(api_engine, user, agent):
+    """A claim holds the widget and then inserts a task that names the agent; a delete of the
+    agent locks the agent and then wants its widgets. The claim holds the agent first, so the
+    delete waits for it and nobody is chosen as a deadlock victim."""
+    from rca.domains.tasks import repository as tasks_repository
+    from rca.domains.widgets import repository
+
+    await seed_updating_widget(api_engine, user, agent)
+    async with api_engine.connect() as claimer:
+        async with claimer.begin():
+            (listed,) = await repository.overdue_candidates(claimer)
+            current = await repository.lock_due_widget(claimer, listed)
+            assert current is not None
+            delete = asyncio.create_task(delete_agent(api_engine, agent))
+            done, _ = await asyncio.wait({delete}, timeout=1.5)
+            assert not done, "the delete did not wait for the claim"
+            assert await tasks_repository.claim_widget_update(claimer, current) is not None
+        await asyncio.wait_for(delete, timeout=10)
+    assert await rows(api_engine, "SELECT id FROM agents") == []
+
+
+async def delete_agent(engine, agent_id: str) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(text("DELETE FROM agents WHERE id = :i"), {"i": UUID(agent_id)})
+
+
 async def test_the_listing_leaves_out_what_the_sweep_does_not_need(api_engine, user, agent):
     from rca.domains.widgets import repository
 

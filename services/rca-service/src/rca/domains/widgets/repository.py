@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from rca.db.app_tables import agent_tasks, users, widgets
+from rca.domains.agents import repository as agents
 
 ACTIVE_TASKS = ("queued", "running")
 # Designs nobody picked: their cards say so once these are gone
@@ -310,7 +311,10 @@ async def overdue_candidates(conn: AsyncConnection) -> list[Row]:
 async def lock_due_widget(conn: AsyncConnection, widget: Row) -> Row | None:
     """The widget as the sweep listed it, locked until the transaction ends, or None when it has
     changed since: gone, no longer active, without a brief, paused, or run (its `last_run_at` is no
-    longer the one its due time was worked out from)."""
+    longer the one its due time was worked out from). The agent is held first (the lock order of
+    `tasks.repository.claim_widget_update`)."""
+    if not await agents.hold_agent(conn, widget.agent_id):
+        return None
     result = await conn.execute(
         select(*_DUE_COLUMNS)
         .where(

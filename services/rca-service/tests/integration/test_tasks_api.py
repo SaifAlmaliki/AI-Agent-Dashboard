@@ -581,6 +581,39 @@ async def test_schedule_success_queues_linked_widget_update(api_client, api_engi
     assert row["last_run_at"] is not None
 
 
+async def test_a_schedule_finish_waits_for_the_widget_it_feeds_and_queues_one_update(
+    api_client, api_engine, user, agent
+):
+    """The widget is locked before the update task is inserted, on this path as on the others: a
+    test-owned transaction holds the widget, the finish waits for it, and when it lets go the
+    run is recorded and the one update is queued."""
+    me, _ = user
+    widget = await seed_widget(api_engine, me["id"], agent)
+    schedule = await seed_schedule(api_engine, me["id"], agent, widget_id=UUID(widget))
+    task = await seed_task(
+        api_engine, me["id"], agent, source="schedule", schedule_id=UUID(schedule), status="running"
+    )
+    async with api_engine.connect() as holder:
+        async with holder.begin():
+            await holder.execute(
+                text("SELECT id FROM widgets WHERE id = :i FOR UPDATE"), {"i": UUID(widget)}
+            )
+            finish = asyncio.create_task(
+                api_client.post(
+                    f"/v1/tasks/{task}/finish",
+                    json=result_of("All quiet."),
+                    headers=run_headers(me["id"], agent, task),
+                )
+            )
+            done, _ = await asyncio.wait({finish}, timeout=1.5)
+            assert not done, "the finish did not wait for the locked widget"
+        answer = await asyncio.wait_for(finish, timeout=10)
+    assert answer.status_code == 204
+    (queued,) = await widget_tasks(api_engine)
+    assert (queued["status"], str(queued["widget_id"])) == ("queued", widget)
+    assert (await task_row(api_engine, task))["status"] == "succeeded"
+
+
 @pytest.mark.parametrize(
     ("label", "widget_over", "body"),
     [

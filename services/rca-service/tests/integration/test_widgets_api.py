@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import null, text
+from structlog.testing import capture_logs
 from tests.fixtures.builders import seed_agent, seed_dashboard, seed_task, seed_widget
 from tests.helpers import assert_not_found_for_bad_ids
 
@@ -1830,3 +1831,36 @@ async def test_a_background_run_may_only_write_data(api_client, api_engine, user
     ):
         r = await api_client.request(method, path, headers=run, json=body)
         assert (r.status_code, r.json()["code"]) == (403, "run_not_allowed"), (method, path)
+
+
+async def test_update_now_and_the_sweep_for_one_widget_queue_one_update_without_deadlocking(
+    api_client, api_engine, user, agent, jobs
+):
+    """Both claims lock the widget first and insert the task after, so when one holds the widget
+    the other just waits: a test-owned transaction holds it, "Update now" and the overdue sweep
+    both queue up behind it, and when it lets go exactly one update is queued."""
+    me, headers = user
+    one = await widget(api_engine, me, agent, schedule=RULE, last_run_at=LONG_AGO)
+
+    with capture_logs() as logs:
+        async with api_engine.connect() as holder:
+            async with holder.begin():
+                await holder.execute(
+                    text("SELECT id FROM widgets WHERE id = :i FOR UPDATE"), {"i": UUID(one)}
+                )
+                refresh = asyncio.create_task(
+                    api_client.post(f"/v1/widgets/{one}/refresh", headers=headers)
+                )
+                sweep = asyncio.create_task(
+                    service.claim_overdue_widgets(api_engine, datetime.now(UTC))
+                )
+                done, _ = await asyncio.wait({refresh, sweep}, timeout=1.5)
+                assert not done, "a claim did not wait for the locked widget"
+            answer, swept = await asyncio.wait_for(asyncio.gather(refresh, sweep), timeout=10)
+
+    assert answer.status_code == 202
+    assert (
+        int(answer.json()["queued"]) + swept == 1
+    )  # one of them queued it, the other found it taken
+    assert await count(api_engine, "SELECT count(*) FROM agent_tasks") == 1
+    assert [e for e in logs if e["log_level"] == "error"] == []
