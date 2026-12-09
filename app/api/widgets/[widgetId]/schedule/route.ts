@@ -1,53 +1,26 @@
-import { z } from "zod";
 import { EMPTY_REPLY } from "@/lib/agent-runtime/protocol";
+import { userMessage } from "@/lib/api/client";
 import { saveAgentReply } from "@/lib/api/conversation";
-import { describeRule, normalizeRule, ruleProblem, scheduleRuleSchema, type ScheduleRule } from "@/lib/schedules/rule";
+import { changeWidgetSchedule, INVALID_SCHEDULE, scheduleChangeFromBody } from "@/lib/api/widgets";
+import { describeRule } from "@/lib/schedules/rule";
 import { routeSession } from "@/lib/session";
-import { changeWidgetSchedule } from "@/lib/widgets/refresh";
-import { getOwnedWidgetRow, toWidgetRecords } from "@/lib/widgets/store";
 
-const bodySchema = z.object({
-  rule: scheduleRuleSchema.transform((rule) => normalizeRule(rule as ScheduleRule)).optional(),
-  timezone: z.string().max(64).optional(),
-  enabled: z.boolean().optional(),
-  /** Set when this came from a card in the chat, so the agent knows about a change later. */
-  announce: z.boolean().optional(),
-});
-
-/** Changes when a widget updates, or pauses or resumes its updates. */
+/** Changes when a widget updates, or pauses or resumes its updates. rca-api checks the schedule. `announce` is set when this came from a card in the chat, so the agent knows about a change later. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ widgetId: string }> }) {
   const session = await routeSession();
   if (session instanceof Response) return session;
-  const { user, auth } = session;
+  const { auth } = session;
 
-  const id = z.uuid().safeParse((await params).widgetId);
-  const body = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!id.success || !body.success) return Response.json({ error: "Please check the schedule's details." }, { status: 400 });
+  const body = scheduleChangeFromBody(await request.json().catch(() => null));
+  if (!body) return Response.json({ error: INVALID_SCHEDULE }, { status: 400 });
 
-  const widget = await getOwnedWidgetRow(user.id, id.data);
-  if (!widget || widget.status !== "active") return Response.json({ error: "This widget no longer exists." }, { status: 404 });
-  if (!widget.refreshBrief || !widget.schedule) return Response.json({ error: "This widget has no update task to schedule." }, { status: 400 });
+  const result = await changeWidgetSchedule(auth, (await params).widgetId, body.change);
+  if (!result.ok) return Response.json({ error: userMessage(result) }, { status: result.status });
+  const { widget, moved, enabledChanged } = result.data;
 
-  const rule = body.data.rule ?? widget.schedule;
-  const timezone = body.data.timezone ?? widget.timezone;
-  // A one-time update would leave a card that silently stops.
-  if (rule.kind === "once") return Response.json({ error: "A widget's updates need to repeat." }, { status: 400 });
-  const problem = ruleProblem(rule, timezone, widget.id);
-  if (problem) return Response.json({ error: problem }, { status: 400 });
-
-  let changed;
-  try {
-    changed = await changeWidgetSchedule(widget, { rule, timezone, enabled: body.data.enabled });
-  } catch (err) {
-    console.error("Jobs refused a widget's schedule change", { status: (err as { status?: unknown })?.status });
-    return Response.json({ error: "The scheduling service refused this, so nothing changed." }, { status: 502 });
+  const message = !moved && !enabledChanged ? null : widget.scheduleEnabled ? `"${widget.title}" now updates: ${describeRule(widget.schedule!)} (${widget.timezone}).` : `Paused the updates for "${widget.title}". You can turn them back on under Scheduling.`;
+  if (body.announce && message) {
+    await saveAgentReply(auth, widget.agentId, { ...EMPTY_REPLY, content: message }).catch((err) => console.error("Couldn't save a schedule message", err));
   }
-
-  const [record] = await toWidgetRecords([changed]);
-  const moved = JSON.stringify(rule) !== JSON.stringify(widget.schedule) || timezone !== widget.timezone;
-  const message = !moved && changed.scheduleEnabled === widget.scheduleEnabled ? null : changed.scheduleEnabled ? `"${changed.title}" now updates: ${describeRule(rule)} (${timezone}).` : `Paused the updates for "${changed.title}". You can turn them back on under Scheduling.`;
-  if (body.data.announce && message) {
-    await saveAgentReply(auth, changed.agentId, { ...EMPTY_REPLY, content: message }).catch((err) => console.error("Couldn't save a schedule message", err));
-  }
-  return Response.json({ widget: record, message });
+  return Response.json({ widget, message });
 }

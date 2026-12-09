@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { orFailure } from "@/lib/api/client";
 import { scheduleEditsSchema } from "@/lib/schedules/input";
 import { confirmSchedule, declineSchedule } from "@/lib/schedules/service";
 import { routeSession } from "@/lib/session";
@@ -19,7 +20,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ sch
     await declineSchedule(user.id, id.data);
     return Response.json({ ok: true });
   }
-  const result = await confirmSchedule(auth, user.id, id.data, body.data.schedule);
+  const edits = body.data.schedule;
+  const result = await orFailure(() => confirmSchedule(auth, user.id, id.data, edits));
+  if (result instanceof Response) return result;
   if (!result.ok) return Response.json({ error: result.message }, { status: result.status });
   return Response.json({ ok: true, message: result.schedule.message });
 }

@@ -49,6 +49,11 @@ async def test_twin_disabled_skips_plant_routes_and_bus(disabled: Settings):
         "/v1/widgets",
         "/v1/widgets/{id}",
         "/v1/widgets/{id}/duplicate",
+        "/v1/agents/{id}/widget-proposals",
+        "/v1/widgets/{id}/select",
+        "/v1/widgets/{id}/data",
+        "/v1/widgets/{id}/schedule",
+        "/v1/widgets/{id}/refresh",
         "/v1/dashboards/{id}/layout",
     }
 

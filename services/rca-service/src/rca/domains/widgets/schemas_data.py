@@ -19,6 +19,12 @@ from rca.core.appearance import Background, Hex, ThemeBackground
 Number = int | float
 
 
+def stored_json(model: Stored) -> dict:
+    """What a data or design is saved as: the JSON the web app sent, with no field it left out
+    gaining a null."""
+    return model.model_dump(mode="json", by_alias=True, exclude_unset=True)
+
+
 class WidgetFigure(Stored):
     label: str
     value: str

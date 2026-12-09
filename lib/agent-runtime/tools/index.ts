@@ -144,7 +144,7 @@ export function createAgentToolset(context: AgentToolContext, options: AgentTool
     tools.push(...createWidgetTools({ owner: context, guard, priorPrivateData: options.priorPrivateData ?? false, timezone: options.timezone ?? "UTC", emit }));
     tools.push(createScheduleTool({ owner: context, guard, priorPrivateData: options.priorPrivateData ?? false, timezone: options.timezone ?? "UTC", emit }));
   }
-  if (options.widgetUpdate) tools.push(createWidgetUpdateTool({ widgetId: options.widgetUpdate.widgetId, guard, emit }));
+  if (options.widgetUpdate) tools.push(createWidgetUpdateTool({ widgetId: options.widgetUpdate.widgetId, auth: context.auth, guard, emit }));
 
   return {
     tools,

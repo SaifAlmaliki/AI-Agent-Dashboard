@@ -15,8 +15,8 @@ import { actionLabel, appForAction } from "@/lib/apps/catalog";
 import { hasPermissions, narrowPermissions, type SchedulePermissions } from "@/lib/schedules/permissions";
 import { getOwnedSchedule, hasRoomForSchedule, listConfirmedSchedules } from "@/lib/schedules/store";
 import { deleteJobSchedules, replaceJobSchedules, switchJobSchedules, type JobScheduleSpec } from "@/lib/schedules/sync";
+import { getWidget, listWidgets } from "@/lib/api/widgets";
 import { taskDuration } from "@/lib/widgets/format";
-import { getOwnedWidgetRow, listWidgetRows } from "@/lib/widgets/store";
 
 export const SCHEDULED_TASK_PATH = "/api/jobs/scheduled-task";
 
@@ -34,12 +34,12 @@ function jobSpec(schedule: Pick<AgentSchedule, "id" | "title" | "rule" | "timezo
   return { seed: schedule.id, name: `Task: ${schedule.title}`, rule: schedule.rule, timezone: schedule.timezone, path: SCHEDULED_TASK_PATH, body: { scheduleId: schedule.id }, enabled: schedule.enabled };
 }
 
-/** The checks both confirming and editing need. */
-async function editsProblem(userId: string, agentId: string, seed: string, edits: ScheduleEdits): Promise<string | undefined> {
+/** The checks both confirming and editing need. Throws an ApiError when rca-api can't answer. */
+async function editsProblem(auth: ApiAuth, agentId: string, seed: string, edits: ScheduleEdits): Promise<string | undefined> {
   const problem = ruleProblem(edits.rule, edits.timezone, seed);
   if (problem) return problem;
   if (!edits.widgetId) return undefined;
-  const widget = await getOwnedWidgetRow(userId, edits.widgetId);
+  const widget = await getWidget(auth, edits.widgetId);
   return widget?.status === "active" && widget.agentId === agentId ? undefined : "That widget no longer exists.";
 }
 
@@ -51,7 +51,7 @@ export async function confirmSchedule(auth: ApiAuth, userId: string, id: string,
   const proposal = await getOwnedSchedule(userId, id);
   if (!proposal) return fail(404, "This schedule expired. Ask the agent to set it up again.");
   if (proposal.status !== "proposed") return fail(409, proposal.status === "declined" ? "You turned this schedule down." : "You've already confirmed this schedule.");
-  const problem = await editsProblem(userId, proposal.agentId, id, edits);
+  const problem = await editsProblem(auth, proposal.agentId, id, edits);
   if (problem) return fail(400, problem);
   if (!proposal.replacesScheduleId && !(await hasRoomForSchedule(proposal))) return fail(400, "This agent has the most scheduled tasks it can have. Delete one first.");
   const permissions = narrowPermissions(proposal.permissions, edits.permissions);
@@ -98,8 +98,8 @@ export async function declineSchedule(userId: string, id: string): Promise<boole
 }
 
 /** Changes a confirmed schedule. Jobs goes first and a refusal leaves it as it was, so the panel always shows what's really scheduled. */
-export async function editSchedule(schedule: AgentSchedule, edits: ScheduleEdits): Promise<ScheduleResult> {
-  const problem = await editsProblem(schedule.userId, schedule.agentId, schedule.id, edits);
+export async function editSchedule(auth: ApiAuth, schedule: AgentSchedule, edits: ScheduleEdits): Promise<ScheduleResult> {
+  const problem = await editsProblem(auth, schedule.agentId, schedule.id, edits);
   if (problem) return fail(400, problem);
   const permissions = narrowPermissions(schedule.permissions, edits.permissions);
   if (typeof permissions === "string") return fail(400, permissions);
@@ -279,12 +279,12 @@ async function catchUpSchedules(rows: AgentSchedule[]) {
 
 type LastRun = WidgetScheduleView["lastRun"];
 
-/** Everything the panel's Scheduling section shows. The owner is part of every query, so a foreign agent gives nothing. */
-export async function getSchedulingView(userId: string, agentId: string, runLimit: number): Promise<SchedulingView> {
+/** Everything the panel's Scheduling section shows. The owner is part of every query, so a foreign agent gives nothing. Throws an ApiError when rca-api can't answer. */
+export async function getSchedulingView(auth: ApiAuth, userId: string, agentId: string, runLimit: number): Promise<SchedulingView> {
   const initial = await listConfirmedSchedules(userId, agentId);
   await catchUpSchedules(initial);
-  const [schedules, widgetRows] = await Promise.all([listConfirmedSchedules(userId, agentId), listWidgetRows(userId, { agentId })]);
-  const updatable = widgetRows.filter((row) => row.refreshBrief && row.schedule);
+  const [schedules, widgetRows] = await Promise.all([listConfirmedSchedules(userId, agentId), listWidgets(auth, { agentId })]);
+  const updatable = widgetRows.filter((row) => row.schedule);
 
   const owned = and(eq(agentTasks.userId, userId), eq(agentTasks.agentId, agentId));
   const [latestByWidget, latestBySchedule, runRows] = await Promise.all([
@@ -304,7 +304,7 @@ export async function getSchedulingView(userId: string, agentId: string, runLimi
     rule: row.schedule!,
     timezone: row.timezone,
     enabled: row.scheduleEnabled,
-    nextRunAt: row.scheduleEnabled ? (nextRunAfter(row.schedule!, row.timezone, row.id)?.toISOString() ?? null) : null,
+    nextRunAt: row.nextRunAt ?? null,
     lastRun: lastRun(widgetTask.get(row.id)),
     running: isRunning(widgetTask.get(row.id)),
   }));

@@ -136,6 +136,34 @@ def test_widget_endpoints_have_camel_case_queries_and_document_their_errors():
     assert {"WidgetData", "WidgetDesign", "WidgetBox", "WidgetAppearance"} <= set(schemas)
 
 
+def test_widget_proposal_and_update_endpoints_are_documented():
+    spec = build_openapi()
+    paths = spec["paths"]
+    proposals = paths["/v1/agents/{id}/widget-proposals"]["post"]["responses"]
+    assert "201" in proposals and "404" in proposals and "409" in proposals
+    select = paths["/v1/widgets/{id}/select"]["post"]["responses"]
+    assert "200" in select and "404" in select and "409" in select
+    assert "204" in paths["/v1/widgets/{id}/data"]["post"]["responses"]
+    assert "404" in paths["/v1/widgets/{id}/schedule"]["patch"]["responses"]
+    assert "202" in paths["/v1/widgets/{id}/refresh"]["post"]["responses"]
+    schemas = spec["components"]["schemas"]
+    assert set(schemas["ProposeWidgetIn"]["required"]) == {
+        "title",
+        "subtitle",
+        "data",
+        "designs",
+        "schedule",
+        "refreshBrief",
+        "timezone",
+        "isPrivate",
+    }
+    assert schemas["ProposeWidgetIn"]["properties"]["designs"]["maxItems"] == 4
+    assert set(schemas["SelectDesignIn"]["required"]) == {"design", "resolvedDesign"}
+    assert set(schemas["SelectedWidget"]["required"]) == {"kind", "widget"}
+    assert set(schemas["WriteDataIn"]["required"]) == {"data", "isPrivate", "appendSeries"}
+    assert set(schemas["ScheduleChanged"]["required"]) == {"widget", "moved", "enabledChanged"}
+
+
 def test_contract_lists_every_v1_route_with_bearer_security():
     spec = build_openapi()
     assert set(spec["paths"]) == {
@@ -174,6 +202,11 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/widgets",
         "/v1/widgets/{id}",
         "/v1/widgets/{id}/duplicate",
+        "/v1/agents/{id}/widget-proposals",
+        "/v1/widgets/{id}/select",
+        "/v1/widgets/{id}/data",
+        "/v1/widgets/{id}/schedule",
+        "/v1/widgets/{id}/refresh",
         "/v1/dashboards/{id}/layout",
         "/v1/meta",
         "/v1/assets",

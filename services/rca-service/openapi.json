@@ -1250,6 +1250,38 @@
         "title": "DuplicateWidgetIn",
         "type": "object"
       },
+      "EditTarget": {
+        "description": "The widget a proposal changes, and which of its parts.",
+        "properties": {
+          "fields": {
+            "items": {
+              "enum": [
+                "title",
+                "subtitle",
+                "data",
+                "design",
+                "schedule"
+              ],
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Fields",
+            "type": "array"
+          },
+          "widgetId": {
+            "format": "uuid",
+            "title": "Widgetid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "widgetId",
+          "fields"
+        ],
+        "title": "EditTarget",
+        "type": "object"
+      },
       "ExpiredOutcome": {
         "additionalProperties": true,
         "properties": {
@@ -2731,6 +2763,72 @@
         "title": "OnceRule",
         "type": "object"
       },
+      "PatchScheduleIn": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "daily": "#/components/schemas/Daily",
+                    "interval": "#/components/schemas/Interval",
+                    "monthly": "#/components/schemas/Monthly",
+                    "once": "#/components/schemas/Once",
+                    "weekly": "#/components/schemas/Weekly"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Once"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Interval"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Daily"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Weekly"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Monthly"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          }
+        },
+        "title": "PatchScheduleIn",
+        "type": "object"
+      },
       "PatchWidgetIn": {
         "description": "What to change; `appearance: null` goes back to the design as picked. At least one field.",
         "properties": {
@@ -2775,6 +2873,130 @@
         "title": "PatchWidgetIn",
         "type": "object"
       },
+      "ProposalCreated": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ProposalCreated",
+        "type": "object"
+      },
+      "ProposeWidgetIn": {
+        "description": "Designs waiting for the user's pick. With `edit`, picking one changes that widget instead\nof adding a new one.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WidgetData"
+          },
+          "designs": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetDesign"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Designs",
+            "type": "array"
+          },
+          "edit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isPrivate": {
+            "title": "Isprivate",
+            "type": "boolean"
+          },
+          "refreshBrief": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshbrief"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "daily": "#/components/schemas/Daily",
+                    "interval": "#/components/schemas/Interval",
+                    "monthly": "#/components/schemas/Monthly",
+                    "once": "#/components/schemas/Once",
+                    "weekly": "#/components/schemas/Weekly"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Once"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Interval"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Daily"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Weekly"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Monthly"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "subtitle",
+          "data",
+          "designs",
+          "schedule",
+          "refreshBrief",
+          "timezone",
+          "isPrivate"
+        ],
+        "title": "ProposeWidgetIn",
+        "type": "object"
+      },
       "Ready": {
         "properties": {
           "bus": {
@@ -2798,6 +3020,19 @@
           "bus"
         ],
         "title": "Ready",
+        "type": "object"
+      },
+      "RefreshQueued": {
+        "properties": {
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "queued"
+        ],
+        "title": "RefreshQueued",
         "type": "object"
       },
       "ResetPasswordIn": {
@@ -3003,6 +3238,28 @@
           "proposal"
         ],
         "title": "ScheduleCard",
+        "type": "object"
+      },
+      "ScheduleChanged": {
+        "properties": {
+          "enabledChanged": {
+            "title": "Enabledchanged",
+            "type": "boolean"
+          },
+          "moved": {
+            "title": "Moved",
+            "type": "boolean"
+          },
+          "widget": {
+            "$ref": "#/components/schemas/WidgetRecord"
+          }
+        },
+        "required": [
+          "widget",
+          "moved",
+          "enabledChanged"
+        ],
+        "title": "ScheduleChanged",
         "type": "object"
       },
       "ScheduleConfirmed": {
@@ -3251,6 +3508,59 @@
           "replaces"
         ],
         "title": "ScheduleProposal",
+        "type": "object"
+      },
+      "SelectDesignIn": {
+        "description": "The pick. `resolvedDesign` is the picked design with its form settled for the data it will\nshow (display logic that stays in the web app). `dashboardId` is where a new widget goes.",
+        "properties": {
+          "dashboardId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dashboardid"
+          },
+          "design": {
+            "exclusiveMaximum": 4.0,
+            "minimum": 0.0,
+            "title": "Design",
+            "type": "integer"
+          },
+          "resolvedDesign": {
+            "$ref": "#/components/schemas/WidgetDesign"
+          }
+        },
+        "required": [
+          "design",
+          "resolvedDesign"
+        ],
+        "title": "SelectDesignIn",
+        "type": "object"
+      },
+      "SelectedWidget": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "added",
+              "edited"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "widget": {
+            "$ref": "#/components/schemas/WidgetRecord"
+          }
+        },
+        "required": [
+          "kind",
+          "widget"
+        ],
+        "title": "SelectedWidget",
         "type": "object"
       },
       "Series": {
@@ -6493,6 +6803,29 @@
         ],
         "title": "WidgetSeries",
         "type": "object"
+      },
+      "WriteDataIn": {
+        "description": "New values from an update run or the chat. `appendSeries` adds `data.series.points` to the\nchart's history instead of replacing it.",
+        "properties": {
+          "appendSeries": {
+            "title": "Appendseries",
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/WidgetData"
+          },
+          "isPrivate": {
+            "title": "Isprivate",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "isPrivate",
+          "appendSeries"
+        ],
+        "title": "WriteDataIn",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -7707,6 +8040,70 @@
         "summary": "Start Task",
         "tags": [
           "tasks"
+        ]
+      }
+    },
+    "/v1/agents/{id}/widget-proposals": {
+      "post": {
+        "description": "Saves designs for the user to pick from on a chat card; with `edit`, the pick changes that\nwidget instead of adding a new one.",
+        "operationId": "propose_widget_v1_agents__id__widget_proposals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeWidgetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours (or the widget to edit)"
+          },
+          "409": {
+            "description": "`limit_reached`: the agent has 24 widgets (a proposal to add one)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Propose Widget",
+        "tags": [
+          "widgets"
         ]
       }
     },
@@ -9939,6 +10336,60 @@
         ]
       }
     },
+    "/v1/widgets/{id}/data": {
+      "post": {
+        "description": "Puts new data on an active widget; a background run only on a widget of its own agent.",
+        "operationId": "write_data_v1_widgets__id__data_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteDataIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such widget of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Write Data",
+        "tags": [
+          "widgets"
+        ]
+      }
+    },
     "/v1/widgets/{id}/duplicate": {
       "post": {
         "description": "Copies an active widget onto its dashboard, into `layout` or the original's size.",
@@ -9998,6 +10449,182 @@
           }
         ],
         "summary": "Duplicate Widget",
+        "tags": [
+          "widgets"
+        ]
+      }
+    },
+    "/v1/widgets/{id}/refresh": {
+      "post": {
+        "description": "Update now: queues an update (`queued` is false when one is already going).",
+        "operationId": "refresh_widget_v1_widgets__id__refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such widget of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Refresh Widget",
+        "tags": [
+          "widgets"
+        ]
+      }
+    },
+    "/v1/widgets/{id}/schedule": {
+      "patch": {
+        "description": "Changes when the widget updates, or pauses or resumes it; says whether the times moved and\nwhether it was paused or resumed.",
+        "operationId": "change_schedule_v1_widgets__id__schedule_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchScheduleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such widget of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Schedule",
+        "tags": [
+          "widgets"
+        ]
+      }
+    },
+    "/v1/widgets/{id}/select": {
+      "post": {
+        "description": "The user picked a design: adds the widget to the dashboard at Medium, or applies the edit.\nOf two picks of one proposal exactly one wins.",
+        "operationId": "select_design_v1_widgets__id__select_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectDesignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelectedWidget"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such proposal of yours, or the widget it edits is gone"
+          },
+          "409": {
+            "description": "`already_picked` or `already_applied`: another pick got there first"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Select Design",
         "tags": [
           "widgets"
         ]

@@ -271,6 +271,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{id}/widget-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Widget
+         * @description Saves designs for the user to pick from on a chat card; with `edit`, the pick changes that
+         *     widget instead of adding a new one.
+         */
+        post: operations["propose_widget_v1_agents__id__widget_proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/alarms": {
         parameters: {
             query?: never;
@@ -913,6 +934,26 @@ export interface paths {
         patch: operations["update_widget_v1_widgets__id__patch"];
         trace?: never;
     };
+    "/v1/widgets/{id}/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write Data
+         * @description Puts new data on an active widget; a background run only on a widget of its own agent.
+         */
+        post: operations["write_data_v1_widgets__id__data_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/widgets/{id}/duplicate": {
         parameters: {
             query?: never;
@@ -927,6 +968,68 @@ export interface paths {
          * @description Copies an active widget onto its dashboard, into `layout` or the original's size.
          */
         post: operations["duplicate_widget_v1_widgets__id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/widgets/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Widget
+         * @description Update now: queues an update (`queued` is false when one is already going).
+         */
+        post: operations["refresh_widget_v1_widgets__id__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/widgets/{id}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Schedule
+         * @description Changes when the widget updates, or pauses or resumes it; says whether the times moved and
+         *     whether it was paused or resumed.
+         */
+        patch: operations["change_schedule_v1_widgets__id__schedule_patch"];
+        trace?: never;
+    };
+    "/v1/widgets/{id}/select": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Select Design
+         * @description The user picked a design: adds the widget to the dashboard at Medium, or applies the edit.
+         *     Of two picks of one proposal exactly one wins.
+         */
+        post: operations["select_design_v1_widgets__id__select_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1430,6 +1533,19 @@ export interface components {
          */
         DuplicateWidgetIn: {
             layout?: components["schemas"]["WidgetBox"] | null;
+        };
+        /**
+         * EditTarget
+         * @description The widget a proposal changes, and which of its parts.
+         */
+        EditTarget: {
+            /** Fields */
+            fields: ("title" | "subtitle" | "data" | "design" | "schedule")[];
+            /**
+             * Widgetid
+             * Format: uuid
+             */
+            widgetId: string;
         };
         /** ExpiredOutcome */
         ExpiredOutcome: {
@@ -2028,6 +2144,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** PatchScheduleIn */
+        PatchScheduleIn: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Rule */
+            rule?: (components["schemas"]["Once"] | components["schemas"]["Interval"] | components["schemas"]["Daily"] | components["schemas"]["Weekly"] | components["schemas"]["Monthly"]) | null;
+            /** Timezone */
+            timezone?: string | null;
+        };
         /**
          * PatchWidgetIn
          * @description What to change; `appearance: null` goes back to the design as picked. At least one field.
@@ -2039,12 +2164,48 @@ export interface components {
             /** Size */
             size?: ("small" | "medium" | "large") | null;
         };
+        /** ProposalCreated */
+        ProposalCreated: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /**
+         * ProposeWidgetIn
+         * @description Designs waiting for the user's pick. With `edit`, picking one changes that widget instead
+         *     of adding a new one.
+         */
+        ProposeWidgetIn: {
+            data: components["schemas"]["WidgetData"];
+            /** Designs */
+            designs: components["schemas"]["WidgetDesign"][];
+            edit?: components["schemas"]["EditTarget"] | null;
+            /** Isprivate */
+            isPrivate: boolean;
+            /** Refreshbrief */
+            refreshBrief: string | null;
+            /** Schedule */
+            schedule: (components["schemas"]["Once"] | components["schemas"]["Interval"] | components["schemas"]["Daily"] | components["schemas"]["Weekly"] | components["schemas"]["Monthly"]) | null;
+            /** Subtitle */
+            subtitle: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
+        };
         /** Ready */
         Ready: {
             /** Bus */
             bus: boolean | null;
             /** Db */
             db: boolean;
+        };
+        /** RefreshQueued */
+        RefreshQueued: {
+            /** Queued */
+            queued: boolean;
         };
         /** ResetPasswordIn */
         ResetPasswordIn: {
@@ -2106,6 +2267,14 @@ export interface components {
             proposal: components["schemas"]["ScheduleProposal"];
         } & {
             [key: string]: unknown;
+        };
+        /** ScheduleChanged */
+        ScheduleChanged: {
+            /** Enabledchanged */
+            enabledChanged: boolean;
+            /** Moved */
+            moved: boolean;
+            widget: components["schemas"]["WidgetRecord"];
         };
         /** ScheduleConfirmed */
         ScheduleConfirmed: {
@@ -2207,6 +2376,27 @@ export interface components {
             widgetId: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * SelectDesignIn
+         * @description The pick. `resolvedDesign` is the picked design with its form settled for the data it will
+         *     show (display logic that stays in the web app). `dashboardId` is where a new widget goes.
+         */
+        SelectDesignIn: {
+            /** Dashboardid */
+            dashboardId?: string | null;
+            /** Design */
+            design: number;
+            resolvedDesign: components["schemas"]["WidgetDesign"];
+        };
+        /** SelectedWidget */
+        SelectedWidget: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "added" | "edited";
+            widget: components["schemas"]["WidgetRecord"];
         };
         /** Series */
         Series: {
@@ -3326,6 +3516,18 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * WriteDataIn
+         * @description New values from an update run or the chat. `appendSeries` adds `data.series.points` to the
+         *     chart's history instead of replacing it.
+         */
+        WriteDataIn: {
+            /** Appendseries */
+            appendSeries: boolean;
+            data: components["schemas"]["WidgetData"];
+            /** Isprivate */
+            isPrivate: boolean;
+        };
     };
     responses: never;
     parameters: never;
@@ -4213,6 +4415,55 @@ export interface operations {
                 content?: never;
             };
             /** @description `limit_reached`: three are already active */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_widget_v1_agents__id__widget_proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeWidgetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalCreated"];
+                };
+            };
+            /** @description No such agent of yours (or the widget to edit) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `limit_reached`: the agent has 24 widgets (a proposal to add one) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5589,6 +5840,46 @@ export interface operations {
             };
         };
     };
+    write_data_v1_widgets__id__data_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteDataIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such widget of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     duplicate_widget_v1_widgets__id__duplicate_post: {
         parameters: {
             query?: never;
@@ -5621,6 +5912,135 @@ export interface operations {
                 content?: never;
             };
             /** @description `limit_reached`: the agent has 24 widgets */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_widget_v1_widgets__id__refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshQueued"];
+                };
+            };
+            /** @description No such widget of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_schedule_v1_widgets__id__schedule_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchScheduleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleChanged"];
+                };
+            };
+            /** @description No such widget of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    select_design_v1_widgets__id__select_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectDesignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelectedWidget"];
+                };
+            };
+            /** @description No such proposal of yours, or the widget it edits is gone */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `already_picked` or `already_applied`: another pick got there first */
             409: {
                 headers: {
                     [name: string]: unknown;

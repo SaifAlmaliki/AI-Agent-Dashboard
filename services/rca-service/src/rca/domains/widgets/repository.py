@@ -1,15 +1,30 @@
 """All SQL of the widgets domain. Every query takes the owner's id."""
 
 from collections.abc import Collection
+from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import Row, cast, delete, false, func, literal, null, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Row,
+    cast,
+    delete,
+    exists,
+    false,
+    func,
+    literal,
+    null,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from rca.db.app_tables import agent_tasks, widgets
+from rca.db.app_tables import agent_tasks, users, widgets
 
 ACTIVE_TASKS = ("queued", "running")
+# Designs nobody picked: their cards say so once these are gone
+PROPOSAL_AGE = timedelta(days=7)
 # `job_schedule_ids` belongs to the retired CloudHike schedules and is never read
 _COLUMNS = tuple(column for column in widgets.c if column.name != "job_schedule_ids")
 _COPIED = (
@@ -67,24 +82,73 @@ async def find_widget(conn: AsyncConnection, user_id: str, widget_id: UUID) -> R
     return result.first()
 
 
+def _values(changes: dict) -> dict:
+    """The values to write: a JSON column given None is SQL NULL, never the JSON value null."""
+    return {
+        key: null() if value is None and isinstance(widgets.c[key].type, JSONB) else value
+        for key, value in changes.items()
+    }
+
+
 async def update_widget(
     conn: AsyncConnection, user_id: str, widget_id: UUID, changes: dict
 ) -> Row | None:
-    """Changes an active widget in one statement (`size`, `appearance`, `locked`); None when the
-    user has no such widget. An `appearance` of None is SQL NULL, the design as picked."""
-    values = {
-        key: null() if key == "appearance" and value is None else value
-        for key, value in changes.items()
-    }
+    """Changes an active widget in one statement; None when the user has no such widget. A JSON
+    column given None is SQL NULL (an `appearance` of None is the design as picked)."""
     result = await conn.execute(
         update(widgets)
         .where(
             widgets.c.id == widget_id, widgets.c.user_id == user_id, widgets.c.status == "active"
         )
-        .values(**values)
+        .values(**_values(changes))
         .returning(*_COLUMNS)
     )
     return result.first()
+
+
+async def lock_widget(conn: AsyncConnection, user_id: str, widget_id: UUID) -> Row | None:
+    """The user's active widget, locked until the transaction ends, for a change that reads it
+    first (a data append, a schedule move, an edit)."""
+    result = await conn.execute(
+        select(*_COLUMNS)
+        .where(
+            widgets.c.id == widget_id, widgets.c.user_id == user_id, widgets.c.status == "active"
+        )
+        .with_for_update()
+    )
+    return result.first()
+
+
+async def claim_proposal(
+    conn: AsyncConnection, user_id: str, widget_id: UUID, changes: dict
+) -> Row | None:
+    """Takes a proposal that is still waiting (`proposed`) in one statement, so of two picks
+    exactly one gets the row; None when it was already taken (or is not the user's)."""
+    result = await conn.execute(
+        update(widgets)
+        .where(
+            widgets.c.id == widget_id, widgets.c.user_id == user_id, widgets.c.status == "proposed"
+        )
+        .values(**_values(changes))
+        .returning(*_COLUMNS)
+    )
+    return result.first()
+
+
+async def insert_proposal(conn: AsyncConnection, values: dict) -> UUID:
+    result = await conn.execute(insert(widgets).values(**_values(values)).returning(widgets.c.id))
+    return result.scalar_one()
+
+
+async def delete_stale_proposals(conn: AsyncConnection, user_id: str, agent_id: UUID) -> None:
+    await conn.execute(
+        delete(widgets).where(
+            widgets.c.user_id == user_id,
+            widgets.c.agent_id == agent_id,
+            widgets.c.status == "proposed",
+            widgets.c.created_at < func.now() - PROPOSAL_AGE,
+        )
+    )
 
 
 async def delete_widget(conn: AsyncConnection, user_id: str, widget_id: UUID) -> bool:
@@ -95,6 +159,20 @@ async def delete_widget(conn: AsyncConnection, user_id: str, widget_id: UUID) ->
         .returning(widgets.c.id)
     )
     return result.first() is not None
+
+
+async def _lock_active(
+    conn: AsyncConnection, user_id: str, agent: ColumnElement | UUID
+) -> list[Row]:
+    result = await conn.execute(
+        select(widgets.c.id, widgets.c.agent_id)
+        .where(
+            widgets.c.agent_id == agent, widgets.c.user_id == user_id, widgets.c.status == "active"
+        )
+        .order_by(widgets.c.id)
+        .with_for_update()
+    )
+    return list(result)
 
 
 async def lock_agent_widgets(conn: AsyncConnection, user_id: str, widget_id: UUID) -> Row | None:
@@ -110,17 +188,14 @@ async def lock_agent_widgets(conn: AsyncConnection, user_id: str, widget_id: UUI
         )
         .scalar_subquery()
     )
-    result = await conn.execute(
-        select(widgets.c.id, widgets.c.agent_id)
-        .where(
-            widgets.c.agent_id == agent_of,
-            widgets.c.user_id == user_id,
-            widgets.c.status == "active",
-        )
-        .order_by(widgets.c.id)
-        .with_for_update()
+    return next(
+        (row for row in await _lock_active(conn, user_id, agent_of) if row.id == widget_id), None
     )
-    return next((row for row in result if row.id == widget_id), None)
+
+
+async def lock_agent_active(conn: AsyncConnection, user_id: str, agent_id: UUID) -> None:
+    """The same locks for an agent's widgets when a proposal is about to join them."""
+    await _lock_active(conn, user_id, agent_id)
 
 
 async def count_active(conn: AsyncConnection, user_id: str, agent_id: UUID) -> int:
@@ -193,3 +268,26 @@ async def set_layout(
         )
         .values(layout=box, size=size)
     )
+
+
+async def overdue_candidates(conn: AsyncConnection) -> list[Row]:
+    """Every owner's active widgets that update on a schedule, are not paused and have no update
+    queued or running; the service decides which of them are due. Leaves out disabled owners."""
+    updating = exists().where(
+        agent_tasks.c.widget_id == widgets.c.id, agent_tasks.c.status.in_(ACTIVE_TASKS)
+    )
+    result = await conn.execute(
+        select(*_COLUMNS)
+        .join(users, users.c.id == widgets.c.user_id)
+        .where(
+            widgets.c.status == "active",
+            widgets.c.refresh_brief.is_not(None),
+            widgets.c.refresh_brief != "",
+            func.jsonb_typeof(widgets.c.schedule) == "object",
+            widgets.c.schedule_enabled.is_(True),
+            users.c.disabled_at.is_(None),
+            ~updating,
+        )
+        .order_by(widgets.c.created_at, widgets.c.id)
+    )
+    return list(result.all())

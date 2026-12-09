@@ -7,11 +7,12 @@ import { isReadOnlyAction } from "@/lib/agent-runtime/apps/action-policy";
 import { appForAction } from "@/lib/apps/catalog";
 import { getAppConnection } from "@/lib/apps/composio";
 import { cleanFixedArguments, type ScheduleAction } from "@/lib/schedules/permissions";
+import type { ApiAuth } from "@/lib/api/client";
+import { getWidget } from "@/lib/api/widgets";
 import { ruleProblem, type ScheduleProposal } from "@/lib/schedules/rule";
 import { createScheduleProposal, getOwnedSchedule, hasRoomForSchedule } from "@/lib/schedules/store";
-import { getOwnedWidgetRow } from "@/lib/widgets/store";
 
-type Owner = { userId: string; agentId: string };
+type Owner = { userId: string; agentId: string; auth: ApiAuth };
 
 const failure = (code: string, message: string, next: string) => JSON.stringify({ ok: false, code, message, next });
 
@@ -47,7 +48,7 @@ export function createScheduleTool({ owner, guard, priorPrivateData, timezone, e
       if (problem) return failure("bad_schedule", problem, "Pick another time, or ask the user which they meant.");
 
       const ownWidget = async (id: string) => {
-        const widget = await getOwnedWidgetRow(owner.userId, id).catch(() => undefined);
+        const widget = await getWidget(owner.auth, id);
         return widget?.status === "active" && widget.agentId === owner.agentId ? widget : undefined;
       };
 

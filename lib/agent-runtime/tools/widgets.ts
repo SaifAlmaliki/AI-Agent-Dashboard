@@ -5,7 +5,8 @@ import type { AgentRunEvent } from "@/lib/agent-runtime/protocol";
 import { findApp } from "@/lib/apps/catalog";
 import { modelScheduleSchema, ruleFromModel } from "@/lib/schedules/model-input";
 import { defaultWidgetRule, describeRule, ruleProblem, type ScheduleRule } from "@/lib/schedules/rule";
-import { createWidgetProposal, getOwnedWidgetRow, getWidgetRow, hasRoomForWidget, listWidgetRows, writeWidgetData } from "@/lib/widgets/store";
+import { userMessage, type ApiAuth, type ApiFailure } from "@/lib/api/client";
+import { getWidget, listWidgets, proposeWidget, writeWidgetData } from "@/lib/api/widgets";
 import {
   cleanWidgetData,
   dataHasContent,
@@ -29,7 +30,7 @@ import {
   type WidgetStyle,
 } from "@/lib/widgets/spec";
 
-type Owner = { userId: string; agentId: string };
+type Owner = { userId: string; agentId: string; auth: ApiAuth };
 
 const figureSchema = z.object({
   label: z.string().describe("One or two words, such as: Open issues."),
@@ -129,6 +130,13 @@ function toDesign(design: z.infer<typeof designSchema>): WidgetDesign {
 
 const failure = (code: string, message: string, next: string) => JSON.stringify({ ok: false, code, message, next });
 
+/** What the model is told when rca-api won't take a proposal: the agent is full, the schedule has a problem, or it isn't saved. */
+function proposalRefused(refused: ApiFailure, scheduleNext: string): string {
+  if (refused.code === "limit_reached") return failure("too_many", "This agent has the most widgets it can have.", "Tell the user to delete a widget first.");
+  if (refused.code === "bad_schedule") return failure("bad_schedule", refused.detail, scheduleNext);
+  return failure("not_saved", userMessage(refused), "Tell the user it couldn't be saved right now, and offer to try again.");
+}
+
 /** The reason these designs can't go on a card, if there is one. */
 function designProblem(designs: WidgetDesign[], data: WidgetData): string | undefined {
   const noArt = designs.findIndex((design) => (design.style && styleNeedsArt(design.style)) || design.form === "scene" ? !design.illustration : false);
@@ -154,7 +162,7 @@ async function varietyProblem(owner: Owner, designs: WidgetDesign[], data: Widge
   }
   if (new Set(chosen).size < chosen.length && possible.length > 1) return failure("too_similar", "Two designs use the same form, so one is only a recolor.", `Give each design its own form, and show fewer designs if the data doesn't suit more. Forms this data fits: ${possible.join(", ")}.`);
 
-  const existing = (await listWidgetRows(owner.userId, {})).flatMap((row) => (row.design ? [{ form: resolveWidgetForm(row.design, row.data), style: row.design.style }] : []));
+  const existing = (await listWidgets(owner.auth, {})).map((row) => ({ form: resolveWidgetForm(row.design, row.data), style: row.design.style }));
   const usedForms = new Set(existing.map((widget) => widget.form));
   const unusedForms = possible.filter((form) => !usedForms.has(form));
   // At least half, so the form that suits the data best can stay even if it's in use.
@@ -213,7 +221,6 @@ export function createWidgetTools({
       refresh: refreshSchema.describe("The scheduled task that keeps this widget current. Always fill in the brief, unless the data can never change, and only then leave it empty."),
     }),
     execute: async ({ title, subtitle, data: rawData, designs: rawDesigns, refresh }) => {
-      if (!(await hasRoomForWidget(owner))) return failure("too_many", "This agent has the most widgets it can have.", "Tell the user to delete a widget first.");
       const data = cleanWidgetData(rawData);
       if (!dataHasContent(data)) return failure("no_data", "The widget has no data to show.", "Get the real data first. Never make up values.");
       if (rawDesigns.length < 2 || rawDesigns.length > MAX_PROPOSED_DESIGNS) return failure("wrong_count", `There must be 2 to ${MAX_PROPOSED_DESIGNS} designs.`, "Call again with that many, each with its own form where the data allows it.");
@@ -234,8 +241,9 @@ export function createWidgetTools({
         designs,
         schedule,
       };
-      const id = await createWidgetProposal(owner, { ...proposal, refreshBrief, timezone, isPrivate: isPrivate() });
-      emit({ type: "widget_designs", proposal: { id, ...proposal } });
+      const saved = await proposeWidget(owner.auth, owner.agentId, { ...proposal, refreshBrief, timezone, isPrivate: isPrivate() });
+      if (!saved.ok) return proposalRefused(saved, "Call again with a repeating schedule, or null for the default.");
+      emit({ type: "widget_designs", proposal: { id: saved.data.id, ...proposal } });
       return JSON.stringify({ ok: true, next: "The user can see the designs and picks one on the card. Say in one short sentence that they can pick, then end your reply. It isn't added until they pick." });
     },
   });
@@ -245,11 +253,11 @@ export function createWidgetTools({
     description: "Put newer real values you've just fetched on one of the user's widgets. Send only the fields you have new values for, with null or an empty list for the rest, and those keep what they show now. Its design stays the same.",
     parameters: z.object({ widget_id: z.string(), data: dataSchema }),
     execute: async ({ widget_id, data: rawData }) => {
-      const widget = await getOwnedWidgetRow(owner.userId, widget_id).catch(() => undefined);
+      const widget = await getWidget(owner.auth, widget_id);
       if (!widget?.design || widget.agentId !== owner.agentId) return failure("not_found", "That widget doesn't exist.", "Use an id from your list of widgets.");
       const data = cleanWidgetData(rawData);
       if (!dataHasContent(data)) return failure("no_data", "The update has no data in it.", "Send the values you fetched.");
-      await writeWidgetData(widget.id, mergeWidgetData(widget.data, data), { isPrivate: isPrivate() || widget.privateData, appendSeries: false });
+      await writeWidgetData(owner.auth, widget.id, mergeWidgetData(widget.data, data), { isPrivate: isPrivate() || widget.privateData, appendSeries: false });
       emit({ type: "widget_updated", widgetId: widget.id });
       return JSON.stringify({ ok: true, next: "The widget now shows this. Don't mention it unless they asked." });
     },
@@ -271,7 +279,7 @@ export function createWidgetTools({
       refresh: refreshSchema.nullable().describe("A new schedule, if it should update differently or from somewhere else. Null to keep it."),
     }),
     execute: async ({ widget_id, title, subtitle, data: rawData, replace_data, designs: rawDesigns, refresh }) => {
-      const widget = await getOwnedWidgetRow(owner.userId, widget_id).catch(() => undefined);
+      const widget = await getWidget(owner.auth, widget_id);
       if (!widget?.design || widget.agentId !== owner.agentId || widget.status !== "active") return failure("not_found", "That widget doesn't exist.", "Use an id from your list of widgets.");
       if (rawDesigns.length > MAX_PROPOSED_DESIGNS) return failure("wrong_count", `There can be at most ${MAX_PROPOSED_DESIGNS} designs.`, `Call again with ${MAX_PROPOSED_DESIGNS} or fewer.`);
 
@@ -323,14 +331,15 @@ export function createWidgetTools({
         designs,
         schedule: schedule && brief ? schedule : widget.refreshBrief ? widget.schedule : null,
       };
-      const id = await createWidgetProposal(owner, {
+      const saved = await proposeWidget(owner.auth, owner.agentId, {
         ...proposal,
         refreshBrief: brief,
         timezone,
         isPrivate: isPrivate() || widget.privateData || widget.privateBrief,
         edit: { widgetId: widget.id, fields },
       });
-      emit({ type: "widget_designs", proposal: { id, ...proposal, edit: { widgetId: widget.id, changes } } });
+      if (!saved.ok) return proposalRefused(saved, "Call again with a repeating schedule, or null to keep the current one.");
+      emit({ type: "widget_designs", proposal: { id: saved.data.id, ...proposal, edit: { widgetId: widget.id, changes } } });
       return JSON.stringify({ ok: true, next: "The user can see the change on the card and presses Apply to accept it. Say in one short sentence that it's ready to review, then end your reply. Nothing has changed until they do." });
     },
   });
@@ -339,7 +348,7 @@ export function createWidgetTools({
 }
 
 /** The only way a background update can write anything. It's tied to one widget when the run starts, so the model can't aim it elsewhere. */
-export function createWidgetUpdateTool({ widgetId, guard, emit }: { widgetId: string; guard: BrowserGuard; emit: (event: AgentRunEvent) => void }) {
+export function createWidgetUpdateTool({ widgetId, auth, guard, emit }: { widgetId: string; auth: ApiAuth; guard: BrowserGuard; emit: (event: AgentRunEvent) => void }) {
   return tool({
     name: "update_widget_data",
     description: "Save the fresh data for the widget you're updating. Send what you could read from the source, with null or an empty list for the rest, and those keep what they show now. Its design stays the same.",
@@ -348,14 +357,14 @@ export function createWidgetUpdateTool({ widgetId, guard, emit }: { widgetId: st
       append_to_chart: z.boolean().describe("True if `series` holds only new points to add to the chart's history, such as today's value. False if it holds the full history."),
     }),
     execute: async ({ data: rawData, append_to_chart }) => {
-      const widget = await getWidgetRow(widgetId);
+      const widget = await getWidget(auth, widgetId);
       if (!widget?.design) return failure("not_found", "This widget was deleted.", "Stop here. There's nothing left to update.");
 
       const data = cleanWidgetData(rawData, { minPoints: append_to_chart ? 1 : 2 });
       if (!dataHasContent(data)) return failure("no_data", "The update has no data in it.", "Get the real values. If you can't, don't call this, and say why.");
 
       // A source can be missing one field today, and asking for it anyway is how charts end up padded with made-up points.
-      await writeWidgetData(widget.id, mergeWidgetData(widget.data, data), { isPrivate: guard.onPrivateData, appendSeries: append_to_chart });
+      await writeWidgetData(auth, widget.id, mergeWidgetData(widget.data, data), { isPrivate: guard.onPrivateData, appendSeries: append_to_chart });
       emit({ type: "widget_updated", widgetId: widget.id });
       return JSON.stringify({ ok: true, next: "Saved. Finish with one short line." });
     },

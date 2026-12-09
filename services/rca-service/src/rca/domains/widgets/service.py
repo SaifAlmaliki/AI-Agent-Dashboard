@@ -1,5 +1,6 @@
 """A user's widgets: reading them, the user's own changes (size, restyling, lock, place), copying
-and deleting. Their data and designs come from the agent (a later task)."""
+and deleting, and the sweep that queues the updates that came due. Proposals and picks are in
+`service_proposals`, the agent's data, schedule changes and "Update now" in `service_updates`."""
 
 from datetime import UTC, datetime
 from uuid import UUID
@@ -12,10 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from rca.core.auth import Principal
 from rca.core.errors import LimitReached, NotFound
 from rca.core.ids import parse_uuid
+from rca.core.sweep import claim_each
 from rca.domains.dashboards import repository as dashboards
 from rca.domains.dashboards.service import MISSING_DASHBOARD
-from rca.domains.schedules.rule import next_run_after
+from rca.domains.schedules.rule import next_run_after, rule_problem
 from rca.domains.schedules.schemas import ScheduleRule
+from rca.domains.tasks import repository as tasks
 from rca.domains.widgets import repository
 from rca.domains.widgets.layout import WidgetBox, clamp_box, read_box, size_for_box
 from rca.domains.widgets.schemas import (
@@ -30,6 +33,7 @@ MAX_WIDGETS_PER_AGENT = 24
 
 MISSING_WIDGET = "This widget no longer exists."
 LIMIT_REACHED = "This agent already has as many widgets as it can keep. Delete one first."
+NEEDS_REPEAT = "A widget's updates need to repeat."
 
 log = structlog.get_logger()
 _rule = TypeAdapter(ScheduleRule)
@@ -40,7 +44,7 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _read_rule(raw: object) -> ScheduleRule | None:
+def read_rule(raw: object) -> ScheduleRule | None:
     """What a `schedule` column holds, read leniently: a value that isn't a rule is no schedule."""
     if raw is None:
         return None
@@ -48,6 +52,14 @@ def _read_rule(raw: object) -> ScheduleRule | None:
         return _rule.validate_python(raw)
     except ValidationError:
         return None
+
+
+def schedule_problem(rule: ScheduleRule, timezone: str, seed: str) -> str | None:
+    """What is wrong with a widget's update schedule, in words for the user. A one-time update
+    would leave a card that silently stops."""
+    if rule.kind == "once":
+        return NEEDS_REPEAT
+    return rule_problem(rule, timezone, seed, utc_now())
 
 
 def _next_run(row: Row, rule: ScheduleRule | None, now: datetime) -> datetime | None:
@@ -61,7 +73,7 @@ def _next_run(row: Row, rule: ScheduleRule | None, now: datetime) -> datetime | 
 
 
 def _record(row: Row, refreshing: bool, now: datetime) -> WidgetRecord:
-    rule = _read_rule(row.schedule) if row.refresh_brief else None
+    rule = read_rule(row.schedule) if row.refresh_brief else None
     return WidgetRecord(
         id=row.id,
         agent_id=row.agent_id,
@@ -101,7 +113,7 @@ def _detail(row: Row) -> WidgetDetail:
         layout=read_box(row.layout),
         appearance=WidgetAppearance.read(row.appearance),
         locked=row.locked,
-        schedule=_read_rule(row.schedule),
+        schedule=read_rule(row.schedule),
         schedule_enabled=row.schedule_enabled,
         refresh_brief=row.refresh_brief,
         timezone=row.timezone,
@@ -125,14 +137,14 @@ def _unreadable(row: Row, exc: ValidationError) -> NotFound:
     return NotFound(MISSING_WIDGET)
 
 
-def _record_or_missing(row: Row, refreshing: bool) -> WidgetRecord:
+def record_or_missing(row: Row, refreshing: bool) -> WidgetRecord:
     try:
         return _record(row, refreshing, utc_now())
     except ValidationError as exc:
         raise _unreadable(row, exc) from exc
 
 
-def _widget_id(value: str) -> UUID:
+def parse_widget_id(value: str) -> UUID:
     found = parse_uuid(value)
     if found is None:
         raise NotFound(MISSING_WIDGET)
@@ -164,7 +176,7 @@ async def list_widgets(
 
 async def get_widget(engine: AsyncEngine, principal: Principal, widget_id: str) -> WidgetDetail:
     """The owner's widget, or a background run's widget of its own agent."""
-    found = _widget_id(widget_id)
+    found = parse_widget_id(widget_id)
     async with engine.connect() as conn:
         row = await repository.find_widget(conn, principal.sub, found)
     if row is None or (principal.kind == "run" and principal.agent_id != str(row.agent_id)):
@@ -181,7 +193,7 @@ async def update_widget(
     """Saves the size, the restyling (null: back to the design as picked) and the lock in one
     statement. The appearance is stored with every default filled in, as the zod-parsed object
     always was."""
-    found = _widget_id(widget_id)
+    found = parse_widget_id(widget_id)
     changes: dict = {}
     if body.size is not None:
         changes["size"] = body.size
@@ -198,11 +210,11 @@ async def update_widget(
             raise NotFound(MISSING_WIDGET)
         refreshing = await repository.refreshing_ids(conn, [row.id])
         # built before the commit: a row that can't be read rolls the change back
-        return _record_or_missing(row, row.id in refreshing)
+        return record_or_missing(row, row.id in refreshing)
 
 
 async def delete_widget(engine: AsyncEngine, user_id: str, widget_id: str) -> None:
-    found = _widget_id(widget_id)
+    found = parse_widget_id(widget_id)
     async with engine.begin() as conn:
         if not await repository.delete_widget(conn, user_id, found):
             raise NotFound(MISSING_WIDGET)
@@ -214,7 +226,7 @@ async def duplicate_widget(
     """Copies a widget onto the same dashboard, into `box` or the original's size. The copy counts
     toward the agent's cap: the agent's widgets are locked while they are counted, so two copies
     made at once can't both take the last place."""
-    found = _widget_id(widget_id)
+    found = parse_widget_id(widget_id)
     async with engine.begin() as conn:
         source = await repository.lock_agent_widgets(conn, user_id, found)
         if source is None:
@@ -230,7 +242,7 @@ async def duplicate_widget(
         )
         if row is None:
             raise NotFound(MISSING_WIDGET)
-        return _record_or_missing(row, False)
+        return record_or_missing(row, False)
 
 
 async def save_layout(
@@ -252,3 +264,25 @@ async def save_layout(
             await repository.set_layout(
                 conn, user_id, found, item.id, box.model_dump(), size_for_box(box.w, box.h)
             )
+
+
+async def claim_overdue_widgets(engine: AsyncEngine, now: datetime) -> int:
+    """Queues an update for every widget whose next run (counted from its last one, or from its
+    creation) has passed `now`, and returns how many were queued. A widget with an update already
+    queued or running is skipped, and so is one that can't be read: a rule or timezone the engine
+    can't work with is logged and left, and never stops the others. Each is claimed in a
+    transaction of its own."""
+    async with engine.connect() as conn:
+        candidates = await repository.overdue_candidates(conn)
+
+    async def claim(row: Row) -> bool:
+        rule = read_rule(row.schedule)
+        if rule is None:
+            return False
+        due = next_run_after(rule, row.timezone, str(row.id), row.last_run_at or row.created_at)
+        if due is None or now <= due:
+            return False
+        async with engine.begin() as conn:
+            return await tasks.claim_widget_update(conn, row) is not None
+
+    return await claim_each(candidates, claim, event="widget_overdue_failed")

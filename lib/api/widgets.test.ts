@@ -3,8 +3,11 @@ import { afterEach, beforeEach, mock, test } from "node:test";
 import { ApiError } from "./client.ts";
 import {
   CANT_COPY,
+  DESIGN_UNAVAILABLE,
   INVALID_LAYOUT,
+  INVALID_SCHEDULE,
   INVALID_SETTINGS,
+  changeWidgetSchedule,
   changesFromBody,
   deleteWidget,
   duplicateWidget,
@@ -12,8 +15,13 @@ import {
   itemsFromBody,
   layoutFromBody,
   listWidgets,
+  proposeWidget,
+  refreshWidget,
   saveLayout,
+  scheduleChangeFromBody,
+  selectWidgetDesign,
   updateWidget,
+  writeWidgetData,
 } from "./widgets.ts";
 
 const AUTH = { bearer: "t" };
@@ -113,4 +121,77 @@ test("the body helpers only check the shape and leave the values to rca-api", ()
   assert.deepEqual(itemsFromBody({ items: [{ id: "w1", box: BOX }] }), [{ id: "w1", box: BOX }]);
   assert.deepEqual(itemsFromBody({ items: [] }), []);
   for (const raw of [null, undefined, {}, { items: "x" }, { items: null }, [{ id: "w1" }]]) assert.equal(itemsFromBody(raw), null, JSON.stringify(raw));
+});
+
+const DATA = { headline: null, stats: [], series: null, items: [], parts: [], progress: null, note: null };
+const DESIGN = { name: "A", form: "trend", theme: "ocean", icon: "bar-chart", logo: null, pattern: "none" } as never;
+const WIDGET = { id: "w1", agentId: "a1", title: "Sales", schedule: { kind: "daily", times: ["08:00"] }, timezone: "UTC", scheduleEnabled: true };
+
+test("a proposal is posted to the agent with camelCase fields, and rca-api's refusals come back as they are", async () => {
+  reply('{"id":"p1"}', 201);
+  const proposal = { title: "Sales", subtitle: null, data: DATA, designs: [DESIGN], schedule: null, refreshBrief: "Read it.", timezone: "UTC", isPrivate: false, edit: { widgetId: "w1", fields: ["title" as const] } };
+  assert.deepEqual(await proposeWidget(AUTH, "a 1", proposal as never), { ok: true, data: { id: "p1" } });
+  assert.deepEqual([calls[0].init.method, calls[0].url], ["POST", "http://rca.test/v1/agents/a%201/widget-proposals"]);
+  assert.deepEqual(JSON.parse(calls[0].init.body as string), proposal);
+
+  mock.restoreAll();
+  refusal(409, "This agent has the most widgets it can have.", "limit_reached");
+  const full = await proposeWidget(AUTH, "a1", proposal as never);
+  assert.deepEqual(full, { ok: false, status: 409, code: "limit_reached", detail: "This agent has the most widgets it can have." });
+});
+
+test("a pick sends the resolved design and the dashboard, and answers with the widget as the browser knows it", async () => {
+  reply(JSON.stringify({ kind: "added", widget: WIDGET }), 200);
+  const picked = await selectWidgetDesign(AUTH, "p1", { design: 1, resolvedDesign: DESIGN, dashboardId: "d1" });
+  assert.deepEqual(picked, { ok: true, data: { kind: "added", widget: WIDGET } });
+  assert.equal(calls[0].url, "http://rca.test/v1/widgets/p1/select");
+  assert.deepEqual(JSON.parse(calls[0].init.body as string), { design: 1, resolvedDesign: DESIGN, dashboardId: "d1" });
+
+  mock.restoreAll();
+  refusal(409, "You've already picked a design for this widget.", "already_picked");
+  assert.deepEqual(await selectWidgetDesign(AUTH, "p1", { design: 0, resolvedDesign: DESIGN }), { ok: false, status: 409, code: "already_picked", detail: "You've already picked a design for this widget." });
+  mock.restoreAll();
+  refusal(422, "The request isn't valid.", "invalid_request");
+  assert.deepEqual(await selectWidgetDesign(AUTH, "p1", { design: 9, resolvedDesign: DESIGN }), { ok: false, status: 400, code: "invalid_request", detail: DESIGN_UNAVAILABLE });
+});
+
+test("writing data posts the flags with it, and throws when rca-api refuses", async () => {
+  reply(null, 204);
+  await writeWidgetData(AUTH, "w 1", DATA as never, { isPrivate: true, appendSeries: false });
+  assert.deepEqual([calls[0].init.method, calls[0].url], ["POST", "http://rca.test/v1/widgets/w%201/data"]);
+  assert.deepEqual(JSON.parse(calls[0].init.body as string), { data: DATA, isPrivate: true, appendSeries: false });
+
+  mock.restoreAll();
+  refusal(404, "This widget no longer exists.", "not_found");
+  await assert.rejects(writeWidgetData(AUTH, "w1", DATA as never, { isPrivate: false, appendSeries: true }), (error: unknown) => error instanceof ApiError && error.status === 404);
+});
+
+test("a schedule change answers with what moved, and rca-api's 422 is today's 400 message", async () => {
+  reply(JSON.stringify({ widget: WIDGET, moved: true, enabledChanged: false }), 200);
+  const changed = await changeWidgetSchedule(AUTH, "w1", { enabled: false });
+  assert.deepEqual(changed, { ok: true, data: { widget: WIDGET, moved: true, enabledChanged: false } });
+  assert.deepEqual([calls[0].init.method, calls[0].url, calls[0].init.body], ["PATCH", "http://rca.test/v1/widgets/w1/schedule", JSON.stringify({ enabled: false })]);
+
+  mock.restoreAll();
+  refusal(422, "The request isn't valid.", "invalid_request");
+  assert.deepEqual(await changeWidgetSchedule(AUTH, "w1", {}), { ok: false, status: 400, code: "invalid_request", detail: INVALID_SCHEDULE });
+  mock.restoreAll();
+  refusal(400, "A widget's updates need to repeat.", "bad_schedule");
+  assert.deepEqual(await changeWidgetSchedule(AUTH, "w1", {}), { ok: false, status: 400, code: "bad_schedule", detail: "A widget's updates need to repeat." });
+  assert.equal(INVALID_SCHEDULE, "Please check the schedule's details.");
+});
+
+test("Update now posts to the refresh route and says whether it queued anything", async () => {
+  reply('{"queued":false}', 202);
+  assert.deepEqual(await refreshWidget(AUTH, "w1"), { ok: true, data: { queued: false } });
+  assert.deepEqual([calls[0].init.method, calls[0].url], ["POST", "http://rca.test/v1/widgets/w1/refresh"]);
+});
+
+test("the schedule body helper keeps the change, leaves out what the web app adds, and checks only the shape", () => {
+  const rule = { kind: "daily", times: ["08:00"] };
+  assert.deepEqual(scheduleChangeFromBody({ rule, timezone: "UTC", enabled: false, announce: true, other: 1 }), { change: { rule, timezone: "UTC", enabled: false }, announce: true });
+  assert.deepEqual(JSON.stringify(scheduleChangeFromBody({ enabled: true })?.change), '{"enabled":true}');
+  assert.equal(scheduleChangeFromBody({})?.announce, false);
+  assert.equal(scheduleChangeFromBody({ announce: "yes" })?.announce, false);
+  for (const raw of [null, undefined, "x", 5, []]) assert.equal(scheduleChangeFromBody(raw), null, JSON.stringify(raw));
 });

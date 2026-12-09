@@ -2,7 +2,7 @@ import type { ApiAuth } from "@/lib/api/client";
 import { finishTask, type TaskForRun } from "@/lib/api/tasks";
 import { runChatTask } from "@/lib/jobs/run-chat-task";
 import { runScheduledTask } from "@/lib/schedules/service";
-import { runWidgetUpdate } from "@/lib/widgets/refresh";
+import { runWidgetUpdate } from "@/lib/widgets/run-update";
 
 /**
  * Runs a claimed task to the end, whatever started it. `auth` is the run token, so every call to rca-api in the run

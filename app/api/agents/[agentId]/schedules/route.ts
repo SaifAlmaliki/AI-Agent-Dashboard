@@ -1,4 +1,5 @@
 import { ownedAgent } from "@/lib/agent-route";
+import { orFailure } from "@/lib/api/client";
 import { getSchedulingView } from "@/lib/schedules/service";
 
 const MAX_RUNS = 200;
@@ -10,5 +11,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ agen
 
   const asked = Number(new URL(request.url).searchParams.get("runs"));
   const runs = Number.isInteger(asked) && asked > 0 ? Math.min(asked, MAX_RUNS) : 20;
-  return Response.json(await getSchedulingView(owned.user.id, owned.agent.id, runs), { headers: { "Cache-Control": "no-store" } });
+  const view = await orFailure(() => getSchedulingView(owned.auth, owned.user.id, owned.agent.id, runs));
+  return view instanceof Response ? view : Response.json(view, { headers: { "Cache-Control": "no-store" } });
 }

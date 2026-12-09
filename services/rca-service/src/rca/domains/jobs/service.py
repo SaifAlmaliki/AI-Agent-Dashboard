@@ -5,7 +5,6 @@ tries. The worker calls `tick`; the API calls `kick` when it queues something.""
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
-from typing import TypeVar
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -15,34 +14,19 @@ from rca.core.settings import Settings
 from rca.domains.jobs.dispatcher import JobDispatcher
 from rca.domains.tasks import repository
 from rca.domains.tasks import service as tasks
+from rca.domains.widgets import service as widgets
 
 # A run token outlives the run by this much, so the run can still report back when it ends
 RUN_TOKEN_MARGIN_S = 120
 DISABLED_OWNER = "Skipped: this account is disabled."
 UNREACHED = "The background service couldn't be reached."
 
-# Finds work that is due and queues it: `(engine, now) -> how many were queued`. Widgets and
-# schedules add theirs here.
+# Finds work that is due and queues it: `(engine, now) -> how many were queued`. Schedules add
+# theirs here.
 DueWork = Callable[[AsyncEngine, datetime], Awaitable[int]]
-DUE_WORK: list[DueWork] = []
+DUE_WORK: list[DueWork] = [widgets.claim_overdue_widgets]
 
-T = TypeVar("T")
 log = structlog.get_logger()
-
-
-async def claim_each(
-    rows: Iterable[T], claim: Callable[[T], Awaitable[bool]], *, event: str
-) -> int:
-    """Runs `claim` for every row and counts the ones that queued something. A row that raises
-    (a rule the engine can't read, say) is logged as `event` and skipped: it never stops the
-    others, and it is tried again on the next pass."""
-    queued = 0
-    for row in rows:
-        try:
-            queued += bool(await claim(row))
-        except Exception as exc:
-            log.error(event, row=str(getattr(row, "id", row)), error=repr(exc))
-    return queued
 
 
 async def _guarded(event: str, name: str, step: Awaitable[object]) -> None:

@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, StrictBool, model_validator
+from pydantic import Field, StrictBool, StrictInt, model_validator
 
 from rca.core.app_model import AppModel
 from rca.domains.schedules.schemas import ScheduleRule
@@ -90,6 +90,76 @@ class DuplicateWidgetIn(AppModel):
     """Where the copy goes; no `layout` lets the grid place it."""
 
     layout: WidgetBox | None = None
+
+
+WidgetEditField = Literal["title", "subtitle", "data", "design", "schedule"]
+# The most designs a card offers at once (MAX_PROPOSED_DESIGNS in lib/widgets/spec.ts)
+MAX_PROPOSED_DESIGNS = 4
+
+
+class EditTarget(AppModel):
+    """The widget a proposal changes, and which of its parts."""
+
+    widget_id: UUID
+    fields: Annotated[list[WidgetEditField], Field(min_length=1, max_length=5)]
+
+
+class ProposeWidgetIn(AppModel):
+    """Designs waiting for the user's pick. With `edit`, picking one changes that widget instead
+    of adding a new one."""
+
+    title: str
+    subtitle: str | None
+    data: WidgetData
+    designs: Annotated[list[WidgetDesign], Field(min_length=1, max_length=MAX_PROPOSED_DESIGNS)]
+    schedule: ScheduleRule | None
+    refresh_brief: str | None
+    timezone: str
+    is_private: StrictBool
+    edit: EditTarget | None = None
+
+
+class ProposalCreated(AppModel):
+    id: UUID
+
+
+class SelectDesignIn(AppModel):
+    """The pick. `resolvedDesign` is the picked design with its form settled for the data it will
+    show (display logic that stays in the web app). `dashboardId` is where a new widget goes."""
+
+    design: Annotated[StrictInt, Field(ge=0, lt=MAX_PROPOSED_DESIGNS)]
+    resolved_design: WidgetDesign
+    dashboard_id: UUID | None = None
+
+
+class SelectedWidget(AppModel):
+    kind: Literal["added", "edited"]
+    widget: WidgetRecord
+
+
+class WriteDataIn(AppModel):
+    """New values from an update run or the chat. `appendSeries` adds `data.series.points` to the
+    chart's history instead of replacing it."""
+
+    data: WidgetData
+    is_private: StrictBool
+    append_series: StrictBool
+
+
+class PatchScheduleIn(AppModel):
+    rule: ScheduleRule | None = None
+    timezone: Annotated[str, Field(max_length=64)] | None = None
+    enabled: StrictBool | None = None
+
+
+class ScheduleChanged(AppModel):
+    widget: WidgetRecord
+    moved: bool
+    enabled_changed: bool
+
+
+class RefreshQueued(AppModel):
+    queued: bool
 
 
 class LayoutItem(AppModel):

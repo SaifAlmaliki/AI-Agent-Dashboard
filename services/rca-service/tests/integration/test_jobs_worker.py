@@ -11,8 +11,12 @@ from tests.fixtures.builders import seed_agent, seed_schedule, seed_task, seed_w
 from rca.core.lock import JOBS_LOCK_KEY, InMemoryWriterLock, LockLost, WriterLock
 from rca.core.security import verify_run_token
 from rca.core.settings import Settings
-from rca.domains.jobs.service import JobsService, claim_each
+from rca.core.sweep import claim_each
+from rca.domains.jobs.service import DUE_WORK, JobsService
+from rca.domains.schedules.rule import next_run_after
+from rca.domains.schedules.schemas import Daily
 from rca.domains.tasks import service as tasks_service
+from rca.domains.widgets.service import claim_overdue_widgets
 from rca.workers.jobs import JobsWorker
 
 pytestmark = pytest.mark.integration
@@ -599,3 +603,107 @@ async def test_two_workers_one_lock(api_engine):
     ticks = first_jobs.ticks
     await asyncio.sleep(0.1)
     assert first_jobs.ticks == ticks
+
+
+RULE = {"kind": "daily", "times": ["08:00", "18:00"]}
+
+
+async def seed_updating_widget(engine, owner: dict, agent_id: str, **over) -> str:
+    """An active widget with an update task and a schedule, last run two days ago."""
+    values = {"schedule": RULE, "last_run_at": hours_ago(48), **over}
+    return await seed_widget(engine, owner["id"], agent_id, **values)
+
+
+async def update_tasks(engine) -> list[dict]:
+    return await rows(
+        engine, "SELECT * FROM agent_tasks WHERE source = 'widget' ORDER BY created_at"
+    )
+
+
+def test_the_widget_sweep_is_registered_as_due_work():
+    assert claim_overdue_widgets in DUE_WORK
+
+
+async def test_overdue_widget_is_claimed_once_by_the_worker(api_engine, user, agent, make_user):
+    overdue = await seed_updating_widget(api_engine, user, agent)
+    await seed_updating_widget(api_engine, user, agent, last_run_at=hours_ago(0.1))  # not due yet
+    await seed_updating_widget(api_engine, user, agent, schedule_enabled=False)  # paused
+    await seed_updating_widget(api_engine, user, agent, refresh_brief=None)  # a snapshot
+    await seed_updating_widget(api_engine, user, agent, schedule=None)  # no schedule
+    await seed_updating_widget(api_engine, user, agent, status="proposed", design=None)
+    sleeper = await make_user(disabled=True)
+    sleeper_agent = await seed_agent(api_engine, sleeper["id"])
+    await seed_updating_widget(api_engine, sleeper, sleeper_agent)
+    recorder = Recorder()
+    jobs = service(api_engine, recorder)
+
+    await jobs.tick()
+
+    (task,) = await update_tasks(api_engine)
+    assert (task["widget_id"], task["status"], task["title"]) == (
+        UUID(overdue),
+        "queued",
+        "Update: Sales",
+    )
+    assert (task["user_id"], task["prompt"]) == (user["id"], "Read today's sales.")
+    assert recorder.ids == [str(task["id"])]  # dispatched in the same tick
+    claimed = (
+        await rows(api_engine, "SELECT last_run_at FROM widgets WHERE id = :i", i=UUID(overdue))
+    )[0]
+    assert claimed["last_run_at"] > hours_ago(0.1)  # the clock restarts at the claim
+
+    # while an update is queued or running, a later tick queues no second one
+    await jobs.tick()
+    await jobs.tick()
+    assert len(await update_tasks(api_engine)) == 1
+    async with api_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE agent_tasks SET status = 'running' WHERE id = :i"), {"i": task["id"]}
+        )
+    await jobs.tick()
+    assert len(await update_tasks(api_engine)) == 1
+
+    # once it has finished it is not due again until its next time
+    async with api_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE agent_tasks SET status = 'succeeded', finished_at = now() WHERE id = :i"),
+            {"i": task["id"]},
+        )
+    await jobs.tick()
+    assert len(await update_tasks(api_engine)) == 1
+
+
+async def test_a_widget_is_overdue_once_now_passes_its_next_time(api_engine, user, agent):
+    last = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+    first = await seed_updating_widget(api_engine, user, agent, last_run_at=last)
+    due = next_run_after(
+        Daily(kind="daily", times=["08:00", "18:00"]), "UTC", first, last
+    )  # the 18:00 after noon
+    assert due == datetime(2026, 12, 8, 18, 0, tzinfo=UTC)
+
+    assert await claim_overdue_widgets(api_engine, due) == 0  # exactly then: not yet
+    assert await claim_overdue_widgets(api_engine, due + timedelta(seconds=1)) == 1
+    assert await claim_overdue_widgets(api_engine, due + timedelta(hours=5)) == 0  # one at a time
+    assert len(await update_tasks(api_engine)) == 1
+
+
+async def test_a_widget_that_never_ran_counts_from_its_creation(api_engine, user, agent):
+    created = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+    await seed_updating_widget(api_engine, user, agent, last_run_at=None, created_at=created)
+    assert await claim_overdue_widgets(api_engine, created + timedelta(hours=5)) == 0
+    assert await claim_overdue_widgets(api_engine, created + timedelta(hours=7)) == 1
+
+
+async def test_one_unreadable_widget_does_not_stop_the_sweep(api_engine, user, agent):
+    odd_zone = await seed_updating_widget(api_engine, user, agent, timezone="Mars/Olympus")
+    not_a_rule = await seed_updating_widget(api_engine, user, agent, schedule={"kind": "x"})
+    fine = await seed_updating_widget(api_engine, user, agent)
+
+    with capture_logs() as logs:
+        assert await claim_overdue_widgets(api_engine, datetime.now(UTC)) == 1
+
+    (task,) = await update_tasks(api_engine)
+    assert task["widget_id"] == UUID(fine)
+    failed = [e for e in logs if e["event"] == "widget_overdue_failed"]
+    assert [e["row"] for e in failed] == [odd_zone] and "ValueError" in failed[0]["error"]
+    assert not_a_rule  # skipped without a word: it is not a schedule

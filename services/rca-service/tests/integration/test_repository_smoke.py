@@ -140,6 +140,18 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "widgets.set_layout": lambda c: widgets_repository.set_layout(
         c, "u1", UUID(int=1), UUID(int=2), {"x": 0, "y": 0, "w": 4, "h": 2}, "medium"
     ),
+    "widgets.lock_widget": lambda c: widgets_repository.lock_widget(c, "u1", UUID(int=1)),
+    "widgets.lock_agent_active": lambda c: widgets_repository.lock_agent_active(
+        c, "u1", UUID(int=1)
+    ),
+    "widgets.claim_proposal": lambda c: widgets_repository.claim_proposal(
+        c, "u1", UUID(int=1), {"status": "active", "schedule": None, "chosen_design": 0}
+    ),
+    "widgets.insert_proposal": lambda c: _insert_proposal(c),
+    "widgets.delete_stale_proposals": lambda c: widgets_repository.delete_stale_proposals(
+        c, "u1", UUID(int=1)
+    ),
+    "widgets.overdue_candidates": lambda c: widgets_repository.overdue_candidates(c),
     "usage.insert_usage": lambda c: _insert_usage(c),
     "usage.totals": lambda c: usage_repository.totals(c, "u1", _START),
     "usage.tokens_per_day": lambda c: usage_repository.tokens_per_day(c, "u1", _START),
@@ -221,6 +233,21 @@ async def _claim_widget_update(conn: AsyncConnection) -> None:
         )
     ).one()
     await tasks_repository.claim_widget_update(conn, widget)
+
+
+async def _insert_proposal(conn: AsyncConnection) -> None:
+    agent_id = await _smoke_agent(conn)
+    await widgets_repository.insert_proposal(
+        conn,
+        {
+            "user_id": "smoke-chat",
+            "agent_id": agent_id,
+            "title": "W",
+            "data": {},
+            "proposed_designs": [],
+            "schedule": None,
+        },
+    )
 
 
 async def _claim_schedule_run(conn: AsyncConnection) -> None:

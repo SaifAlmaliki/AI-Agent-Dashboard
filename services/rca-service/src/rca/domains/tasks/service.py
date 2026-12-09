@@ -82,11 +82,11 @@ async def start_chat_task(
             conn,
             {"agent_id": agent.id, "user_id": principal.sub, "title": title, "prompt": prompt},
         )
-    _kick(runtime)
+    kick_jobs(runtime)
     return _summary(row)
 
 
-def _kick(runtime: Runtime) -> None:
+def kick_jobs(runtime: Runtime) -> None:
     if runtime.jobs is not None:
         runtime.jobs.kick()
 
@@ -192,7 +192,7 @@ async def finish(runtime: Runtime, principal: Principal, task_id: str, body: Fin
         )
         if settled is None and await repository.find_task(conn, principal.sub, found) is None:
             raise NotFound(MISSING_TASK)
-    _kick(runtime)
+    kick_jobs(runtime)
 
 
 async def fail_queued(conn: AsyncConnection, rows: list[Row], error: str) -> int:
