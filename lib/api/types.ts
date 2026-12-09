@@ -1478,8 +1478,8 @@ export interface components {
             answer: "confirm";
             schedule: components["schemas"]["ScheduleEdits"];
         };
-        /** ConfirmedSchedule */
-        ConfirmedSchedule: {
+        /** ConfirmScheduleOut */
+        ConfirmScheduleOut: {
             /** Nextrunat */
             nextRunAt: string | null;
             schedule: components["schemas"]["ScheduleOut"];
@@ -1637,6 +1637,14 @@ export interface components {
              */
             answer: "decline";
         };
+        /** DeclineScheduleOut */
+        DeclineScheduleOut: {
+            /**
+             * Declined
+             * @constant
+             */
+            declined: true;
+        };
         /** DeclinedOutcome */
         DeclinedOutcome: {
             /**
@@ -1646,14 +1654,6 @@ export interface components {
             status: "declined";
         } & {
             [key: string]: unknown;
-        };
-        /** DeclinedSchedule */
-        DeclinedSchedule: {
-            /**
-             * Declined
-             * @constant
-             */
-            declined: true;
         };
         /** DisableIn */
         DisableIn: {
@@ -2437,9 +2437,10 @@ export interface components {
         };
         /**
          * RunPermissions
-         * @description `schedulePermissionsSchema` in lib/schedules/permissions.ts, which is what's stored in
-         *     `permissions`: what each run may do with nobody watching. `browser` is one sentence on what it
-         *     may submit in the browser.
+         * @description What the form sends of what each run may do with nobody watching, held to today's limits.
+         *     `browser` is one sentence on what it may submit in the browser. What comes back is read as it
+         *     was saved (`StoredPermissions`, the lenient model of the chat cards), so a row saved before a
+         *     limit existed stays visible and deletable.
          */
         RunPermissions: {
             /** Actions */
@@ -2599,7 +2600,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            permissions: components["schemas"]["RunPermissions"];
+            permissions: components["schemas"]["SchedulePermissions"];
             /** Privatebrief */
             privateBrief: boolean;
             /** Replacesscheduleid */
@@ -2620,7 +2621,12 @@ export interface components {
             /** Widgetid */
             widgetId: string | null;
         };
-        /** SchedulePermissions */
+        /**
+         * SchedulePermissions
+         * @description Read as saved, with no limits, so an old card or schedule stays readable. It is also what
+         *     `schedules.schemas.ScheduleOut` returns; the form's input is held to today's limits by
+         *     `schedules.schemas.RunPermissions`.
+         */
         SchedulePermissions: {
             /** Actions */
             actions: components["schemas"]["ScheduleAction"][];
@@ -3087,7 +3093,7 @@ export interface components {
             lastRun: components["schemas"]["LastRun"] | null;
             /** Nextrunat */
             nextRunAt: string | null;
-            permissions: components["schemas"]["RunPermissions"];
+            permissions: components["schemas"]["SchedulePermissions"];
             /** Rule */
             rule: components["schemas"]["Once"] | components["schemas"]["Interval"] | components["schemas"]["Daily"] | components["schemas"]["Weekly"] | components["schemas"]["Monthly"];
             /** Running */
@@ -5813,7 +5819,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConfirmedSchedule"] | components["schemas"]["DeclinedSchedule"];
+                    "application/json": components["schemas"]["ConfirmScheduleOut"] | components["schemas"]["DeclineScheduleOut"];
                 };
             };
             /** @description No such schedule of yours, or it expired */

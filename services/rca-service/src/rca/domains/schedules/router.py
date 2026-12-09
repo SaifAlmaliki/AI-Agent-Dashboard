@@ -9,8 +9,8 @@ from rca.core.permissions import Permission
 from rca.domains.schedules import service, service_view
 from rca.domains.schedules.schemas import (
     AnswerIn,
-    ConfirmedSchedule,
-    DeclinedSchedule,
+    ConfirmScheduleOut,
+    DeclineScheduleOut,
     PatchScheduleIn,
     ProposeScheduleIn,
     ScheduleOut,
@@ -80,7 +80,7 @@ async def get_schedule(id: str, owner: Owner, engine: EngineDep) -> ScheduleOut:
 )
 async def answer_schedule(
     id: str, body: AnswerIn, owner: Owner, engine: EngineDep
-) -> ConfirmedSchedule | DeclinedSchedule:
+) -> ConfirmScheduleOut | DeclineScheduleOut:
     """The user answered a schedule card: confirming makes it a schedule (and removes the one it
     replaces), declining turns it down. Of two confirms exactly one wins."""
     return await service.answer(engine, owner.sub, id, body)

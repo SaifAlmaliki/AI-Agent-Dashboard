@@ -227,6 +227,7 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
         c, "u1", UUID(int=1), "problem"
     ),
     "tasks.linked_widget": lambda c: tasks_repository.linked_widget(c, "u1", UUID(int=1)),
+    "tasks.active_schedule_run": lambda c: tasks_repository.active_schedule_run(c, UUID(int=1)),
     "tasks.claim_widget_update": lambda c: _claim_widget_update(c),
     "tasks.claim_schedule_run": lambda c: _claim_schedule_run(c),
     "tasks.task_for_run": lambda c: tasks_repository.task_for_run(c, UUID(int=1)),

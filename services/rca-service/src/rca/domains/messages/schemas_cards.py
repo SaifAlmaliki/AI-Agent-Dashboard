@@ -163,6 +163,10 @@ class ScheduleAction(Stored):
 
 
 class SchedulePermissions(Stored):
+    """Read as saved, with no limits, so an old card or schedule stays readable. It is also what
+    `schedules.schemas.ScheduleOut` returns; the form's input is held to today's limits by
+    `schedules.schemas.RunPermissions`."""
+
     actions: list[ScheduleAction]
     browser: str | None
 

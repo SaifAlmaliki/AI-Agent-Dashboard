@@ -152,11 +152,16 @@ def parse_widget_id(value: str) -> UUID:
 
 
 async def list_widgets(
-    engine: AsyncEngine, user_id: str, agent_id: str | None, dashboard_id: str | None
+    engine: AsyncEngine,
+    user_id: str,
+    agent_id: str | None,
+    dashboard_id: str | None,
+    now: datetime | None = None,
 ) -> list[WidgetRecord]:
     """The user's active widgets, newest first, from one agent and/or on one dashboard (all of
     them with neither). An id that can't be one finds nothing. A widget whose stored data can't
-    be read is left out and logged, so one bad row doesn't hide the rest."""
+    be read is left out and logged, so one bad row doesn't hide the rest. `now` is the moment the
+    next runs are counted from (the caller's, when it builds a view of its own around them)."""
     agent = None if agent_id is None else parse_uuid(agent_id)
     dashboard = None if dashboard_id is None else parse_uuid(dashboard_id)
     if (agent_id is not None and agent is None) or (dashboard_id is not None and dashboard is None):
@@ -164,7 +169,7 @@ async def list_widgets(
     async with engine.connect() as conn:
         rows = await repository.list_widgets(conn, user_id, agent, dashboard)
         refreshing = await repository.refreshing_ids(conn, [row.id for row in rows])
-    now = utc_now()
+    now = utc_now() if now is None else now
     records = []
     for row in rows:
         try:

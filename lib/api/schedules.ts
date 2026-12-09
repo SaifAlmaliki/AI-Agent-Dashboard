@@ -25,7 +25,7 @@ const asSchedule = (schedule: Schemas["ScheduleOut"]) => schedule as unknown as 
  * and 404 for a schedule it should replace that isn't there.
  */
 export async function proposeSchedule(auth: ApiAuth, agentId: string, proposal: ScheduleProposalInput): Promise<ApiResult<{ id: string }>> {
-  return api(auth, "post", "/v1/agents/{id}/schedule-proposals", { params: { id: agentId }, body: proposal as unknown as Schemas["ProposeScheduleIn"] });
+  return api(auth, "post", "/v1/agents/{id}/schedule-proposals", { params: { id: agentId }, body: proposal });
 }
 
 /** One schedule in any status; a malformed, foreign or missing id is `undefined`. Throws an ApiError when rca-api can't answer. */
@@ -51,7 +51,7 @@ export async function getSchedulingView(auth: ApiAuth, agentId: string, runs: nu
  * run time; of two confirms exactly one wins and the other is 409. Declining gives `{ declined: true }`.
  */
 export async function answerSchedule(auth: ApiAuth, id: string, answer: ScheduleAnswer): Promise<ApiResult<{ schedule: Schedule; nextRunAt: string | null } | { declined: true }>> {
-  const result = asBadRequest(await api(auth, "post", "/v1/schedules/{id}/confirm", { params: { id }, body: answer as unknown as Schemas["ConfirmSchedule"] }), INVALID_SCHEDULE_DETAILS);
+  const result = asBadRequest(await api(auth, "post", "/v1/schedules/{id}/confirm", { params: { id }, body: answer }), INVALID_SCHEDULE_DETAILS);
   if (!result.ok) return result;
   const data = result.data;
   return { ok: true, data: "declined" in data ? { declined: true } : { schedule: asSchedule(data.schedule), nextRunAt: data.nextRunAt } };
@@ -59,7 +59,7 @@ export async function answerSchedule(auth: ApiAuth, id: string, answer: Schedule
 
 /** Pauses or resumes (`{ enabled }`) or edits a confirmed schedule. 409: it has finished, or its time passed while it was paused. */
 export async function changeSchedule(auth: ApiAuth, id: string, change: ScheduleChange): Promise<ApiResult<Schedule>> {
-  const result = asBadRequest(await api(auth, "patch", "/v1/schedules/{id}", { params: { id }, body: change as unknown as Schemas["PauseIn"] }), INVALID_SCHEDULE_DETAILS);
+  const result = asBadRequest(await api(auth, "patch", "/v1/schedules/{id}", { params: { id }, body: change }), INVALID_SCHEDULE_DETAILS);
   return result.ok ? { ok: true, data: asSchedule(result.data) } : result;
 }
 

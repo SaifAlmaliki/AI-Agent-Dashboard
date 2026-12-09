@@ -181,7 +181,7 @@ def test_schedule_endpoints_are_documented():
     schemas = spec["components"]["schemas"]
     assert set(schemas["SchedulingView"]["required"]) == {"widgets", "tasks", "runs", "hasMoreRuns"}
     assert "jobsAvailable" not in schemas["SchedulingView"]["properties"]  # CloudHike is gone
-    assert set(schemas["ConfirmedSchedule"]["required"]) == {"schedule", "nextRunAt"}
+    assert set(schemas["ConfirmScheduleOut"]["required"]) == {"schedule", "nextRunAt"}
     assert "dueSince" in schemas["ScheduleOut"]["required"]
     assert "jobScheduleIds" not in schemas["ScheduleOut"]["properties"]
 

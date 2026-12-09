@@ -4,7 +4,8 @@ takes the owner's id.
 Lock order of everything here that writes (confirm, edit, delete): the agent (`FOR KEY SHARE`,
 `agents.hold_agent`), then the linked widget (`FOR KEY SHARE`, `widgets.hold_widget`), then the
 schedule rows, and only then what the delete cascades into (the tasks). The widget comes before
-any task, as in `tasks.repository.claim_widget_update`."""
+any task, as in `tasks.repository.claim_widget_update`, and so does a scheduled run's finish
+(`tasks.service._hold_what_the_finish_queues`): agent, widget, then its task row."""
 
 from uuid import UUID
 

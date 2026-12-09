@@ -101,11 +101,17 @@ def frozen_now(monkeypatch):
     monkeypatch.setattr(widgets_service, "utc_now", lambda: FROZEN)
 
 
-def run_headers(user_id: str, agent_id: str) -> dict[str, str]:
+def run_headers(user_id: str, agent_id: str, task_id: str = "task-1") -> dict[str, str]:
     token = sign_run_token(
-        user_id=user_id, agent_id=agent_id, task_id="task-1", secret=SECRET, ttl_s=300
+        user_id=user_id, agent_id=agent_id, task_id=task_id, secret=SECRET, ttl_s=300
     )
     return {"Authorization": f"Bearer {token}"}
+
+
+class Kicks:
+    """Stands in for the dispatcher: counts the kicks instead of dispatching."""
+
+    def kick(self) -> None: ...
 
 
 async def schedule(engine, owner: dict, agent_id: str, **over) -> str:
@@ -1214,9 +1220,6 @@ async def test_confirm_and_update_now_for_one_widget_queue_behind_the_same_lock(
     created = await propose(api_client, headers, agent, widgetId=widget)
     path = f"/v1/schedules/{created}/confirm"
 
-    class Kicks:
-        def kick(self) -> None: ...
-
     api_app.state.runtime.jobs = Kicks()
     with capture_logs() as logs:
         async with api_engine.connect() as holder:
@@ -1237,6 +1240,171 @@ async def test_confirm_and_update_now_for_one_widget_queue_behind_the_same_lock(
     assert [a.status_code for a in answers] == [200, 202]
     assert await count(api_engine, "SELECT count(*) FROM agent_tasks") == 1
     assert [e for e in logs if e["log_level"] == "error"] == []
+
+
+FINISHED_RUN = {
+    "result": "Done.",
+    "usedBrowser": False,
+    "touchedPrivateData": False,
+    "actionsTaken": [],
+}
+
+
+async def test_a_run_finishing_and_a_replacing_confirm_for_one_widget_do_not_deadlock(
+    api_client, api_engine, user, agent, api_app
+):
+    """The run finisher takes the agent, then the widget it will queue an update of, and only then
+    its own task row, like every other claimer. A test-owned transaction holds the old run's task
+    row; the finish queues up behind it first, then a confirm that replaces that schedule and feeds
+    the same widget. When the holder lets go the finish goes first and the confirm second: neither
+    is a deadlock (the confirm holds the widget and then clears the task's schedule)."""
+    me, headers = user
+    widget = await seed_widget(api_engine, me["id"], agent, schedule=RULE)
+    old = await schedule(api_engine, me, agent, widget_id=UUID(widget))
+    run = await seed_task(
+        api_engine, me["id"], agent, source="schedule", schedule_id=UUID(old), status="running"
+    )
+    created = await propose(api_client, headers, agent, widgetId=widget, replacesScheduleId=old)
+    api_app.state.runtime.jobs = Kicks()
+
+    with capture_logs() as logs:
+        async with api_engine.connect() as holder:
+            async with holder.begin():
+                await holder.execute(
+                    text("SELECT id FROM agent_tasks WHERE id = :i FOR UPDATE"), {"i": UUID(run)}
+                )
+                finishing = asyncio.create_task(
+                    api_client.post(
+                        f"/v1/tasks/{run}/finish",
+                        headers=run_headers(me["id"], agent, run),
+                        json=FINISHED_RUN,
+                    )
+                )
+                await asyncio.sleep(1.5)  # the finish is queued behind the holder
+                confirming = asyncio.create_task(
+                    api_client.post(
+                        f"/v1/schedules/{created}/confirm",
+                        headers=headers,
+                        json=confirm(widgetId=widget),
+                    )
+                )
+                done, _ = await asyncio.wait({finishing, confirming}, timeout=1.5)
+                assert not done, "a request did not wait"
+            answers = await asyncio.wait_for(
+                asyncio.gather(finishing, confirming, return_exceptions=True), timeout=20
+            )
+
+    assert [getattr(a, "status_code", repr(a)) for a in answers] == [204, 200]
+    assert [e for e in logs if e["log_level"] == "error"] == []
+    row = await stored(api_engine, created)
+    assert row["status"] == "active"
+    async with api_engine.connect() as conn:
+        task = (
+            (
+                await conn.execute(
+                    text("SELECT status FROM agent_tasks WHERE id = :i"), {"i": UUID(run)}
+                )
+            )
+            .mappings()
+            .one()
+        )
+    assert task["status"] == "succeeded"
+    assert await count(api_engine, "SELECT count(*) FROM agent_schedules") == 1  # the old one went
+    assert (
+        await count(api_engine, "SELECT count(*) FROM agent_tasks WHERE source = 'widget'") == 1
+    )  # the finish queued the widget's update
+
+
+async def test_a_confirm_that_loses_to_a_decline_says_it_was_turned_down(
+    api_client, api_engine, user, agent
+):
+    """A test-owned transaction declines the proposal and holds it; the confirm gets past its first
+    checks (the card still reads `proposed`), waits for it, and then answers with what really
+    happened: not "already confirmed"."""
+    me, headers = user
+    created = await propose(api_client, headers, agent)
+
+    async with api_engine.connect() as holder:
+        async with holder.begin():
+            await holder.execute(
+                text("UPDATE agent_schedules SET status = 'declined' WHERE id = :i"),
+                {"i": UUID(created)},
+            )
+            request = asyncio.create_task(
+                api_client.post(f"/v1/schedules/{created}/confirm", headers=headers, json=confirm())
+            )
+            done, _ = await asyncio.wait({request}, timeout=1.5)
+            assert not done, "the confirm did not wait for the proposal"
+        answer = await asyncio.wait_for(request, timeout=10)
+
+    assert (answer.status_code, answer.json()) == (
+        409,
+        {"detail": TURNED_DOWN, "code": "already_declined"},
+    )
+    assert (await stored(api_engine, created))["status"] == "declined"
+
+
+async def test_a_schedule_stored_beyond_todays_limits_stays_visible_and_deletable(
+    api_client, api_engine, user, agent
+):
+    """What was saved before a limit existed is read as it was saved, so it can still be seen in the
+    panel and deleted; only what the form sends now is held to the limits."""
+    me, headers = user
+    long_permissions = {
+        "actions": [
+            {"action": "SLACK_SEND_MESSAGE", "fixed": [{"name": "channel", "value": "x" * 600}]}
+        ],
+        "browser": "y" * 400,
+    }
+    old = await schedule(api_engine, me, agent, permissions=long_permissions)
+
+    r = await api_client.get(f"/v1/schedules/{old}", headers=headers)
+    assert (r.status_code, r.json()["permissions"]) == (200, long_permissions)
+    listed = (await api_client.get(f"/v1/agents/{agent}/schedules", headers=headers)).json()
+    assert [s["id"] for s in listed] == [old]
+    view = (await api_client.get(f"/v1/agents/{agent}/scheduling", headers=headers)).json()
+    assert [t["permissions"] for t in view["tasks"]] == [long_permissions]
+    # pausing it works too (it is no 404, and nothing else of it is touched)
+    r = await api_client.patch(f"/v1/schedules/{old}", headers=headers, json={"enabled": False})
+    assert r.status_code == 200 and r.json()["permissions"] == long_permissions
+    assert (await api_client.delete(f"/v1/schedules/{old}", headers=headers)).status_code == 204
+
+
+async def test_the_cap_counts_after_the_replaced_schedule_is_gone(
+    api_client, api_engine, user, agent
+):
+    """A schedule that replaces one that is not active (finished) takes a place like any other, so
+    it can't push the agent past 20; one that replaces an active schedule takes that one's place."""
+    me, headers = user
+    seeded = await fill(api_engine, me, agent, 20)
+    finished = await schedule(api_engine, me, agent, status="finished")
+    inactive = await propose(api_client, headers, agent, replacesScheduleId=finished)
+    r = await api_client.post(f"/v1/schedules/{inactive}/confirm", headers=headers, json=confirm())
+    assert (r.status_code, r.json()) == (400, {"detail": FULL, "code": "limit_reached"})
+    assert (await stored(api_engine, inactive))["status"] == "proposed"
+    assert (await stored(api_engine, finished))["status"] == "finished"  # rolled back with it
+
+    active = await propose(api_client, headers, agent, replacesScheduleId=seeded[0])
+    r = await api_client.post(f"/v1/schedules/{active}/confirm", headers=headers, json=confirm())
+    assert r.status_code == 200
+    active_count = "SELECT count(*) FROM agent_schedules WHERE status = 'active'"
+    assert await count(api_engine, active_count) == 20
+
+
+async def test_the_panel_view_works_out_every_next_run_from_one_now(
+    api_client, api_engine, user, agent, monkeypatch
+):
+    """The widgets' and the tasks' next runs in one answer count from the same moment."""
+    me, headers = user
+    await seed_widget(api_engine, me["id"], agent, **SHOWN, schedule=RULE)
+    await schedule(api_engine, me, agent)
+    # the schedules' clock says 07:00 (both run daily at 08:00, so both are due today), the
+    # widgets domain's own clock says 11:00 (as a second `now()` taken later would)
+    monkeypatch.setattr(service, "utc_now", lambda: FROZEN.replace(hour=7))
+    monkeypatch.setattr(widgets_service, "utc_now", lambda: FROZEN.replace(hour=11))
+    view = (await api_client.get(f"/v1/agents/{agent}/scheduling", headers=headers)).json()
+    assert view["tasks"][0]["nextRunAt"].startswith("2026-12-09T08:00:00")
+    assert view["widgets"][0]["nextRunAt"].startswith("2026-12-09T08:00:00")
 
 
 async def test_confirm_for_a_widget_that_is_being_deleted_says_it_is_gone(

@@ -90,8 +90,8 @@ async def scheduling_view(
         by_widget = await tasks.latest_run_per(conn, principal.sub, agent.id, "widget")
         by_schedule = await tasks.latest_run_per(conn, principal.sub, agent.id, "schedule")
         runs = await tasks.recent_runs(conn, principal.sub, agent.id, run_limit + 1)
-    records = await widgets.list_widgets(engine, principal.sub, str(agent.id), None)
-    now = service.utc_now()
+    now = service.utc_now()  # the one "now" of this answer, for the widgets and the tasks
+    records = await widgets.list_widgets(engine, principal.sub, str(agent.id), None, now)
     titles = {record.id: record.title for record in records}
     return SchedulingView(
         widgets=[

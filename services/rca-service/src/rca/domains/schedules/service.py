@@ -23,8 +23,8 @@ from rca.domains.schedules.rule import next_run_after, normalize_rule, rule_prob
 from rca.domains.schedules.schemas import (
     NO_PERMISSIONS,
     AnswerIn,
-    ConfirmedSchedule,
-    DeclinedSchedule,
+    ConfirmScheduleOut,
+    DeclineScheduleOut,
     PatchScheduleIn,
     PauseIn,
     ProposeScheduleIn,
@@ -210,7 +210,7 @@ async def list_active(
 
 async def answer(
     engine: AsyncEngine, user_id: str, schedule_id: str, body: AnswerIn
-) -> ConfirmedSchedule | DeclinedSchedule:
+) -> ConfirmScheduleOut | DeclineScheduleOut:
     """The user answered a schedule card. Confirming is the only thing that creates a schedule."""
     found = parse_schedule_id(schedule_id, EXPIRED)
     if body.answer == "decline":
@@ -218,18 +218,18 @@ async def answer(
     return await _confirm(engine, user_id, found, body.schedule)
 
 
-async def _decline(engine: AsyncEngine, user_id: str, found: UUID) -> DeclinedSchedule:
+async def _decline(engine: AsyncEngine, user_id: str, found: UUID) -> DeclineScheduleOut:
     """Turning down a card that was answered already changes nothing."""
     async with engine.begin() as conn:
         if await repository.find_schedule(conn, user_id, found) is None:
             raise NotFound(EXPIRED)
         await repository.decline_proposal(conn, user_id, found)
-    return DeclinedSchedule(declined=True)
+    return DeclineScheduleOut(declined=True)
 
 
 async def _confirm(
     engine: AsyncEngine, user_id: str, found: UUID, edits: ScheduleEdits
-) -> ConfirmedSchedule:
+) -> ConfirmScheduleOut:
     """Takes the proposal (`proposed` to `active`) and removes the schedule it replaces, all or
     none. Of two confirms of one proposal (a double click, a second tab) exactly one wins and the
     other is 409, even when the agent is full: the proposal is taken before the count (which then
@@ -242,11 +242,7 @@ async def _confirm(
         if proposal is None:
             raise NotFound(EXPIRED)
         if proposal.status != "proposed":
-            declined = proposal.status == "declined"
-            raise Conflict(
-                TURNED_DOWN if declined else ALREADY_CONFIRMED,
-                code="already_declined" if declined else "already_confirmed",
-            )
+            raise _answered(proposal)
         _rule_problem(rule, edits.timezone, str(found))
         if not await agents.hold_agent(conn, proposal.agent_id):
             raise NotFound(EXPIRED)
@@ -267,17 +263,27 @@ async def _confirm(
             },
         )
         if row is None:
-            raise Conflict(ALREADY_CONFIRMED, code="already_confirmed")
+            # somebody else answered first: say how
+            current = await repository.find_schedule(conn, user_id, found)
+            if current is None:
+                raise NotFound(EXPIRED)
+            raise _answered(current)
         if proposal.replaces_schedule_id is not None:
             await repository.delete_replaced(
                 conn, user_id, proposal.agent_id, proposal.replaces_schedule_id
             )
-        else:
-            active = await repository.count_active(conn, user_id, proposal.agent_id)
-            if active > MAX_SCHEDULES_PER_AGENT:
-                raise Validation(FULL_AGENT, code="limit_reached")
+        active = await repository.count_active(conn, user_id, proposal.agent_id)
+        if active > MAX_SCHEDULES_PER_AGENT:
+            raise Validation(FULL_AGENT, code="limit_reached")
         schedule = read_schedule(row)
-    return ConfirmedSchedule(schedule=schedule, next_run_at=next_run(schedule, utc_now()))
+    return ConfirmScheduleOut(schedule=schedule, next_run_at=next_run(schedule, utc_now()))
+
+
+def _answered(row: Row) -> Conflict:
+    """The 409 for a card that is not waiting any more: turned down, or confirmed."""
+    if row.status == "declined":
+        return Conflict(TURNED_DOWN, code="already_declined")
+    return Conflict(ALREADY_CONFIRMED, code="already_confirmed")
 
 
 def _offered(row: Row) -> RunPermissions:

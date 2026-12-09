@@ -858,7 +858,7 @@
         "title": "ConfirmSchedule",
         "type": "object"
       },
-      "ConfirmedSchedule": {
+      "ConfirmScheduleOut": {
         "properties": {
           "nextRunAt": {
             "anyOf": [
@@ -880,7 +880,7 @@
           "schedule",
           "nextRunAt"
         ],
-        "title": "ConfirmedSchedule",
+        "title": "ConfirmScheduleOut",
         "type": "object"
       },
       "ConnectCard": {
@@ -1243,6 +1243,20 @@
         "title": "DeclineSchedule",
         "type": "object"
       },
+      "DeclineScheduleOut": {
+        "properties": {
+          "declined": {
+            "const": true,
+            "title": "Declined",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "declined"
+        ],
+        "title": "DeclineScheduleOut",
+        "type": "object"
+      },
       "DeclinedOutcome": {
         "additionalProperties": true,
         "properties": {
@@ -1256,20 +1270,6 @@
           "status"
         ],
         "title": "DeclinedOutcome",
-        "type": "object"
-      },
-      "DeclinedSchedule": {
-        "properties": {
-          "declined": {
-            "const": true,
-            "title": "Declined",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "declined"
-        ],
-        "title": "DeclinedSchedule",
         "type": "object"
       },
       "DisableIn": {
@@ -3392,7 +3392,7 @@
         "type": "object"
       },
       "RunPermissions": {
-        "description": "`schedulePermissionsSchema` in lib/schedules/permissions.ts, which is what's stored in\n`permissions`: what each run may do with nobody watching. `browser` is one sentence on what it\nmay submit in the browser.",
+        "description": "What the form sends of what each run may do with nobody watching, held to today's limits.\n`browser` is one sentence on what it may submit in the browser. What comes back is read as it\nwas saved (`StoredPermissions`, the lenient model of the chat cards), so a row saved before a\nlimit existed stays visible and deletable.",
         "properties": {
           "actions": {
             "items": {
@@ -3773,7 +3773,7 @@
             "type": "string"
           },
           "permissions": {
-            "$ref": "#/components/schemas/RunPermissions"
+            "$ref": "#/components/schemas/SchedulePermissions"
           },
           "privateBrief": {
             "title": "Privatebrief",
@@ -3878,6 +3878,7 @@
       },
       "SchedulePermissions": {
         "additionalProperties": true,
+        "description": "Read as saved, with no limits, so an old card or schedule stays readable. It is also what\n`schedules.schemas.ScheduleOut` returns; the form's input is held to today's limits by\n`schedules.schemas.RunPermissions`.",
         "properties": {
           "actions": {
             "items": {
@@ -5209,7 +5210,7 @@
             "title": "Nextrunat"
           },
           "permissions": {
-            "$ref": "#/components/schemas/RunPermissions"
+            "$ref": "#/components/schemas/SchedulePermissions"
           },
           "rule": {
             "discriminator": {
@@ -10527,10 +10528,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/ConfirmedSchedule"
+                      "$ref": "#/components/schemas/ConfirmScheduleOut"
                     },
                     {
-                      "$ref": "#/components/schemas/DeclinedSchedule"
+                      "$ref": "#/components/schemas/DeclineScheduleOut"
                     }
                   ],
                   "title": "Response Answer Schedule V1 Schedules  Id  Confirm Post"

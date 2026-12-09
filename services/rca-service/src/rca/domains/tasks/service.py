@@ -12,6 +12,7 @@ from rca.api.deps import Runtime, get_engine
 from rca.core.auth import Principal
 from rca.core.errors import Conflict, LimitReached, NotFound
 from rca.core.ids import parse_uuid
+from rca.domains.agents import repository as agents
 from rca.domains.agents.schemas import AgentOut
 from rca.domains.agents.service import owned_agent
 from rca.domains.messages import repository as messages
@@ -25,6 +26,7 @@ from rca.domains.tasks.schemas import (
     TaskSummary,
     WidgetForRun,
 )
+from rca.domains.widgets import repository as widgets
 
 # Each active task holds a job slot and blocks the agent's one browser, so keep them few
 MAX_ACTIVE_TASKS = 3
@@ -126,6 +128,25 @@ async def claim(runtime: Runtime, principal: Principal, task_id: str) -> TaskFor
     return _for_run(bundle)
 
 
+async def _hold_what_the_finish_queues(
+    conn: AsyncConnection, task_id: UUID, outcome: Outcome
+) -> None:
+    """The first thing every ending does (`finish`, `end_dead_runs` and the dispatcher's give-up
+    all come through `settle`). A scheduled run that succeeds queues an update of the widget it
+    feeds, and that takes the agent (`FOR KEY SHARE`), then the widget row (`FOR UPDATE`), and
+    only then the task: the one lock order of `repository.claim_widget_update`. So they are taken
+    here, before the task row is touched, from an unlocked read of what the run feeds; the claim
+    later re-reads the widget under the lock. Anything else locks nothing extra."""
+    if outcome.error is not None:
+        return
+    run = await repository.active_schedule_run(conn, task_id)
+    if run is None:
+        return
+    widget = await repository.linked_widget(conn, run.user_id, run.schedule_id)
+    if widget is not None and await agents.hold_agent(conn, widget.agent_id):
+        await widgets.lock_widget(conn, widget.user_id, widget.id)
+
+
 async def settle(
     conn: AsyncConnection,
     task_id: UUID,
@@ -139,6 +160,7 @@ async def settle(
     schedule task joins the conversation, a failed widget update marks the widget (`sync_error`,
     or the usual text), a schedule's success queues an update of the widget it feeds. None when
     the task had already ended, and then nothing else happens."""
+    await _hold_what_the_finish_queues(conn, task_id, outcome)
     row = await repository.finish_task(conn, task_id, outcome, user_id=user_id)
     if row is None:
         return None

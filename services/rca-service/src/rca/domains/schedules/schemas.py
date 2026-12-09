@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import Field, StrictBool, StrictInt, StringConstraints
 
 from rca.core.app_model import AppModel
+from rca.domains.messages.schemas_cards import SchedulePermissions as StoredPermissions
 
 MAX_TIMES_PER_DAY = 4
 # Every month has these days, so a monthly run never silently skips one
@@ -72,9 +73,10 @@ class PermittedAction(AppModel):
 
 
 class RunPermissions(AppModel):
-    """`schedulePermissionsSchema` in lib/schedules/permissions.ts, which is what's stored in
-    `permissions`: what each run may do with nobody watching. `browser` is one sentence on what it
-    may submit in the browser."""
+    """What the form sends of what each run may do with nobody watching, held to today's limits.
+    `browser` is one sentence on what it may submit in the browser. What comes back is read as it
+    was saved (`StoredPermissions`, the lenient model of the chat cards), so a row saved before a
+    limit existed stays visible and deletable."""
 
     actions: Annotated[list[PermittedAction], Field(max_length=MAX_ACTIONS)]
     browser: Annotated[str, StringConstraints(max_length=300)] | None
@@ -156,19 +158,19 @@ class ScheduleOut(AppModel):
     timezone: str
     use_browser: bool
     private_brief: bool
-    permissions: RunPermissions
+    permissions: StoredPermissions
     widget_id: UUID | None
     replaces_schedule_id: UUID | None
     due_since: datetime
     created_at: datetime
 
 
-class ConfirmedSchedule(AppModel):
+class ConfirmScheduleOut(AppModel):
     schedule: ScheduleOut
     next_run_at: datetime | None
 
 
-class DeclinedSchedule(AppModel):
+class DeclineScheduleOut(AppModel):
     declined: Literal[True]
 
 
@@ -193,7 +195,7 @@ class WidgetScheduleView(AppModel):
 class TaskScheduleView(WidgetScheduleView):
     brief: str
     use_browser: bool
-    permissions: RunPermissions
+    permissions: StoredPermissions
     widget_id: UUID | None
     widget_title: str | None
     finished: bool
