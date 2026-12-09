@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from rca.core.db import create_engine
 from rca.db.app_tables import users
+from rca.domains.agents import repository as agents_repository
 from rca.domains.auth import repository as auth
 from rca.domains.dashboards import repository as dashboards_repository
 from rca.domains.users import repository as users_repository
@@ -54,12 +55,31 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "users.promote_to_admin": lambda c: users_repository.promote_to_admin(c, "u1", "x"),
     "users.delete_user": lambda c: users_repository.delete_user(c, "u1"),
     "users.browsers_of": lambda c: users_repository.browsers_of(c, "u1"),
+    "agents.list_agents": lambda c: agents_repository.list_agents(c, "u1"),
+    "agents.find_agent": lambda c: agents_repository.find_agent(c, "u1", UUID(int=1)),
+    "agents.insert_agent": lambda c: _insert_agent(c),
+    "agents.update_agent": lambda c: agents_repository.update_agent(
+        c, "u1", UUID(int=1), {"name": "N", "instructions": None}
+    ),
+    "agents.delete_agent": lambda c: agents_repository.delete_agent(c, "u1", UUID(int=1)),
     "dashboards.list_dashboards": lambda c: dashboards_repository.list_dashboards(c, "u1"),
     "dashboards.insert_dashboard": lambda c: _insert_dashboard(c),
     "dashboards.set_appearance": lambda c: dashboards_repository.set_appearance(
         c, "u1", UUID(int=1), {"pattern": "dots"}
     ),
 }
+
+
+async def _insert_agent(conn: AsyncConnection) -> None:
+    """The agent needs an owner: a throwaway user, rolled back with the rest."""
+    await conn.execute(
+        insert(users).values(
+            id="smoke-agent-owner", name="S", email="sa@example.com", password_hash="x"
+        )
+    )
+    await agents_repository.insert_agent(
+        conn, "smoke-agent-owner", name="N", avatar="bot", color="blue", instructions=None
+    )
 
 
 async def _insert_dashboard(conn: AsyncConnection) -> None:

@@ -40,6 +40,15 @@ def test_creating_a_dashboard_documents_its_name_errors_and_publishes_the_form_l
     )
 
 
+def test_creating_an_agent_documents_its_errors_and_publishes_the_form_limits():
+    spec = build_openapi()
+    assert "400" in spec["paths"]["/v1/agents"]["post"]["responses"]
+    assert "404" in spec["paths"]["/v1/agents/{id}"]["delete"]["responses"]
+    properties = spec["components"]["schemas"]["CreateAgentIn"]["properties"]
+    assert properties["name"]["maxLength"] == 40
+    assert properties["instructions"]["anyOf"][0]["maxLength"] == 4000
+
+
 def test_contract_lists_every_v1_route_with_bearer_security():
     spec = build_openapi()
     assert set(spec["paths"]) == {
@@ -58,6 +67,8 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/users/{id}/enable",
         "/v1/dashboards",
         "/v1/dashboards/{id}/appearance",
+        "/v1/agents",
+        "/v1/agents/{id}",
         "/v1/meta",
         "/v1/assets",
         "/v1/assets/{stacker}",

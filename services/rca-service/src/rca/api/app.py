@@ -29,6 +29,7 @@ from rca.core.models import BusMessage, StackerState
 from rca.core.settings import Settings, get_settings
 from rca.core.template import Scope, StackerTemplate, load_template
 from rca.detect.state import StateTracker
+from rca.domains.agents import router as agents_router
 from rca.domains.auth import router as auth_router
 from rca.domains.auth.service import AuthPrincipalSource
 from rca.domains.dashboards import router as dashboards_router
@@ -150,6 +151,7 @@ def create_app(
     app.include_router(auth_router.router, prefix="/v1")
     app.include_router(users_router.router, prefix="/v1")
     app.include_router(dashboards_router.router, prefix="/v1")
+    app.include_router(agents_router.router, prefix="/v1")
     if twin:
         app.include_router(stream.router, prefix="/v1")
         for router in (meta, assets, tags, series, alarms, stops, incidents, anomalies):

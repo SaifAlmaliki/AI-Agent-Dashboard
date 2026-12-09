@@ -10,7 +10,7 @@ from rca.core.permissions import Permission
 
 PUBLIC_PATHS = {"/v1/health", "/v1/ready", "/v1/auth/sign-in", "/v1/auth/setup-status"}
 # (method, path) of every route that lets a background run in; each task that adds one extends it
-RUN_ALLOWED: set[tuple[str, str]] = set()
+RUN_ALLOWED: set[tuple[str, str]] = {("GET", "/v1/agents/{id}")}
 # The Phase-2 plant routers, until Task 17 folds them into the domain layout
 PLANT_PREFIXES = (
     "/v1/meta",
