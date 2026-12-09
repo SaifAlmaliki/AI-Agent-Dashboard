@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+import structlog.testing
 from sqlalchemy import insert, text
 from tests.helpers import assert_not_found_for_bad_ids
 
@@ -337,6 +338,53 @@ async def test_a_card_saved_before_expiry_dates_expires_thirty_minutes_after_its
     assert fresh["cards"][0]["approval"]["token"] == "sealed-token"
     context = (await api_client.get(f"/v1/agents/{agent_id}/model-context", headers=headers)).json()
     assert len(context["messages"]) == 2  # the model-context read tolerates them too
+
+
+async def test_unreadable_stored_cards_do_not_break_history(api_client, api_engine, user):
+    """Reading is tolerant per card (writes stay strict): the page hands an unreadable card on
+    as it was stored, the model-context leaves it out, and the good cards beside it still work."""
+    me, headers = user
+    agent_id = await seed_agent(api_engine, me)
+    expired_id = str(uuid4())
+    unknown_kind = {"kind": "poll", "title": "x"}
+    missing_key = {"kind": "widget_offer", "title": "Weather"}  # no `reason`
+    approval_not_an_object = {"kind": "approval", "approval": "oops"}
+    no_proposal_id = {"kind": "widget_designs", "proposal": {"title": "no id"}}
+    not_even_a_dict = "stray"
+    bad_expiry = approval(str(uuid4()), "tomorrow")  # stored before the format was checked
+    good_cards = [
+        approval(expired_id, LONG_AGO),
+        {"kind": "widget_offer", "title": "W", "reason": "r"},
+    ]
+    async with api_engine.begin() as conn:
+        for cards in (
+            [unknown_kind, good_cards[0], missing_key, good_cards[1]],
+            [approval_not_an_object, no_proposal_id, not_even_a_dict, bad_expiry],
+        ):
+            await conn.execute(
+                insert(agent_messages).values(
+                    user_id=me["id"], agent_id=agent_id, role="agent", content="r", cards=cards
+                )
+            )
+
+    with structlog.testing.capture_logs() as logs:
+        first, second = (await page(api_client, headers, agent_id))["messages"]
+    assert first["cards"][0] == unknown_kind  # as stored, for the UI to draw what it can
+    assert first["cards"][1]["outcome"] == {"status": "expired"}  # the good ones still work
+    assert first["cards"][1]["approval"]["token"] == ""
+    assert first["cards"][2] == missing_key
+    assert first["cards"][3] == good_cards[1]
+    # a stray non-object has nothing to draw, so it is left out
+    assert second["cards"] == [approval_not_an_object, no_proposal_id, bad_expiry]
+    warnings = [entry for entry in logs if entry["event"] == "unreadable_card"]
+    assert len(warnings) == 2 and all(
+        set(entry) == {"event", "log_level", "message_id"} for entry in warnings
+    )
+
+    r = await api_client.get(f"/v1/agents/{agent_id}/model-context", headers=headers)
+    assert r.status_code == 200
+    kept = [message["cards"] for message in r.json()["messages"]]
+    assert kept == [[], good_cards]  # newest first; unreadable cards are left out
 
 
 def proposal(proposal_id: str, **over) -> dict:

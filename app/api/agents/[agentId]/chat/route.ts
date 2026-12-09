@@ -49,17 +49,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ age
   const names = prepared.files.length > 0 ? prepared.files.map((file) => file.name) : attachments;
   const signal = request.signal;
 
-  const context = await tryApi(async () => {
+  const loaded = await tryApi(async () => {
     await saveUserMessage(auth, agent.id, { content, attachments: names, display });
-    return getModelContext(auth, agent.id);
+    const context = await getModelContext(auth, agent.id);
+    return { history: buildModelHistory(context.messages), priorPrivateData: context.priorPrivateData };
+  }).catch((err) => {
+    // Not an answer from rca-api: whatever went wrong while reading the history is the same failure to the user.
+    console.error("Couldn't build the chat history", err);
+    return { ok: false as const, status: 500, message: SAVE_FAILED };
   });
-  if (!context.ok) {
-    console.error("Couldn't save a chat message", context.status, context.message);
-    const unreachable = context.status === 503;
-    return Response.json({ error: unreachable ? context.message : SAVE_FAILED }, { status: unreachable ? 503 : 500 });
+  if (!loaded.ok) {
+    console.error("Couldn't save a chat message", loaded.status, loaded.message);
+    const unreachable = loaded.status === 503;
+    return Response.json({ error: unreachable ? loaded.message : SAVE_FAILED }, { status: unreachable ? 503 : 500 });
   }
-  const history = buildModelHistory(context.value.messages);
-  const { priorPrivateData } = context.value;
+  const { history, priorPrivateData } = loaded.value;
 
   const encoder = new TextEncoder();
 

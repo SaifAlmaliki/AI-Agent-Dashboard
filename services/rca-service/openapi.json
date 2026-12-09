@@ -1680,35 +1680,43 @@
           },
           "cards": {
             "items": {
-              "discriminator": {
-                "mapping": {
-                  "approval": "#/components/schemas/ApprovalCard",
-                  "connect": "#/components/schemas/ConnectCard",
-                  "result": "#/components/schemas/ResultChatCard",
-                  "schedule": "#/components/schemas/ScheduleCard",
-                  "widget_designs": "#/components/schemas/WidgetDesignsCard",
-                  "widget_offer": "#/components/schemas/WidgetOfferCard"
-                },
-                "propertyName": "kind"
-              },
-              "oneOf": [
+              "anyOf": [
                 {
-                  "$ref": "#/components/schemas/ConnectCard"
+                  "discriminator": {
+                    "mapping": {
+                      "approval": "#/components/schemas/ApprovalCard",
+                      "connect": "#/components/schemas/ConnectCard",
+                      "result": "#/components/schemas/ResultChatCard",
+                      "schedule": "#/components/schemas/ScheduleCard",
+                      "widget_designs": "#/components/schemas/WidgetDesignsCard",
+                      "widget_offer": "#/components/schemas/WidgetOfferCard"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConnectCard"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApprovalCard"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ResultChatCard"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WidgetOfferCard"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WidgetDesignsCard"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ScheduleCard"
+                    }
+                  ]
                 },
                 {
-                  "$ref": "#/components/schemas/ApprovalCard"
-                },
-                {
-                  "$ref": "#/components/schemas/ResultChatCard"
-                },
-                {
-                  "$ref": "#/components/schemas/WidgetOfferCard"
-                },
-                {
-                  "$ref": "#/components/schemas/WidgetDesignsCard"
-                },
-                {
-                  "$ref": "#/components/schemas/ScheduleCard"
+                  "additionalProperties": true,
+                  "type": "object"
                 }
               ]
             },

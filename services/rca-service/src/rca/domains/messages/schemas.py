@@ -1,7 +1,7 @@
 """A conversation with an agent: the page the chat draws, what the model is given, and the bodies
 that save messages and answer approval cards. The cards themselves are in `schemas_cards`."""
 
-from typing import Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -37,6 +37,10 @@ class SaveMessagesIn(AppModel):
     items: list[MessageIn] = Field(min_length=1, max_length=2)
 
 
+# A card that no longer fits `ChatCard` is handed on as it was stored, so the chat draws what it can
+PageCard = Annotated[ChatCard | dict[str, Any], Field(union_mode="left_to_right")]
+
+
 class MessageView(AppModel):
     id: UUID
     role: Role
@@ -45,7 +49,7 @@ class MessageView(AppModel):
     attachments: list[str]
     steps: list[str]
     logins: list[LoginRequest]
-    cards: list[ChatCard]
+    cards: list[PageCard]
     failed: bool
 
 

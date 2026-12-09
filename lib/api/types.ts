@@ -1330,7 +1330,9 @@ export interface components {
             /** Attachments */
             attachments: string[];
             /** Cards */
-            cards: (components["schemas"]["ConnectCard"] | components["schemas"]["ApprovalCard"] | components["schemas"]["ResultChatCard"] | components["schemas"]["WidgetOfferCard"] | components["schemas"]["WidgetDesignsCard"] | components["schemas"]["ScheduleCard"])[];
+            cards: ((components["schemas"]["ConnectCard"] | components["schemas"]["ApprovalCard"] | components["schemas"]["ResultChatCard"] | components["schemas"]["WidgetOfferCard"] | components["schemas"]["WidgetDesignsCard"] | components["schemas"]["ScheduleCard"]) | {
+                [key: string]: unknown;
+            })[];
             /** Content */
             content: string;
             /** Display */

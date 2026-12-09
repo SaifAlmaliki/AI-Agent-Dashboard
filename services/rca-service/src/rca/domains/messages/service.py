@@ -5,6 +5,8 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+import structlog
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -22,14 +24,18 @@ from rca.domains.messages.schemas import (
     ModelContext,
     ModelRow,
 )
+from rca.domains.messages.schemas_cards import ChatCard
 
 ALREADY_ANSWERED = "You've already answered this request."
 MISSING_APPROVAL = "This approval no longer exists."
 # How long the web app seals an approval for. Only cards saved before they carried `expiresAt`
-# fall back to it, counted from their message.
+# fall back to it, counted from their message. That is an upper bound: the token was sealed
+# while the reply was streaming, so a card was usually due a little before its message was saved.
 LEGACY_APPROVAL_LIFETIME = timedelta(minutes=30)
 
 Card = dict
+log = structlog.get_logger()
+_CARD = TypeAdapter(ChatCard)
 
 
 async def _owned_agent(conn: AsyncConnection, user_id: str, agent_id: str) -> UUID:
@@ -74,15 +80,49 @@ async def save_messages(
         await repository.insert_messages(conn, user_id, found, [_row(item) for item in items])
 
 
+def _part(card: object, key: str) -> dict | None:
+    """`card[key]` when both are objects. A saved card is read as it is stored, so anything may be
+    missing or malformed here."""
+    part = card.get(key) if isinstance(card, dict) else None
+    return part if isinstance(part, dict) else None
+
+
+def _part_id(card: object, kind: str, key: str, *, target: str | None = None) -> str | None:
+    """The id of the payload under `key` of a card of this kind (and target), or None."""
+    if not isinstance(card, dict) or card.get("kind") != kind:
+        return None
+    part = _part(card, key)
+    if part is None or not isinstance(part.get("id"), str):
+        return None
+    return part["id"] if target is None or part.get("target") == target else None
+
+
 def _cards_of(row: Row) -> list[Card]:
     """The saved cards, each approval with an expiry (a card saved without one expires
     `LEGACY_APPROVAL_LIFETIME` after its message)."""
-    cards = list(row.cards)
+    cards = list(row.cards) if isinstance(row.cards, list) else []
     for card in cards:
-        approval = card.get("approval") if card.get("kind") == "approval" else None
+        approval = _part(card, "approval") if _part_id(card, "approval", "approval") else None
         if approval is not None and "expiresAt" not in approval:
             approval["expiresAt"] = _iso(row.created_at + LEGACY_APPROVAL_LIFETIME)
     return cards
+
+
+def _readable(row: Row, cards: list[Card], *, keep_unreadable: bool) -> list:
+    """Each card as a `ChatCard` model. One that no longer fits is kept as stored (the page, so the
+    chat draws what it can) or left out (the model's history), with one warning per message."""
+    readable: list = []
+    unreadable = False
+    for card in cards:
+        try:
+            readable.append(_CARD.validate_python(card))
+        except ValidationError:
+            unreadable = True
+            if keep_unreadable and isinstance(card, dict):
+                readable.append(card)
+    if unreadable:
+        log.warning("unreadable_card", message_id=str(row.id))
+    return readable
 
 
 def _uuids(ids: Iterable[str]) -> list[UUID]:
@@ -90,11 +130,15 @@ def _uuids(ids: Iterable[str]) -> list[UUID]:
 
 
 def _ids_of(cards: Iterable[Card], kind: str, key: str, *, target: str | None = None) -> list[str]:
-    return [
-        card[key]["id"]
-        for card in cards
-        if card["kind"] == kind and (target is None or card[key]["target"] == target)
-    ]
+    found = (_part_id(card, kind, key, target=target) for card in cards)
+    return [card_id for card_id in found if card_id is not None]
+
+
+def _is_past(moment: object, now: datetime) -> bool:
+    try:
+        return isinstance(moment, str) and datetime.fromisoformat(moment) <= now
+    except (ValueError, TypeError):
+        return False
 
 
 async def _approval_outcomes(
@@ -108,20 +152,16 @@ async def _approval_outcomes(
     now = datetime.now(UTC)
     outcomes: dict[str, dict] = {}
     for card in cards:
-        if card["kind"] != "approval":
+        card_id = _part_id(card, "approval", "approval")
+        if card_id is None:
             continue
-        approval = card["approval"]
-        answer = answers.get(approval["id"])
+        answer = answers.get(card_id)
         if answer is not None and answer.decision == "declined":
-            outcomes[approval["id"]] = {"status": "declined"}
+            outcomes[card_id] = {"status": "declined"}
         elif answer is not None:
-            outcomes[approval["id"]] = {
-                "status": "approved",
-                "ok": answer.ok,
-                "message": answer.message,
-            }
-        elif datetime.fromisoformat(approval["expiresAt"]) <= now:
-            outcomes[approval["id"]] = {"status": "expired"}
+            outcomes[card_id] = {"status": "approved", "ok": answer.ok, "message": answer.message}
+        elif _is_past(card["approval"].get("expiresAt"), now):
+            outcomes[card_id] = {"status": "expired"}
     return outcomes
 
 
@@ -168,19 +208,18 @@ async def _schedule_outcomes(
 
 async def _with_outcomes(conn: AsyncConnection, user_id: str, cards: list[Card]) -> None:
     """Adds how each card ended, and takes the token off every approval that can no longer be
-    answered."""
+    answered. A card that is malformed is left as it is."""
     approvals = await _approval_outcomes(conn, user_id, cards)
     widgets = await _widget_outcomes(conn, user_id, cards)
     schedules = await _schedule_outcomes(conn, user_id, cards)
     for card in cards:
-        match card["kind"]:
-            case "approval" if card["approval"]["id"] in approvals:
-                card["approval"]["token"] = ""
-                card["outcome"] = approvals[card["approval"]["id"]]
-            case "widget_designs" if card["proposal"]["id"] in widgets:
-                card["outcome"] = widgets[card["proposal"]["id"]]
-            case "schedule" if card["proposal"]["id"] in schedules:
-                card["outcome"] = schedules[card["proposal"]["id"]]
+        if (card_id := _part_id(card, "approval", "approval")) in approvals:
+            card["approval"]["token"] = ""
+            card["outcome"] = approvals[card_id]
+        elif (card_id := _part_id(card, "widget_designs", "proposal")) in widgets:
+            card["outcome"] = widgets[card_id]
+        elif (card_id := _part_id(card, "schedule", "proposal")) in schedules:
+            card["outcome"] = schedules[card_id]
 
 
 async def message_page(
@@ -193,6 +232,10 @@ async def message_page(
         page = list(reversed(newest_first))
         cards = [_cards_of(row) for row in page]
         await _with_outcomes(conn, user_id, [card for row_cards in cards for card in row_cards])
+    shown = [
+        _readable(row, row_cards, keep_unreadable=True)
+        for row, row_cards in zip(page, cards, strict=True)
+    ]
     messages = [
         MessageView(
             id=row.id,
@@ -205,7 +248,7 @@ async def message_page(
             failed=row.failed,
             **({"display": row.display} if row.display is not None else {}),
         )
-        for row, row_cards in zip(page, cards, strict=True)
+        for row, row_cards in zip(page, shown, strict=True)
     ]
     return MessagePage(messages=messages, next_cursor=cursor)
 
@@ -222,7 +265,7 @@ async def model_context(engine: AsyncEngine, user_id: str, agent_id: str) -> Mod
                 content=row.content,
                 attachments=row.attachments,
                 logins=row.logins,
-                cards=_cards_of(row),
+                cards=_readable(row, _cards_of(row), keep_unreadable=False),
                 work_log=row.work_log,
                 failed=row.failed,
             )
@@ -241,6 +284,10 @@ async def clear_conversation(engine: AsyncEngine, user_id: str, agent_id: str) -
 async def claim_approval(
     engine: AsyncEngine, user_id: str, agent_id: str, card_id: str, decision: str
 ) -> None:
+    """Takes the one answer a card gets (409 when it already has one). Single use rests on the web
+    app opening the sealed token before it claims: that proves the card was issued for this user
+    and agent. The id is a random UUID that only the card's owner ever sees, so a claim can't
+    be made for a card that was never shown."""
     async with engine.begin() as conn:
         found = await _owned_agent(conn, user_id, agent_id)
         card = parse_uuid(card_id)
