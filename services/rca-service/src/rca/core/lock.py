@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 DETECT_LOCK_KEY = 0x52434144
 JOBS_LOCK_KEY = 0x4A4F4253
+# Held per transaction while rca-jobs / rca-api pick and mark queued tasks
+JOBS_DISPATCH_KEY = 0x4A4F4244
 LOCK_BUSY_MESSAGE = "stop rca-detect first (docker compose stop rca-detect)"
 
 log = structlog.get_logger()

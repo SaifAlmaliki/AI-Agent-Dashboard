@@ -13,6 +13,10 @@ from rca.domains.jobs.dispatcher import dispatcher_for
 from rca.domains.jobs.service import JobsService
 from rca.workers.runtime import Sleep, run_main, run_until_signalled
 
+# A tick may take this many poll intervals; one that hangs (a database that stopped answering) is
+# cut off, logged, and the next interval tries again
+TICK_TIMEOUT_POLLS = 4
+
 log = structlog.get_logger()
 
 
@@ -28,28 +32,39 @@ class JobsWorker:
         self._lock = lock
         self._poll_s = poll_s
         self._sleep = sleep
+        self.tick_timeout_s = poll_s * TICK_TIMEOUT_POLLS
 
     async def run(self) -> None:
-        """Waits for the lock (another rca-jobs holds it), then ticks until cancelled. A tick that
-        fails is logged and tried again at the next interval; a lost lock ends the worker, so the
-        container restarts and waits its turn again."""
-        waiting = False
-        while not await self._lock.acquire():
-            if not waiting:
-                waiting = True
-                log.info("jobs_lock_busy", message="another rca-jobs holds the lock; waiting")
-            await self._sleep(self._poll_s)
+        """Waits for the lock (another rca-jobs holds it, or the database does not answer yet),
+        then ticks until cancelled. A tick that fails or hangs is logged and tried again at the
+        next interval; a lost lock ends the worker, so the container restarts and waits again."""
+        await self._wait_for_lock()
         log.info("jobs_started", poll_s=self._poll_s)
         try:
             while True:
                 await self._lock.check()
                 try:
-                    await self._jobs.tick()
+                    async with asyncio.timeout(self.tick_timeout_s):
+                        await self._jobs.tick()
                 except Exception as exc:
                     log.error("jobs_tick_failed", error=repr(exc))
                 await self._sleep(self._poll_s)
         finally:
             await self._lock.release()
+
+    async def _wait_for_lock(self) -> None:
+        busy_said = False
+        while True:
+            try:
+                if await self._lock.acquire():
+                    return
+            except Exception as exc:
+                log.error("jobs_lock_failed", error=repr(exc))
+            else:
+                if not busy_said:
+                    busy_said = True
+                    log.info("jobs_lock_busy", message="another rca-jobs holds the lock; waiting")
+            await self._sleep(self._poll_s)
 
 
 async def _run(settings: Settings) -> int:

@@ -390,6 +390,23 @@ async def test_claim_of_a_task_whose_widget_was_deleted_has_no_widget(
     assert r.json()["task"]["source"] == "widget" and r.json()["task"]["widgetId"] is None
 
 
+async def test_a_claim_whose_run_cannot_be_built_rolls_back(
+    api_client, api_engine, user, agent, monkeypatch
+):
+    """The agent vanishing after the claim must not leave a task `running` with no run."""
+    me, _ = user
+    task = await seed_task(api_engine, me["id"], agent)
+
+    async def gone(_conn, _task_id):
+        return None
+
+    monkeypatch.setattr(repository, "task_for_run", gone)
+    r = await api_client.post(f"/v1/tasks/{task}/claim", headers=run_headers(me["id"], agent, task))
+
+    assert (r.status_code, r.json()["code"]) == (404, "not_found")
+    assert (await task_row(api_engine, task))["status"] == "queued"
+
+
 async def test_claim_scoped_to_run_token_task(api_client, api_engine, user, agent, make_user):
     me, session = user
     stranger = await make_user()

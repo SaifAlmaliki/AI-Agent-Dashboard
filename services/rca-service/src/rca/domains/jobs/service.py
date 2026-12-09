@@ -105,9 +105,10 @@ class JobsService:
         how many. `now` defaults to the database clock.
 
         One transaction, under the dispatch lock: tasks of disabled owners and tasks sent three
-        times without being taken are ended, then the free slots are filled oldest first and each
-        pick is marked as sent. Sending comes after the commit, so a task is never sent before it
-        is marked, and the web app never claims a row this transaction still holds."""
+        times without being taken are ended, then the free slots (those not held by a running task
+        or by one sent in the last minute) are filled oldest first and each pick is marked as sent.
+        Sending comes after the commit, so a task is never sent before it is marked, and the web
+        app never claims a row this transaction still holds."""
         settings = self._settings
         async with self._engine.begin() as conn:
             await repository.lock_dispatch(conn)
@@ -116,7 +117,7 @@ class JobsService:
                 conn, await repository.queued_for_disabled_owners(conn), DISABLED_OWNER
             )
             await tasks.fail_queued(conn, await repository.exhausted_queued(conn, now), UNREACHED)
-            free = settings.JOBS_MAX_RUNNING - await repository.count_running(conn)
+            free = settings.JOBS_MAX_RUNNING - await repository.count_occupied_slots(conn, now)
             ready = await repository.queued_ready(conn, now, free) if free > 0 else []
             marked = [
                 row

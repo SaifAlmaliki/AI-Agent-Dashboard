@@ -11,6 +11,7 @@ from sqlalchemy import Row, and_, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from rca.core.lock import JOBS_DISPATCH_KEY
 from rca.db.app_tables import agent_schedules, agent_tasks, users, widgets
 from rca.domains.agents import repository as agents
 
@@ -18,8 +19,6 @@ ACTIVE = ("queued", "running")
 # A task still queued this long after it was handed to the dispatcher was not taken: send it again
 REDISPATCH_AFTER = timedelta(seconds=60)
 MAX_DISPATCH_ATTEMPTS = 3
-# Held while the dispatcher picks and marks tasks, so two of them never pick the same ones
-JOBS_DISPATCH_KEY = 0x4A4F4244
 
 _TASK_COLUMNS = tuple(agent_tasks.c)
 _SUMMARY_COLUMNS = (
@@ -300,9 +299,21 @@ async def dead_running_tasks(conn: AsyncConnection, cutoff: datetime) -> list[Ro
     return list(result.all())
 
 
-async def count_running(conn: AsyncConnection) -> int:
+async def count_occupied_slots(conn: AsyncConnection, now: datetime) -> int:
+    """The runs that hold a concurrency slot: the running ones, and the queued ones sent less than
+    `REDISPATCH_AFTER` ago (the web app has not claimed them yet, but has them)."""
     result = await conn.execute(
-        select(func.count()).select_from(agent_tasks).where(agent_tasks.c.status == "running")
+        select(func.count())
+        .select_from(agent_tasks)
+        .where(
+            or_(
+                agent_tasks.c.status == "running",
+                and_(
+                    agent_tasks.c.status == "queued",
+                    agent_tasks.c.dispatched_at >= now - REDISPATCH_AFTER,
+                ),
+            )
+        )
     )
     return result.scalar_one()
 

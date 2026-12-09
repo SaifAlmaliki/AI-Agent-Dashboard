@@ -149,7 +149,7 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "tasks.claim_schedule_run": lambda c: _claim_schedule_run(c),
     "tasks.task_for_run": lambda c: tasks_repository.task_for_run(c, UUID(int=1)),
     "tasks.dead_running_tasks": lambda c: tasks_repository.dead_running_tasks(c, _START),
-    "tasks.count_running": lambda c: tasks_repository.count_running(c),
+    "tasks.count_occupied_slots": lambda c: tasks_repository.count_occupied_slots(c, _START),
     "tasks.queued_for_disabled_owners": lambda c: tasks_repository.queued_for_disabled_owners(c),
     "tasks.exhausted_queued": lambda c: tasks_repository.exhausted_queued(c, _START),
     "tasks.queued_ready": lambda c: tasks_repository.queued_ready(c, _START, 3),

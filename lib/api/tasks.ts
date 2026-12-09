@@ -26,18 +26,33 @@ export async function startTask(auth: ApiAuth, agentId: string, title: string, p
 export const claimTask = (auth: ApiAuth, taskId: string) => api(auth, "post", "/v1/tasks/{id}/claim", { params: { id: taskId } });
 
 /**
- * Reports how the run ended; rca-api records it and adds it to the conversation. Only the first call for a task does anything.
- * Never throws: when it can't be saved the sweeper ends the task, with a message, once it is past its time.
+ * How long finishTask waits before each retry: 31 s in all. A run aborts 10 s before its time is up, and the sweeper ends
+ * it a minute after, so a retry that lands still beats the sweeper, and the run token (valid 120 s past the run) still works.
  */
-export async function finishTask(auth: ApiAuth, taskId: string, outcome: TaskOutcome, details: FinishDetails = {}): Promise<void> {
-  const result = await api(auth, "post", "/v1/tasks/{id}/finish", {
-    params: { id: taskId },
-    body: {
-      ...("result" in outcome ? { result: outcome.result } : { error: outcome.error }),
-      usedBrowser: details.usedBrowser ?? false,
-      touchedPrivateData: details.touchedPrivateData ?? false,
-      actionsTaken: details.actionsTaken ?? [],
-    },
-  });
-  if (!result.ok) console.error("Couldn't report how a task ended", { taskId, status: result.status, code: result.code });
+export const FINISH_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Reports how the run ended; rca-api records it and adds it to the conversation. Only the first call for a task does
+ * anything, so repeating it after a lost answer is safe. A server error or an unreachable rca-api is retried after
+ * `FINISH_RETRY_DELAYS_MS`; a refusal (4xx) never is. Never throws: when it still can't be saved, it says so in the log
+ * and the sweeper ends the task, with a message, once it is past its time. `sleep` is only for tests.
+ */
+export async function finishTask(auth: ApiAuth, taskId: string, outcome: TaskOutcome, details: FinishDetails = {}, sleep = wait): Promise<void> {
+  const body = {
+    ...("result" in outcome ? { result: outcome.result } : { error: outcome.error }),
+    usedBrowser: details.usedBrowser ?? false,
+    touchedPrivateData: details.touchedPrivateData ?? false,
+    actionsTaken: details.actionsTaken ?? [],
+  };
+  for (let retry = 0; ; retry++) {
+    const result = await api(auth, "post", "/v1/tasks/{id}/finish", { params: { id: taskId }, body });
+    if (result.ok) return;
+    if (result.status < 500 || retry === FINISH_RETRY_DELAYS_MS.length) {
+      console.error("Couldn't report how a task ended", { taskId, outcome: "result" in outcome ? "result" : "error", status: result.status, code: result.code });
+      return;
+    }
+    await sleep(FINISH_RETRY_DELAYS_MS[retry]);
+  }
 }

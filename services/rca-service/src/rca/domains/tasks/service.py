@@ -120,8 +120,9 @@ async def claim(runtime: Runtime, principal: Principal, task_id: str) -> TaskFor
                 raise NotFound(MISSING_TASK)
             raise Conflict(ALREADY_CLAIMED, code="already_claimed")
         bundle = await repository.task_for_run(conn, found)
-    if bundle is None:
-        raise NotFound(MISSING_TASK)
+        if bundle is None:
+            # the agent went after the claim: undo it, so no task is left running without a run
+            raise NotFound(MISSING_TASK)
     return _for_run(bundle)
 
 

@@ -1,6 +1,18 @@
 import pytest
 
-from rca.core.lock import DETECT_LOCK_KEY, InMemoryWriterLock, LockLost, WriterLock
+from rca.core.lock import (
+    DETECT_LOCK_KEY,
+    JOBS_DISPATCH_KEY,
+    JOBS_LOCK_KEY,
+    InMemoryWriterLock,
+    LockLost,
+    WriterLock,
+)
+
+
+def test_every_advisory_lock_key_is_distinct():
+    keys = [DETECT_LOCK_KEY, JOBS_LOCK_KEY, JOBS_DISPATCH_KEY]
+    assert len(set(keys)) == len(keys)
 
 
 class FakeResult:

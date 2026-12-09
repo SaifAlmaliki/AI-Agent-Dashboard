@@ -114,6 +114,32 @@ async def test_dispatch_respects_cap(api_engine, user, agent):
     assert recorder.ids == queued[:3]
 
 
+async def test_dispatched_but_unclaimed_tasks_keep_their_slots_for_a_minute(
+    api_engine, user, agent
+):
+    for n in range(5):
+        await seed_task(
+            api_engine,
+            user["id"],
+            agent,
+            title=f"t{n}",
+            created_at=hours_ago(2) + timedelta(minutes=n),
+        )
+    recorder = Recorder()
+    jobs = service(api_engine, recorder, JOBS_MAX_RUNNING=3)
+    t0 = await database_now(api_engine)
+
+    assert await jobs.dispatch_ready(now=t0) == 3
+    # nobody claimed them (the web app is slow or down): the three still occupy the three slots
+    assert await jobs.dispatch_ready(now=t0) == 0
+    assert await jobs.dispatch_ready(now=t0 + timedelta(seconds=30)) == 0
+    assert len(recorder.sent) == 3
+
+    # a minute on they are sent again, and the other two still wait
+    assert await jobs.dispatch_ready(now=t0 + timedelta(seconds=61)) == 3
+    assert len(set(recorder.ids)) == 3
+
+
 async def test_redispatch_after_60s_then_fail_after_3(api_engine, user, agent):
     task = await seed_task(api_engine, user["id"], agent)
     recorder = Recorder(answer=False)
@@ -416,9 +442,17 @@ async def test_kick_dispatches_in_the_background_and_never_raises(api_engine, us
         async def dispatch(self, task_id: str, run_token: str) -> bool:
             raise RuntimeError("down")
 
-    await seed_task(api_engine, user["id"], agent)
-    service(api_engine, Broken()).kick()
-    await asyncio.sleep(0.3)
+    broken_task = await seed_task(api_engine, user["id"], agent)
+    with capture_logs() as logs:
+        service(api_engine, Broken()).kick()
+        for _ in range(100):
+            if any(e["event"] == "dispatch_failed" for e in logs):
+                break
+            await asyncio.sleep(0.05)
+    failures = [e for e in logs if e["event"] == "dispatch_failed"]
+    assert [e["task_id"] for e in failures] == [broken_task]
+    row = await task_row(api_engine, broken_task)
+    assert (row["status"], row["dispatch_attempts"]) == ("queued", 1)
 
 
 def test_kick_outside_an_event_loop_is_harmless():
@@ -484,6 +518,59 @@ async def test_a_lost_lock_ends_the_worker():
     with pytest.raises(LockLost):
         await JobsWorker(jobs, lock, 15, sleep=sleep).run()
     assert jobs.ticks == 1 and lock.held is False
+
+
+class FlakyLock(InMemoryWriterLock):
+    """Fails to ask the database for the lock `failures` times, like a database that is starting."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__()
+        self.failures = failures
+        self.attempts = 0
+
+    async def acquire(self) -> bool:
+        self.attempts += 1
+        if self.attempts <= self.failures:
+            raise ConnectionError("db starting")
+        return await super().acquire()
+
+
+async def test_a_failing_lock_attempt_is_like_a_busy_lock_and_is_retried():
+    jobs = CountingJobs()
+    lock = FlakyLock(failures=2)
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        if jobs.ticks >= 1:
+            raise Stop
+
+    with capture_logs() as logs, pytest.raises(Stop):
+        await JobsWorker(jobs, lock, 15, sleep=sleep).run()
+
+    assert lock.attempts == 3 and jobs.ticks == 1 and slept[:2] == [15, 15]
+    failed = [e for e in logs if e["event"] == "jobs_lock_failed"]
+    assert len(failed) == 2 and "ConnectionError" in failed[0]["error"]
+
+
+async def test_a_tick_that_hangs_is_cut_off_logged_and_the_next_one_runs():
+    ticks = 0
+
+    class Hanging:
+        async def tick(self) -> None:
+            nonlocal ticks
+            ticks += 1
+            if ticks == 1:
+                await asyncio.Event().wait()
+
+    worker = JobsWorker(Hanging(), InMemoryWriterLock(), 0.01, sleep=stopping_after(3))
+    assert worker.tick_timeout_s == pytest.approx(0.01 * 4)
+    with capture_logs() as logs, pytest.raises(Stop):
+        await worker.run()
+
+    assert ticks == 3
+    errors = [e for e in logs if e["event"] == "jobs_tick_failed"]
+    assert len(errors) == 1 and "TimeoutError" in errors[0]["error"]
 
 
 async def test_two_workers_one_lock(api_engine):
