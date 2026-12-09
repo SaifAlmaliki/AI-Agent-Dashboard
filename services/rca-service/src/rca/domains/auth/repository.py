@@ -137,13 +137,6 @@ async def has_active_admin(conn: AsyncConnection) -> bool:
     return result.first() is not None
 
 
-async def is_user_active(conn: AsyncConnection, user_id: str) -> bool:
-    result = await conn.execute(
-        select(users.c.id).where(users.c.id == user_id, users.c.disabled_at.is_(None))
-    )
-    return result.first() is not None
-
-
 async def user_principal_row(conn: AsyncConnection, user_id: str) -> Row | None:
     """What a principal is made of, for an active user (None for a disabled or unknown one)."""
     result = await conn.execute(

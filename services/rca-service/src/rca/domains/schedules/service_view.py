@@ -26,7 +26,7 @@ ACTIVE_TASKS = ("queued", "running")
 
 
 def task_duration(start: datetime, end: datetime) -> str:
-    """`taskDuration` in lib/widgets/format.ts: `45s`, `3m 07s`."""
+    """How long a run took, as the panel shows it: `45s`, `3m 07s`."""
     seconds = max(0, int((end - start).total_seconds() + 0.5))
     return f"{seconds}s" if seconds < 60 else f"{seconds // 60}m {seconds % 60:02d}s"
 

@@ -66,10 +66,6 @@ class LimitReached(DomainError):
     status, code = 409, "limit_reached"
 
 
-class Gone(DomainError):
-    status, code = 410, "gone"
-
-
 class Locked(DomainError):
     status, code = 423, "locked"
 

@@ -43,7 +43,6 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "auth.revoke_sessions": lambda c: auth.revoke_sessions(c, "u1", "hash"),
     "auth.password_hash": lambda c: auth.password_hash(c, "u1"),
     "auth.set_password": lambda c: auth.set_password(c, "u1", "x", must_change=False),
-    "auth.is_user_active": lambda c: auth.is_user_active(c, "u1"),
     "auth.user_principal_row": lambda c: auth.user_principal_row(c, "u1"),
     "auth.has_active_admin": lambda c: auth.has_active_admin(c),
     "users.list_users": lambda c: users_repository.list_users(c),

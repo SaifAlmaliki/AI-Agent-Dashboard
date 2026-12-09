@@ -310,12 +310,10 @@ async def test_run_token_for_disabled_user_is_401(api_client, make_user):
         assert (await api_client.get("/t/run", headers=bearer(token))).status_code == 401
 
 
-async def test_repository_tells_active_from_disabled_users(api_engine, make_user):
+async def test_repository_gives_a_principal_row_only_for_active_users(api_engine, make_user):
     active, gone = await make_user(), await make_user(disabled=True)
     async with api_engine.connect() as conn:
-        assert await repository.is_user_active(conn, active["id"]) is True
-        assert await repository.is_user_active(conn, gone["id"]) is False
-        assert await repository.is_user_active(conn, "no-such-user") is False
+        assert await repository.user_principal_row(conn, "no-such-user") is None
         assert (await repository.user_principal_row(conn, active["id"])).email == active["email"]
         assert await repository.user_principal_row(conn, gone["id"]) is None
 
