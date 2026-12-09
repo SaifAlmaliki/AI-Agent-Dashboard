@@ -26,8 +26,10 @@ export async function startTask(auth: ApiAuth, agentId: string, title: string, p
 export const claimTask = (auth: ApiAuth, taskId: string) => api(auth, "post", "/v1/tasks/{id}/claim", { params: { id: taskId } });
 
 /**
- * How long finishTask waits before each retry: 31 s in all. A run aborts 10 s before its time is up, and the sweeper ends
- * it a minute after, so a retry that lands still beats the sweeper, and the run token (valid 120 s past the run) still works.
+ * How long finishTask waits before each retry: 31 s in all, 91 s at the very worst with the 10-s limit of each of the six
+ * calls. A run aborts 10 s before its time is up and the sweeper ends the task a minute after that, so a retry lands first
+ * unless rca-api is slow all the way through; then the sweeper ends the task with a message and the late report finds the task ended.
+ * The run token (valid 120 s past the run) still works for every retry.
  */
 export const FINISH_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
 

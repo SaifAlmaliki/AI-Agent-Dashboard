@@ -1,5 +1,6 @@
 import { Composio } from "@composio/core";
 import { APP_SLUGS, type AppConnection, type AppConnectionStatus } from "@/lib/apps/catalog";
+import { maskSecrets } from "@/lib/apps/mask";
 
 /** A failure whose message is written for the end user. Composio's own error text never reaches them. */
 export class AppsError extends Error {}
@@ -28,8 +29,8 @@ export function getComposio(): Composio {
 }
 
 export function logAppsFailure(what: string, err: unknown) {
-  // The message says what went wrong; Composio errors can quote a key, so keys are masked and the text is cut.
-  const message = err instanceof Error ? err.message.replace(/\b(?:ak|ck)_[\w-]+/g, "[key]").slice(0, 300) : undefined;
+  // The message says what went wrong; Composio errors can quote a key or a header, so secrets are masked and the text is cut.
+  const message = err instanceof Error ? maskSecrets(err.message).slice(0, 300) : undefined;
   console.error(what, { name: err instanceof Error ? err.name : typeof err, status: (err as { status?: unknown })?.status, message });
 }
 
