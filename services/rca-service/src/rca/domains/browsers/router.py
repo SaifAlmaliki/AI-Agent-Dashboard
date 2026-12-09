@@ -64,8 +64,8 @@ async def take_lease(id: str, body: LeaseIn, caller: OwnerOrRun, engine: EngineD
 async def confirm_lease(
     id: str, body: ConfirmLeaseIn, caller: OwnerOrRun, engine: EngineDep
 ) -> Response:
-    """The session was created: it takes the place of `starting`. The caller must then release
-    the session it created."""
+    """The session was created: it takes the place of `starting`. On 409 lease_lost the caller must
+    release the session it created."""
     await service.confirm_lease(engine, caller, id, body)
     return Response(status_code=204)
 

@@ -8411,7 +8411,7 @@
         ]
       },
       "put": {
-        "description": "The session was created: it takes the place of `starting`. The caller must then release\nthe session it created.",
+        "description": "The session was created: it takes the place of `starting`. On 409 lease_lost the caller must\nrelease the session it created.",
         "operationId": "confirm_lease_v1_agents__id__browser_lease_put",
         "parameters": [
           {

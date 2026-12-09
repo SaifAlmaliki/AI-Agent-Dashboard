@@ -150,8 +150,8 @@ export interface paths {
         get?: never;
         /**
          * Confirm Lease
-         * @description The session was created: it takes the place of `starting`. The caller must then release
-         *     the session it created.
+         * @description The session was created: it takes the place of `starting`. On 409 lease_lost the caller must
+         *     release the session it created.
          */
         put: operations["confirm_lease_v1_agents__id__browser_lease_put"];
         /**
