@@ -20,7 +20,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { UNREACHABLE_MESSAGE } from "@/lib/api/messages";
 import { ROLES, ROLE_LABELS, type Role } from "@/lib/api/roles";
 
 function PasswordField({
@@ -57,8 +56,8 @@ function PasswordField({
           onClick={() =>
             startGenerating(async () => {
               const generated = await generatePasswordAction();
-              onError(generated ? null : UNREACHABLE_MESSAGE);
-              if (generated) onChange(generated);
+              onError("error" in generated ? generated.error : null);
+              if ("password" in generated) onChange(generated.password);
             })
           }
         >

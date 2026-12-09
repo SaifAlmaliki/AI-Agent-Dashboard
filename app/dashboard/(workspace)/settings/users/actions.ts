@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ApiError, userMessage, type ApiResult } from "@/lib/api/client";
+import { guardAction } from "@/lib/api/action";
+import { ApiError, userMessage, type ApiAuth, type ApiResult } from "@/lib/api/client";
 import type { Role } from "@/lib/api/roles";
 import {
   createUser,
@@ -23,10 +24,15 @@ export type UserActionResult =
 const PATH = "/dashboard/settings/users";
 const GENERIC_ERROR = "Something went wrong. Try again.";
 
-const adminAuth = async () => {
-  await requireAdmin();
-  return requireApiAuth();
-};
+/** Runs an admin action with the bearer. rca-api being down on the way is the unreachable message, not the error boundary. */
+const asAdmin = <T>(run: (auth: ApiAuth) => Promise<T>, failed: (error: string) => T) =>
+  guardAction(async () => {
+    await requireAdmin();
+    return run(await requireApiAuth());
+  }, failed);
+
+const asAdminAction = (run: (auth: ApiAuth) => Promise<UserActionResult>) =>
+  asAdmin(run, (error) => ({ ok: false, error }));
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
@@ -49,10 +55,15 @@ function done(result: ApiResult<unknown>, extra?: { password?: string }): UserAc
   return { ok: true, ...extra };
 }
 
-/** A fresh password for the form, or null when rca-api can't make one right now. */
-export async function generatePasswordAction(): Promise<string | null> {
-  const result = await generatedPassword(await adminAuth());
-  return result.ok ? result.data.password : null;
+/** A fresh password for the form, or the message to show when rca-api can't make one right now. */
+export async function generatePasswordAction(): Promise<{ password: string } | { error: string }> {
+  return asAdmin(
+    async (auth) => {
+      const result = await generatedPassword(auth);
+      return result.ok ? { password: result.data.password } : { error: userMessage(result) };
+    },
+    (error) => ({ error }),
+  );
 }
 
 export async function addUserAction(input: {
@@ -61,48 +72,53 @@ export async function addUserAction(input: {
   role: Role;
   password: string;
 }): Promise<UserActionResult> {
-  const auth = await adminAuth();
-  const password = text(input?.password);
-  const name = text(input?.name);
-  const email = text(input?.email);
-  const problem = createUserProblem({ name, email });
-  if (problem) return { ok: false, error: problem };
-  const result = await createUser(auth, { name, email, role: input?.role, password });
-  return done(result, { password });
+  return asAdminAction(async (auth) => {
+    const password = text(input?.password);
+    const name = text(input?.name);
+    const email = text(input?.email);
+    const problem = createUserProblem({ name, email });
+    if (problem) return { ok: false, error: problem };
+    const result = await createUser(auth, { name, email, role: input?.role, password });
+    return done(result, { password });
+  });
 }
 
 export async function resetPasswordAction(userId: string, password: string): Promise<UserActionResult> {
-  const auth = await adminAuth();
-  const refused = badId(userId);
-  if (refused) return refused;
-  const next = text(password);
-  return done(await resetPassword(auth, userId, next), { password: next });
+  return asAdminAction(async (auth) => {
+    const refused = badId(userId);
+    if (refused) return refused;
+    const next = text(password);
+    return done(await resetPassword(auth, userId, next), { password: next });
+  });
 }
 
 export async function setRoleAction(userId: string, role: Role): Promise<UserActionResult> {
-  const auth = await adminAuth();
-  const refused = badId(userId);
-  if (refused) return refused;
-  return done(await setRole(auth, userId, role));
+  return asAdminAction(async (auth) => {
+    const refused = badId(userId);
+    if (refused) return refused;
+    return done(await setRole(auth, userId, role));
+  });
 }
 
 export async function setDisabledAction(userId: string, disabled: boolean): Promise<UserActionResult> {
-  const auth = await adminAuth();
-  const refused = badId(userId);
-  if (refused) return refused;
-  if (typeof disabled !== "boolean") return { ok: false, error: GENERIC_ERROR };
-  return done(disabled ? await disableUser(auth, userId, "disable") : await enableUser(auth, userId));
+  return asAdminAction(async (auth) => {
+    const refused = badId(userId);
+    if (refused) return refused;
+    if (typeof disabled !== "boolean") return { ok: false, error: GENERIC_ERROR };
+    return done(disabled ? await disableUser(auth, userId, "disable") : await enableUser(auth, userId));
+  });
 }
 
 export async function deleteUserAction(userId: string): Promise<UserActionResult> {
-  const auth = await adminAuth();
-  const refused = badId(userId);
-  if (refused) return refused;
-  try {
-    const { warnings } = await deleteUser(auth, userId);
-    revalidatePath(PATH);
-    return { ok: true, warnings };
-  } catch (err) {
-    return fail(err);
-  }
+  return asAdminAction(async (auth) => {
+    const refused = badId(userId);
+    if (refused) return refused;
+    try {
+      const { warnings } = await deleteUser(auth, userId);
+      revalidatePath(PATH);
+      return { ok: true, warnings };
+    } catch (err) {
+      return fail(err);
+    }
+  });
 }

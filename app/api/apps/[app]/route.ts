@@ -1,13 +1,13 @@
 import { getApp } from "@/lib/apps/catalog";
 import { AppsError, disconnectApp, getAppConnection, logAppsFailure, startAppConnection } from "@/lib/apps/composio";
-import { getSession } from "@/lib/session";
+import { routeSession } from "@/lib/session";
 
 type Params = { params: Promise<{ app: string }> };
 
 /** Runs a request for one catalog app and the signed-in user. Composio's error text never reaches the browser. */
 async function handle(params: Params["params"], failure: string, run: (userId: string, slug: string) => Promise<unknown>) {
-  const session = await getSession();
-  if (!session) return Response.json({ error: "Please sign in again." }, { status: 401 });
+  const session = await routeSession();
+  if (session instanceof Response) return session;
 
   const app = getApp((await params).app);
   if (!app) return Response.json({ error: "We don't support that app." }, { status: 404 });
