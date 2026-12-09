@@ -152,6 +152,18 @@ async def test_must_change_password_blocks_everything_but_the_change_route(api):
     assert (await api.get("/t/password", headers=bearer(CHANGE_TOKEN))).status_code == 200
 
 
+async def test_a_run_for_a_user_who_must_change_the_password_is_not_blocked(build_app):
+    run = RUN_PRINCIPAL.model_copy(update={"must_change_password": True})
+    session = session_principal("operator", must_change_password=True)
+    app = build_app(principals=StaticPrincipals({CHANGE_TOKEN: session}, {"task-1": run}))
+    add_routes(app)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        allowed = await c.get("/t/run", headers=bearer(run_token()))
+        blocked = await c.get("/t/run", headers=bearer(CHANGE_TOKEN))
+    assert allowed.status_code == 200
+    assert (blocked.status_code, blocked.json()["code"]) == (403, "password_change_required")
+
+
 async def test_run_principal_is_refused_unless_the_route_allows_runs(api):
     refused = await api.get("/t/agents", headers=bearer(run_token()))
     assert refused.status_code == 403

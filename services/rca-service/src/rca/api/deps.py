@@ -161,7 +161,12 @@ class Requirement:
     def __call__(self, principal: PrincipalDep) -> Principal:
         if principal.kind == "run" and not self.allow_run:
             raise Forbidden("Not available to background runs.", code="run_not_allowed")
-        if principal.must_change_password and not self.allow_password_change:
+        # A run was queued before the reset and acts for the user, who can't answer it
+        if (
+            principal.kind == "session"
+            and principal.must_change_password
+            and not self.allow_password_change
+        ):
             raise PasswordChangeRequired("Change your password first.")
         permission = self.required_permission
         if permission is not None and permission not in principal.permissions:

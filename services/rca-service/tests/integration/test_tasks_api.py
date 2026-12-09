@@ -292,6 +292,23 @@ async def test_claim_once(api_client, api_engine, user, agent):
     assert again.status_code == 409
 
 
+async def test_a_run_for_a_user_who_must_change_the_password_still_claims_and_finishes(
+    api_client, api_engine, make_user, login
+):
+    me = await make_user(must_change_password=True)
+    session = await login(me)
+    agent = await seed_agent(api_engine, me["id"])
+    task = await seed_task(api_engine, me["id"], agent)
+    run = run_headers(me["id"], agent, task)
+
+    claimed = await api_client.post(f"/v1/tasks/{task}/claim", headers=run)
+    finished = await api_client.post(f"/v1/tasks/{task}/finish", json=result_of(), headers=run)
+    refused = await api_client.get(f"/v1/agents/{agent}/tasks", headers=session)
+
+    assert (claimed.status_code, finished.status_code) == (200, 204), (claimed.text, finished.text)
+    assert (refused.status_code, refused.json()["code"]) == (403, "password_change_required")
+
+
 async def test_claim_hands_over_a_chat_task_with_its_agent(api_client, api_engine, user, agent):
     me, _ = user
     task = await seed_task(api_engine, me["id"], agent, title="Crawl", prompt="Find prices")
