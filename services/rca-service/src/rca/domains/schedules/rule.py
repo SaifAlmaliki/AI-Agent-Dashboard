@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, available_timezones
 from rca.domains.schedules.schemas import Daily, Interval, Once, ScheduleRule, Weekly
 
 MAX_DAYS_AHEAD = 365
+TOO_FAR_MESSAGE = "Pick a date within the next year."
 _HASH_MODULUS = 3600
 
 
@@ -82,8 +83,9 @@ def crons_for(rule: ScheduleRule, seed: str) -> list[str]:
 
 @cache
 def _zone_names() -> dict[str, str]:
-    """Known zone names by lower-case spelling: like Intl, `europe/berlin` is accepted."""
-    return {name.lower(): name for name in available_timezones()}
+    """Known zone names by lower-case spelling: like Intl, `europe/berlin` is accepted. UTC offsets
+    ("+02:00") are not zones here, and `Factory` is tzdata's placeholder that Intl refuses."""
+    return {name.lower(): name for name in available_timezones() if name != "Factory"}
 
 
 def is_valid_timezone(timezone: str) -> bool:
@@ -140,22 +142,35 @@ def _next_for_cron(cron: str, zone: ZoneInfo, after: datetime) -> datetime | Non
     days = _expand(day_field, 32)
     months = _expand(month_field, 13)
     weekdays = _expand(weekday_field, 7)
-    start = _wall_clock(after, zone)
-
-    for offset in range(367):
-        day = date(start.year, start.month, start.day) + timedelta(days=offset)
-        if days is not None and day.day not in days:
-            continue
-        if months is not None and day.month not in months:
-            continue
-        if weekdays is not None and day.isoweekday() % 7 not in weekdays:
-            continue
-        for hour in hours:
-            for minute in minutes:
-                moment = _from_wall_clock(day.year, day.month, day.day, hour, minute, zone)
-                if moment > after:
-                    return moment
+    try:
+        start = _wall_clock(after, zone)
+        for offset in range(367):
+            day = date(start.year, start.month, start.day) + timedelta(days=offset)
+            if days is not None and day.day not in days:
+                continue
+            if months is not None and day.month not in months:
+                continue
+            if weekdays is not None and day.isoweekday() % 7 not in weekdays:
+                continue
+            for hour in hours:
+                for minute in minutes:
+                    moment = _from_wall_clock(day.year, day.month, day.day, hour, minute, zone)
+                    if moment > after:
+                        return moment
+    except OverflowError:
+        # the scan ran past the last date Python can hold; nothing comes due before that
+        return None
     return None
+
+
+def _once_moment(rule: Once, zone: ZoneInfo) -> datetime | None:
+    """When a one-time rule is due, or None if that is past the last date Python can hold."""
+    year, month, day = (int(part) for part in rule.date.split("-"))
+    hour, minute = _split_clock(rule.time)
+    try:
+        return _from_wall_clock(year, month, day, hour, minute, zone)
+    except OverflowError:
+        return None
 
 
 def _require_aware(moment: datetime) -> None:
@@ -166,14 +181,16 @@ def _require_aware(moment: datetime) -> None:
 def next_run_after(
     rule: ScheduleRule, timezone: str, seed: str, after: datetime
 ) -> datetime | None:
-    """When this rule next comes due after `after` (UTC), or None if it never will again."""
+    """When this rule next comes due after `after` (UTC), or None if it never will again.
+
+    Raises ValueError, and only ValueError, for a naive `after` or an unknown `timezone`. A caller
+    that sweeps many rows (the schedule worker) catches it per row and treats that row as a
+    schedule problem, so one bad row doesn't stop the sweep."""
     _require_aware(after)
     zone = _zone(timezone)
     if isinstance(rule, Once):
-        year, month, day = (int(part) for part in rule.date.split("-"))
-        hour, minute = _split_clock(rule.time)
-        moment = _from_wall_clock(year, month, day, hour, minute, zone)
-        return moment if moment > after else None
+        moment = _once_moment(rule, zone)
+        return moment if moment is not None and moment > after else None
     upcoming = [
         moment
         for cron in crons_for(rule, seed)
@@ -183,7 +200,11 @@ def next_run_after(
 
 
 def rule_problem(rule: ScheduleRule, timezone: str, seed: str, now: datetime) -> str | None:
-    """What's wrong with a rule, in words for the user. A valid rule can still be in the past."""
+    """What's wrong with a rule, in words for the user. A valid rule can still be in the past.
+
+    Raises ValueError, and only ValueError, for a naive `now`; an unknown timezone is reported in
+    words, not raised. A date beyond what Python's datetime can hold is "too far ahead" like any
+    other far date. A caller sweeping many rows catches ValueError per row."""
     _require_aware(now)
     if not is_valid_timezone(timezone):
         return "That timezone isn't recognized."
@@ -194,7 +215,9 @@ def rule_problem(rule: ScheduleRule, timezone: str, seed: str, now: datetime) ->
         return "That date doesn't exist."
     next_ = next_run_after(rule, timezone, seed, now)
     if next_ is None:
+        if _once_moment(rule, _zone(timezone)) is None:
+            return TOO_FAR_MESSAGE
         return "That time has already passed. Pick a time in the future."
     if next_ - now > timedelta(days=MAX_DAYS_AHEAD):
-        return "Pick a date within the next year."
+        return TOO_FAR_MESSAGE
     return None

@@ -1,7 +1,9 @@
 """The schedule rules, pinned to today's TypeScript by tests/fixtures/schedule_vectors.json.
 
 Regenerate the vectors from the repo root:
-`node services/rca-service/tests/fixtures/make_schedule_vectors.ts`.
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \\
+    services/rca-service/tests/fixtures/make_schedule_vectors.ts
+(the flag is the one `npm test` uses).
 lib/schedules/rule.test.ts runs the same file against the TS rules.
 """
 
@@ -122,10 +124,50 @@ def test_valid_timezones(name: str) -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["", " ", "Mars/Olympus", "Europe/Berlin ", "../etc/passwd", "Europe/", "/Europe/Berlin", "Z"],
+    [
+        "",
+        " ",
+        "Mars/Olympus",
+        "Europe/Berlin ",
+        "../etc/passwd",
+        "Europe/",
+        "/Europe/Berlin",
+        "Z",
+        "+02:00",
+        "-05:30",
+        "+0200",
+        "+02",
+        "Factory",
+        "factory",
+    ],
 )
 def test_invalid_timezones(name: str) -> None:
     assert not is_valid_timezone(name)
+
+
+def test_dates_past_what_python_can_hold_are_none_not_an_overflow() -> None:
+    last_day = Once(kind="once", date="9999-12-31", time="23:59")
+    now = datetime(2026, 12, 9, tzinfo=UTC)
+    for zone in ("America/New_York", "Europe/Berlin", "Asia/Kolkata", "UTC"):
+        assert rule_problem(last_day, zone, "s", now) == "Pick a date within the next year."
+    assert next_run_after(last_day, "America/New_York", "s", now) is None
+    # the cron scan runs off the end of the calendar the same way
+    near_end = datetime(9999, 12, 31, 23, 50, tzinfo=UTC)
+    assert (
+        next_run_after(Daily(kind="daily", times=["08:00"]), "America/New_York", "s", near_end)
+        is None
+    )
+    assert (
+        next_run_after(Interval(kind="interval", minutes=15), "Asia/Kolkata", "s", near_end) is None
+    )
+
+
+def test_the_error_contract_is_value_error_for_a_naive_moment_or_an_unknown_zone() -> None:
+    rule = Daily(kind="daily", times=["08:00"])
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    with pytest.raises(ValueError, match="Unknown timezone"):
+        next_run_after(rule, "Mars/Olympus", "s", now)
+    assert rule_problem(rule, "Mars/Olympus", "s", now) == "That timezone isn't recognized."
 
 
 def test_a_naive_datetime_is_refused() -> None:

@@ -1,7 +1,9 @@
 /**
  * Builds schedule_vectors.json from lib/schedules/rule.ts, the TypeScript rules as they behave today.
  * The Python port (src/rca/domains/schedules/rule.py) and lib/schedules/rule.test.ts both run these rows.
- * Regenerate from the repo root: `node services/rca-service/tests/fixtures/make_schedule_vectors.ts`
+ * Regenerate from the repo root:
+ * `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON services/rca-service/tests/fixtures/make_schedule_vectors.ts`
+ * (the flag is the one `npm test` uses; the repo's package.json has no "type").
  */
 import { writeFileSync } from "node:fs";
 import { cronsFor, defaultWidgetRule, nextRunAfter, ruleProblem, type ScheduleRule } from "../../../../lib/schedules/rule.ts";
@@ -116,6 +118,11 @@ function problemCases(): ProblemCase[] {
     add(once("2027-01-10", "08:00"), timezone);
     add(once("2026-02-30", "08:00"), timezone);
   }
+  // UTC offsets are not zones the server knows: Intl takes them, the rules must refuse them
+  for (const timezone of ["+02:00", "-05:30", "+0200", "+02", "-0530", "\u221205:00", "Factory", "factory", "FACTORY", "Z"]) {
+    add(daily("08:00"), timezone);
+    add(once("2027-01-10", "08:00"), timezone);
+  }
   for (const timezone of [BERLIN, NEW_YORK, KOLKATA, UTC, "europe/berlin", "Etc/GMT+1", "US/Pacific", "Asia/Calcutta"]) add(daily("08:00"), timezone);
   add(interval(15), BERLIN);
   add(weekly([0], "02:30"), BERLIN);
@@ -151,6 +158,10 @@ function problemCases(): ProblemCase[] {
   add(once("2027-03-28", "02:30"), BERLIN, "2026-12-09T10:00:00.000Z");
   add(once("2027-03-28", "02:30"), BERLIN, "2027-03-27T00:00:00.000Z");
   add(once("2026-12-31", "23:59"), NEW_YORK);
+
+  // the last day the date schema accepts: past the end of Python's datetime, still "too far ahead"
+  for (const timezone of [NEW_YORK, BERLIN, KOLKATA, UTC]) add(once("9999-12-31", "23:59"), timezone);
+  add(once("9999-12-31", "00:00"), NEW_YORK);
   return cases;
 }
 
