@@ -11,15 +11,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from rca.api.deps import Runtime, get_engine
 from rca.core.errors import NotFound
-from rca.core.sweep import claim_each
+from rca.core.sweep import Reported, claim_each
 from rca.domains.agents import repository as agents
 from rca.domains.schedules import repository
-from rca.domains.schedules.rule import next_run_after
+from rca.domains.schedules.rule import next_run_after, once_moment
 from rca.domains.schedules.schemas import Once
 from rca.domains.schedules.service import MISSING_SCHEDULE, parse_schedule_id
 from rca.domains.tasks import repository as tasks
 from rca.domains.tasks.service import kick_jobs
 from rca.domains.widgets.service import read_rule
+
+_UNREADABLE = Reported()
 
 
 async def run_now(runtime: Runtime, user_id: str, schedule_id: str) -> bool:
@@ -46,7 +48,12 @@ async def claim_due_schedules(engine: AsyncEngine, now: datetime) -> int:
     has come, and returns how many were queued. One with a run already queued or running is not
     run again. A one-time schedule is over as soon as it is due, whether or not a run could be
     queued. A schedule that can't be read (a timezone or rule the engine can't work with) is
-    logged and left, and never stops the others. Each is claimed in a transaction of its own."""
+    logged once and left, and never stops the others. Each is claimed in a transaction of its own.
+
+    A one-time rule is due at its own moment (`once_moment`), not "after `due_since`": Run now
+    moves `due_since` past the moment, and counting from there would never see it again, leaving
+    the schedule active for ever. It is finished when the moment has come; a run is queued for it
+    only if `due_since` is still before the moment (no run has covered it)."""
     async with engine.connect() as conn:
         candidates = await repository.due_candidates(conn)
 
@@ -54,12 +61,23 @@ async def claim_due_schedules(engine: AsyncEngine, now: datetime) -> int:
         rule = read_rule(row.rule)
         if rule is None:
             raise ValueError("The stored rule can't be read")
-        due = next_run_after(rule, row.timezone, str(row.id), row.due_since)
-        if due is None or due > now:
-            return False
+        if isinstance(rule, Once):
+            moment = once_moment(rule, row.timezone)
+            if moment is None or moment > now:
+                return False
+            runs = row.due_since < moment
+        else:
+            due = next_run_after(rule, row.timezone, str(row.id), row.due_since)
+            # Due exactly at `now` counts as due here, while the widgets' sweep says not yet
+            # (`now <= due`): deliberate parity with what the old TS did for each, and harmless
+            # with a 15-second poll. Don't change only one of the two.
+            if due is None or due > now:
+                return False
+            runs = True
         async with engine.begin() as conn:
             # what was listed may have been paused, edited, run or deleted since: the locked row
-            # decides, and the run is made from it
+            # decides (a Run now in between moved `due_since`: the next pass sees it), and the run
+            # is made from it
             current = await repository.lock_due_schedule(conn, row)
             if current is None:
                 return False
@@ -67,6 +85,6 @@ async def claim_due_schedules(engine: AsyncEngine, now: datetime) -> int:
                 await repository.update_confirmed(
                     conn, current.user_id, current.id, {"status": "finished"}
                 )
-            return await tasks.claim_schedule_run(conn, current) is not None
+            return runs and await tasks.claim_schedule_run(conn, current) is not None
 
-    return await claim_each(candidates, claim, event="schedule_claim_failed")
+    return await claim_each(candidates, claim, event="schedule_claim_failed", reported=_UNREADABLE)

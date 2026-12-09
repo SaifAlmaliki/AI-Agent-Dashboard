@@ -173,6 +173,13 @@ def _once_moment(rule: Once, zone: ZoneInfo) -> datetime | None:
         return None
 
 
+def once_moment(rule: Once, timezone: str) -> datetime | None:
+    """The moment a one-time rule is due (UTC), whatever has happened since: unlike
+    `next_run_after` it doesn't depend on where counting started. None if that is past the last
+    date Python can hold. Raises ValueError for an unknown `timezone`."""
+    return _once_moment(rule, _zone(timezone))
+
+
 def _require_aware(moment: datetime) -> None:
     if moment.tzinfo is None or moment.utcoffset() is None:
         raise ValueError("A moment needs a timezone; pass an aware datetime")

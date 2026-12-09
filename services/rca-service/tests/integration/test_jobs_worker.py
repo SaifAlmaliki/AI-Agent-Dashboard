@@ -808,6 +808,32 @@ async def test_one_unreadable_widget_does_not_stop_the_sweep(api_engine, user, a
 
     (task,) = await update_tasks(api_engine)
     assert task["widget_id"] == UUID(fine)
-    failed = [e for e in logs if e["event"] == "widget_overdue_failed"]
-    assert [e["row"] for e in failed] == [odd_zone] and "ValueError" in failed[0]["error"]
-    assert not_a_rule  # skipped without a word: it is not a schedule
+    failed = {e["row"]: e["error"] for e in logs if e["event"] == "widget_overdue_failed"}
+    # an unreadable timezone and an unreadable rule are reported the same way as for schedules
+    assert set(failed) == {odd_zone, not_a_rule}
+    assert all("ValueError" in error for error in failed.values())
+
+
+async def test_an_unreadable_widget_is_logged_once_until_it_changes(api_engine, user, agent):
+    odd_zone = await seed_updating_widget(api_engine, user, agent, timezone="Mars/Olympus")
+
+    def errors(logs):
+        return [
+            e["row"]
+            for e in logs
+            if e["event"] == "widget_overdue_failed" and e["log_level"] == "error"
+        ]
+
+    with capture_logs() as logs:
+        for _ in range(3):  # three 15-second passes
+            assert await claim_overdue_widgets(api_engine, datetime.now(UTC)) == 0
+    assert errors(logs) == [odd_zone]
+
+    async with api_engine.begin() as conn:  # edited, and still wrong: said again
+        await conn.execute(
+            text("UPDATE widgets SET timezone = 'Mars/Phobos' WHERE id = :i"), {"i": UUID(odd_zone)}
+        )
+    with capture_logs() as logs:
+        assert await claim_overdue_widgets(api_engine, datetime.now(UTC)) == 0
+        assert await claim_overdue_widgets(api_engine, datetime.now(UTC)) == 0
+    assert errors(logs) == [odd_zone]

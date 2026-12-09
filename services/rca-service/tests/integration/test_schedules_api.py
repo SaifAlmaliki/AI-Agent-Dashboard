@@ -14,7 +14,7 @@ from tests.fixtures.builders import (
 from tests.helpers import assert_not_found_for_bad_ids
 
 from rca.core.security import sign_run_token
-from rca.domains.schedules import repository, service, service_runs
+from rca.domains.schedules import repository, service
 from rca.domains.schedules.service_runs import claim_due_schedules
 from rca.domains.tasks import repository as tasks_repository
 from rca.domains.widgets import service as widgets_service
@@ -1743,7 +1743,107 @@ async def delete_agent(engine, agent_id: str) -> None:
         await conn.execute(text("DELETE FROM agents WHERE id = :i"), {"i": UUID(agent_id)})
 
 
-def test_the_worker_claims_due_schedules():
-    from rca.domains.jobs.service import DUE_WORK
+# ---- a once rule is over at its own moment, whatever Run now did ----
+# Far enough in the past that the real clock (which Run now stamps `due_since` with) is after it
+PAST_ONCE = {"kind": "once", "date": "2026-01-05", "time": "09:00"}
+PAST_ONCE_AT = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)
+# and far enough ahead that the real clock is before it
+FUTURE_ONCE = {"kind": "once", "date": "2099-01-05", "time": "09:00"}
+FUTURE_ONCE_AT = datetime(2099, 1, 5, 9, 0, tzinfo=UTC)
 
-    assert service_runs.claim_due_schedules in DUE_WORK
+
+async def test_run_now_after_a_once_time_does_not_keep_the_schedule_active(
+    api_client, api_engine, user, agent, api_app
+):
+    """Run now moves `due_since` past the rule's moment, so counting from `due_since` would never
+    see the moment again: the once rule is over when its own moment has come, not when it is
+    found "due after due_since". The run Run now made is the only one."""
+    me, headers = user
+    api_app.state.runtime.jobs = Kicks()
+    one = await schedule(api_engine, me, agent, rule=PAST_ONCE, due_since=LONG_AGO)
+    r = await api_client.post(f"/v1/schedules/{one}/run", headers=headers)
+    assert (r.status_code, r.json()) == (202, {"queued": True})
+    assert (await stored(api_engine, one))["due_since"] > PAST_ONCE_AT
+
+    assert await claim_due_schedules(api_engine, PAST_ONCE_AT + timedelta(minutes=1)) == 0
+
+    assert (await stored(api_engine, one))["status"] == "finished"
+    assert len(await run_tasks(api_engine)) == 1
+
+
+async def test_run_now_before_a_once_time_leaves_the_run_at_that_time(
+    api_client, api_engine, user, agent, api_app
+):
+    me, headers = user
+    api_app.state.runtime.jobs = Kicks()
+    one = await schedule(api_engine, me, agent, rule=FUTURE_ONCE)
+    r = await api_client.post(f"/v1/schedules/{one}/run", headers=headers)
+    assert r.json() == {"queued": True}
+    async with api_engine.begin() as conn:  # that run is over
+        await conn.execute(text("UPDATE agent_tasks SET status = 'succeeded', finished_at = now()"))
+    assert await claim_due_schedules(api_engine, FUTURE_ONCE_AT - timedelta(seconds=1)) == 0
+    assert (await stored(api_engine, one))["status"] == "active"
+
+    assert await claim_due_schedules(api_engine, FUTURE_ONCE_AT) == 1  # its own time: a second run
+
+    assert (await stored(api_engine, one))["status"] == "finished"
+    assert len(await run_tasks(api_engine)) == 2
+
+
+async def test_run_now_between_the_listing_and_the_claim_of_a_once_schedule(
+    api_engine, user, agent, monkeypatch
+):
+    """The sweep lists the once schedule as due, Run now commits before the sweep's lock: that pass
+    leaves it (the row is not the one it listed), and the next one finishes it without a second
+    run."""
+    me, _ = user
+    one = await schedule(api_engine, me, agent, rule=PAST_ONCE, due_since=LONG_AGO)
+    real = repository.due_candidates
+    pending = [True]
+
+    async def listed_then_run_now(conn):
+        found = await real(conn)
+        if pending:
+            pending.pop()
+            async with conn.engine.begin() as other:
+                row = await repository.find_confirmed(other, me["id"], UUID(one))
+                assert await tasks_repository.claim_schedule_run(other, row) is not None
+        return found
+
+    monkeypatch.setattr(repository, "due_candidates", listed_then_run_now)
+    after = PAST_ONCE_AT + timedelta(minutes=1)
+
+    assert await claim_due_schedules(api_engine, after) == 0
+    assert (await stored(api_engine, one))["status"] == "active"
+    assert await claim_due_schedules(api_engine, after) == 0
+
+    assert (await stored(api_engine, one))["status"] == "finished"
+    assert len(await run_tasks(api_engine)) == 1
+
+
+# ---- an unreadable schedule is reported once ----
+
+
+async def test_an_unreadable_schedule_is_logged_once_until_it_changes(api_engine, user, agent):
+    me, _ = user
+    odd_zone = await schedule(api_engine, me, agent, timezone="Mars/Olympus", due_since=LONG_AGO)
+
+    def failures(logs):
+        return [
+            e for e in logs if e["event"] == "schedule_claim_failed" and e["log_level"] == "error"
+        ]
+
+    with capture_logs() as logs:
+        for _ in range(3):  # three 15-second passes
+            assert await claim_due_schedules(api_engine, FROZEN) == 0
+    assert [e["row"] for e in failures(logs)] == [odd_zone]
+
+    async with api_engine.begin() as conn:  # edited, and still wrong: said again
+        await conn.execute(
+            text("UPDATE agent_schedules SET timezone = 'Mars/Phobos' WHERE id = :i"),
+            {"i": UUID(odd_zone)},
+        )
+    with capture_logs() as logs:
+        assert await claim_due_schedules(api_engine, FROZEN) == 0
+        assert await claim_due_schedules(api_engine, FROZEN) == 0
+    assert [e["row"] for e in failures(logs)] == [odd_zone]

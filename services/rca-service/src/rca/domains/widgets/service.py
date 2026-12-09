@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from rca.core.auth import Principal
 from rca.core.errors import LimitReached, NotFound
 from rca.core.ids import parse_uuid
-from rca.core.sweep import claim_each
+from rca.core.sweep import Reported, claim_each
 from rca.domains.dashboards import repository as dashboards
 from rca.domains.dashboards.service import MISSING_DASHBOARD
 from rca.domains.schedules.rule import next_run_after, rule_problem
@@ -36,6 +36,7 @@ LIMIT_REACHED = "This agent already has as many widgets as it can keep. Delete o
 NEEDS_REPEAT = "A widget's updates need to repeat."
 
 log = structlog.get_logger()
+_UNREADABLE = Reported()
 _rule = TypeAdapter(ScheduleRule)
 
 
@@ -275,16 +276,19 @@ async def claim_overdue_widgets(engine: AsyncEngine, now: datetime) -> int:
     """Queues an update for every widget whose next run (counted from its last one, or from its
     creation) has passed `now`, and returns how many were queued. A widget with an update already
     queued or running is skipped, and so is one that can't be read: a rule or timezone the engine
-    can't work with is logged and left, and never stops the others. Each is claimed in a
+    can't work with is logged once and left, and never stops the others. Each is claimed in a
     transaction of its own."""
     async with engine.connect() as conn:
         candidates = await repository.overdue_candidates(conn)
 
     async def claim(row: Row) -> bool:
         rule = read_rule(row.schedule)
-        if rule is None:
-            return False
+        if rule is None:  # the listing only has objects, so this is a rule the engine can't read
+            raise ValueError("The stored schedule can't be read")
         due = next_run_after(rule, row.timezone, str(row.id), row.last_run_at or row.created_at)
+        # Due exactly at `now` is not yet here, while the schedules' sweep says it is
+        # (`due > now` is not due): deliberate parity with what the old TS did for each, and
+        # harmless with a 15-second poll. Don't change only one of the two.
         if due is None or now <= due:
             return False
         async with engine.begin() as conn:
@@ -294,4 +298,4 @@ async def claim_overdue_widgets(engine: AsyncEngine, now: datetime) -> int:
                 current is not None and await tasks.claim_widget_update(conn, current) is not None
             )
 
-    return await claim_each(candidates, claim, event="widget_overdue_failed")
+    return await claim_each(candidates, claim, event="widget_overdue_failed", reported=_UNREADABLE)
