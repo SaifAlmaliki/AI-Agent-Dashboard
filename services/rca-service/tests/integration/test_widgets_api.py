@@ -321,6 +321,27 @@ async def test_a_widget_that_cannot_be_read_is_left_out(api_client, api_engine, 
     assert [w["id"] for w in listed] == [good]
 
 
+async def test_an_unreadable_widget_is_404_and_nothing_is_committed(
+    api_client, api_engine, user, agent
+):
+    """Outside the list a row that can't be read is a deliberate 404, and a change or a copy of it
+    is rolled back instead of being committed before the answer fails."""
+    me, headers = user
+    bad = await widget(api_engine, me, agent, data={"headline": 5})
+    gone = {"detail": GONE, "code": "not_found"}
+
+    r = await api_client.get(f"/v1/widgets/{bad}", headers=headers)
+    assert (r.status_code, r.json()) == (404, gone)
+    r = await api_client.patch(f"/v1/widgets/{bad}", headers=headers, json={"locked": True})
+    assert (r.status_code, r.json()) == (404, gone)
+    assert (await stored(api_engine, bad))["locked"] is False
+    r = await api_client.post(
+        f"/v1/widgets/{bad}/duplicate", headers=headers, json={"layout": None}
+    )
+    assert (r.status_code, r.json()) == (404, gone)
+    assert await count(api_engine) == 1
+
+
 async def test_stored_appearance_and_schedule_are_read_leniently(
     api_client, api_engine, user, agent
 ):
@@ -534,13 +555,15 @@ async def test_duplicate_of_a_proposal_or_a_design_less_widget_is_404(
 ):
     me, headers = user
     proposal = await widget(api_engine, me, agent, status="proposed")
-    bare = await widget(api_engine, me, agent, design=null())
-    for one in (proposal, bare):
+    bare = await widget(api_engine, me, agent, design=null())  # SQL NULL
+    json_null = await widget(api_engine, me, agent, design=None)  # the JSON value null
+    not_a_design = await widget(api_engine, me, agent, design=[])
+    for one in (proposal, bare, json_null, not_a_design):
         r = await api_client.post(
             f"/v1/widgets/{one}/duplicate", headers=headers, json={"layout": None}
         )
-        assert (r.status_code, r.json()) == (404, {"detail": GONE, "code": "not_found"})
-    assert await count(api_engine) == 2
+        assert (r.status_code, r.json()) == (404, {"detail": GONE, "code": "not_found"}), one
+    assert await count(api_engine) == 4
 
 
 async def test_duplicate_counts_toward_the_cap_of_the_agent(api_client, api_engine, user, agent):
@@ -586,6 +609,40 @@ async def test_duplicate_caps_at_24(api_client, api_engine, user, agent):
     assert sorted(a.status_code for a in answers) == [201, 409]
     loser = next(a for a in answers if a.status_code == 409)
     assert loser.json() == {"detail": CAP, "code": "limit_reached"}
+    assert await count(api_engine) == 24
+
+
+async def test_duplicate_waits_for_the_agents_widgets_and_counts_after(
+    api_client, api_engine, user, agent
+):
+    """Deterministic version of the race: a test-owned transaction holds the agent's widget rows
+    locked. A duplicate must wait for it (so it is the lock, not luck, that serialises copies),
+    and must count only after the lock is free, seeing the widget added meanwhile."""
+    me, headers = user
+    first = await widget(api_engine, me, agent)
+    for _ in range(22):
+        await widget(api_engine, me, agent)
+    path = f"/v1/widgets/{first}/duplicate"
+
+    async with api_engine.connect() as holder:
+        async with holder.begin():
+            await holder.execute(
+                text("SELECT id FROM widgets WHERE agent_id = :a FOR UPDATE"), {"a": UUID(agent)}
+            )
+            request = asyncio.create_task(
+                api_client.post(path, headers=headers, json={"layout": None})
+            )
+            done, _ = await asyncio.wait({request}, timeout=1.5)
+            assert not done, "the duplicate did not wait for the agent's locked widgets"
+            await holder.execute(  # the 24th widget arrives while the duplicate waits
+                text(
+                    "INSERT INTO widgets (user_id, agent_id, status, title, data, design) "
+                    "VALUES (:u, :a, 'active', 'Late', '{}', '{}')"
+                ),
+                {"u": me["id"], "a": UUID(agent)},
+            )
+        answer = await asyncio.wait_for(request, timeout=10)
+    assert (answer.status_code, answer.json()) == (409, {"detail": CAP, "code": "limit_reached"})
     assert await count(api_engine) == 24
 
 
@@ -685,6 +742,32 @@ async def test_layout_is_all_or_none(api_client, api_engine, user, agent, dashbo
         )
     assert calls == 2
     assert [(await stored(api_engine, w))["layout"] for w in (a, b)] == [BOX, BOX]
+
+
+async def test_layout_updates_widgets_in_id_order(
+    api_client, api_engine, user, agent, dashboard, monkeypatch
+):
+    """Always the same order, the one duplicate locks in, so the two can't deadlock; an id sent
+    twice keeps its last box."""
+    me, headers = user
+    ids = sorted([await widget(api_engine, me, agent, dashboard) for _ in range(4)])
+    seen: list[tuple[str, dict]] = []
+    original = repository.set_layout
+
+    async def recording(conn, user_id, dashboard_id, widget_id, box, size):
+        seen.append((str(widget_id), box))
+        return await original(conn, user_id, dashboard_id, widget_id, box, size)
+
+    monkeypatch.setattr(repository, "set_layout", recording)
+    first, last = {"x": 0, "y": 0, "w": 2, "h": 2}, {"x": 4, "y": 0, "w": 4, "h": 4}
+    items = [{"id": w, "box": first} for w in (ids[3], ids[1], ids[2], ids[0])]
+    items.append({"id": ids[3], "box": last})
+    r = await api_client.put(
+        f"/v1/dashboards/{dashboard}/layout", headers=headers, json={"items": items}
+    )
+    assert r.status_code == 204
+    assert [widget_id for widget_id, _ in seen] == [ids[0], ids[1], ids[2], ids[3], ids[3]]
+    assert (await stored(api_engine, ids[3]))["layout"] == last
 
 
 async def test_layout_refuses_a_body_that_is_not_a_layout(

@@ -114,6 +114,24 @@ def _detail(row: Row) -> WidgetDetail:
     )
 
 
+def _log_unreadable(row: Row, exc: ValidationError) -> None:
+    log.error("widget_unreadable", widget_id=str(row.id), error=str(exc))
+
+
+def _unreadable(row: Row, exc: ValidationError) -> NotFound:
+    """A stored row that can't be read is as good as missing: logged, and answered like a widget
+    that is gone."""
+    _log_unreadable(row, exc)
+    return NotFound(MISSING_WIDGET)
+
+
+def _record_or_missing(row: Row, refreshing: bool) -> WidgetRecord:
+    try:
+        return _record(row, refreshing, utc_now())
+    except ValidationError as exc:
+        raise _unreadable(row, exc) from exc
+
+
 def _widget_id(value: str) -> UUID:
     found = parse_uuid(value)
     if found is None:
@@ -140,7 +158,7 @@ async def list_widgets(
         try:
             records.append(_record(row, row.id in refreshing, now))
         except ValidationError as exc:
-            log.error("widget_unreadable", widget_id=str(row.id), error=str(exc))
+            _log_unreadable(row, exc)
     return records
 
 
@@ -151,7 +169,10 @@ async def get_widget(engine: AsyncEngine, principal: Principal, widget_id: str) 
         row = await repository.find_widget(conn, principal.sub, found)
     if row is None or (principal.kind == "run" and principal.agent_id != str(row.agent_id)):
         raise NotFound(MISSING_WIDGET)
-    return _detail(row)
+    try:
+        return _detail(row)
+    except ValidationError as exc:
+        raise _unreadable(row, exc) from exc
 
 
 async def update_widget(
@@ -176,7 +197,8 @@ async def update_widget(
         if row is None:
             raise NotFound(MISSING_WIDGET)
         refreshing = await repository.refreshing_ids(conn, [row.id])
-    return _record(row, row.id in refreshing, utc_now())
+        # built before the commit: a row that can't be read rolls the change back
+        return _record_or_missing(row, row.id in refreshing)
 
 
 async def delete_widget(engine: AsyncEngine, user_id: str, widget_id: str) -> None:
@@ -208,7 +230,7 @@ async def duplicate_widget(
         )
         if row is None:
             raise NotFound(MISSING_WIDGET)
-    return _record(row, False, utc_now())
+        return _record_or_missing(row, False)
 
 
 async def save_layout(
@@ -223,7 +245,9 @@ async def save_layout(
     async with engine.begin() as conn:
         if not await dashboards.dashboard_exists(conn, user_id, found):
             raise NotFound(MISSING_DASHBOARD)
-        for item in items:
+        # In id order, the order `lock_agent_widgets` locks in, so the two can't deadlock. The sort
+        # is stable: an id sent twice keeps its last box.
+        for item in sorted(items, key=lambda item: item.id):
             box = clamp_box(item.box)
             await repository.set_layout(
                 conn, user_id, found, item.id, box.model_dump(), size_for_box(box.w, box.h)

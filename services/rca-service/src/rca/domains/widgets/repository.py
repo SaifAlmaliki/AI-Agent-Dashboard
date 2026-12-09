@@ -166,7 +166,7 @@ async def copy_widget(
                 source.c.id == widget_id,
                 source.c.user_id == user_id,
                 source.c.status == "active",
-                source.c.design.is_not(None),
+                func.jsonb_typeof(source.c.design) == "object",
             ),
         )
         .returning(*_COLUMNS)
