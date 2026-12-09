@@ -34,24 +34,24 @@ async def get_messages(
     limit: int = limit_query(PAGE_SIZE, MAX_PAGE_SIZE),
 ) -> MessagePage:
     """The latest messages, oldest first, or the ones before the `before` cursor."""
-    return await service.message_page(engine, owner.sub, id, before, limit)
+    return await service.message_page(engine, owner, id, before, limit)
 
 
 @router.post("/messages", status_code=204, responses=NOT_FOUND)
 async def save_messages(id: str, body: SaveMessagesIn, owner: Owner, engine: EngineDep) -> Response:
-    await service.save_messages(engine, owner.sub, id, body.items)
+    await service.save_messages(engine, owner, id, body.items)
     return Response(status_code=204)
 
 
 @router.delete("/messages", responses=NOT_FOUND)
 async def clear_messages(id: str, owner: Owner, engine: EngineDep) -> MessagesDeleted:
     """Starts a new conversation. Approval records stay, so a sealed token can't be used twice."""
-    return await service.clear_conversation(engine, owner.sub, id)
+    return await service.clear_conversation(engine, owner, id)
 
 
 @router.get("/model-context", response_model_exclude_unset=True, responses=NOT_FOUND)
 async def get_model_context(id: str, owner: Owner, engine: EngineDep) -> ModelContext:
-    return await service.model_context(engine, owner.sub, id)
+    return await service.model_context(engine, owner, id)
 
 
 @router.post(
@@ -63,7 +63,7 @@ async def claim_approval(
     id: str, cardId: str, body: ClaimIn, owner: Owner, engine: EngineDep
 ) -> Response:
     """Takes the one answer an approval card gets; nothing may run unless this succeeds."""
-    await service.claim_approval(engine, owner.sub, id, cardId, body.decision)
+    await service.claim_approval(engine, owner, id, cardId, body.decision)
     return Response(status_code=204)
 
 
@@ -71,5 +71,5 @@ async def claim_approval(
 async def record_approval_result(
     id: str, cardId: str, body: ApprovalResultIn, owner: Owner, engine: EngineDep
 ) -> Response:
-    await service.record_approval_result(engine, owner.sub, id, cardId, body.ok, body.message)
+    await service.record_approval_result(engine, owner, id, cardId, body.ok, body.message)
     return Response(status_code=204)

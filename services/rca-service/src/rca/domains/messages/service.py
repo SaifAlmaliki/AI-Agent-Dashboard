@@ -10,11 +10,11 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from rca.core.auth import Principal
 from rca.core.errors import Conflict, NotFound
 from rca.core.ids import parse_uuid
 from rca.core.paging import keyset_page
-from rca.domains.agents import repository as agents
-from rca.domains.agents.service import MISSING_AGENT
+from rca.domains.agents.service import owned_agent
 from rca.domains.messages import repository
 from rca.domains.messages.schemas import (
     MessageIn,
@@ -36,13 +36,6 @@ LEGACY_APPROVAL_LIFETIME = timedelta(minutes=30)
 Card = dict
 log = structlog.get_logger()
 _CARD = TypeAdapter(ChatCard)
-
-
-async def _owned_agent(conn: AsyncConnection, user_id: str, agent_id: str) -> UUID:
-    found = parse_uuid(agent_id)
-    if found is None or await agents.find_agent(conn, user_id, found) is None:
-        raise NotFound(MISSING_AGENT)
-    return found
 
 
 def _iso(moment: datetime) -> str:
@@ -73,11 +66,11 @@ def _row(item: MessageIn) -> dict:
 
 
 async def save_messages(
-    engine: AsyncEngine, user_id: str, agent_id: str, items: list[MessageIn]
+    engine: AsyncEngine, principal: Principal, agent_id: str, items: list[MessageIn]
 ) -> None:
     async with engine.begin() as conn:
-        found = await _owned_agent(conn, user_id, agent_id)
-        await repository.insert_messages(conn, user_id, found, [_row(item) for item in items])
+        found = (await owned_agent(conn, principal, agent_id)).id
+        await repository.insert_messages(conn, principal.sub, found, [_row(item) for item in items])
 
 
 def _part(card: object, key: str) -> dict | None:
@@ -235,15 +228,17 @@ async def _with_outcomes(conn: AsyncConnection, user_id: str, cards: list[Card])
 
 
 async def message_page(
-    engine: AsyncEngine, user_id: str, agent_id: str, before: int | None, limit: int
+    engine: AsyncEngine, principal: Principal, agent_id: str, before: int | None, limit: int
 ) -> MessagePage:
     async with engine.connect() as conn:
-        found = await _owned_agent(conn, user_id, agent_id)
-        rows = await repository.latest_messages(conn, user_id, found, before, limit + 1)
+        found = (await owned_agent(conn, principal, agent_id)).id
+        rows = await repository.latest_messages(conn, principal.sub, found, before, limit + 1)
         newest_first, cursor = keyset_page(rows, limit, lambda row: row.seq)
         page = list(reversed(newest_first))
         cards = [_cards_of(row) for row in page]
-        await _with_outcomes(conn, user_id, [card for row_cards in cards for card in row_cards])
+        await _with_outcomes(
+            conn, principal.sub, [card for row_cards in cards for card in row_cards]
+        )
     shown = [
         _readable(row, row_cards, keep_unreadable=True)
         for row, row_cards in zip(page, cards, strict=True)
@@ -265,11 +260,11 @@ async def message_page(
     return MessagePage(messages=messages, next_cursor=cursor)
 
 
-async def model_context(engine: AsyncEngine, user_id: str, agent_id: str) -> ModelContext:
+async def model_context(engine: AsyncEngine, principal: Principal, agent_id: str) -> ModelContext:
     async with engine.connect() as conn:
-        found = await _owned_agent(conn, user_id, agent_id)
-        rows = await repository.model_messages(conn, user_id, found)
-        private = await repository.window_touched_private_data(conn, user_id, found)
+        found = (await owned_agent(conn, principal, agent_id)).id
+        rows = await repository.model_messages(conn, principal.sub, found)
+        private = await repository.window_touched_private_data(conn, principal.sub, found)
     return ModelContext(
         messages=[
             ModelRow(
@@ -287,35 +282,37 @@ async def model_context(engine: AsyncEngine, user_id: str, agent_id: str) -> Mod
     )
 
 
-async def clear_conversation(engine: AsyncEngine, user_id: str, agent_id: str) -> MessagesDeleted:
+async def clear_conversation(
+    engine: AsyncEngine, principal: Principal, agent_id: str
+) -> MessagesDeleted:
     async with engine.begin() as conn:
-        found = await _owned_agent(conn, user_id, agent_id)
-        return MessagesDeleted(deleted=await repository.delete_messages(conn, user_id, found))
+        found = (await owned_agent(conn, principal, agent_id)).id
+        return MessagesDeleted(deleted=await repository.delete_messages(conn, principal.sub, found))
 
 
 async def claim_approval(
-    engine: AsyncEngine, user_id: str, agent_id: str, card_id: str, decision: str
+    engine: AsyncEngine, principal: Principal, agent_id: str, card_id: str, decision: str
 ) -> None:
     """Takes the one answer a card gets (409 when it already has one). Single use rests on the web
     app opening the sealed token before it claims: that proves the card was issued for this user
     and agent. The id is a random UUID that only the card's owner ever sees, so a claim can't
     be made for a card that was never shown."""
     async with engine.begin() as conn:
-        found = await _owned_agent(conn, user_id, agent_id)
+        found = (await owned_agent(conn, principal, agent_id)).id
         card = parse_uuid(card_id)
         if card is None:
             raise NotFound(MISSING_APPROVAL)
-        if not await repository.claim_approval(conn, user_id, found, card, decision):
+        if not await repository.claim_approval(conn, principal.sub, found, card, decision):
             raise Conflict(ALREADY_ANSWERED, code="already_answered")
 
 
 async def record_approval_result(
-    engine: AsyncEngine, user_id: str, agent_id: str, card_id: str, ok: bool, message: str
+    engine: AsyncEngine, principal: Principal, agent_id: str, card_id: str, ok: bool, message: str
 ) -> None:
     async with engine.begin() as conn:
-        found = await _owned_agent(conn, user_id, agent_id)
+        found = (await owned_agent(conn, principal, agent_id)).id
         card = parse_uuid(card_id)
         if card is None or not await repository.set_approval_result(
-            conn, user_id, found, card, ok, message
+            conn, principal.sub, found, card, ok, message
         ):
             raise NotFound(MISSING_APPROVAL)
