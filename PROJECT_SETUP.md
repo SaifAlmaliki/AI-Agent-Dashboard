@@ -83,7 +83,8 @@ The same value must appear where the files list the same name (for example `BLYZ
 [services/rca-service/README.md](services/rca-service/README.md).
 
 `.env.local` (a copy of `.env.example`) is the one file for `npm run dev` on the host (section 3.5); the repo-root `.env` is
-only read by Compose, for shell-style variables such as `NEXT_PUBLIC_APP_URL` and `REPLAY_SPEED`. The web app needs no
+for Compose, for shell-style variables such as `NEXT_PUBLIC_APP_URL` and `REPLAY_SPEED` (`next dev` loads it too, but
+`.env.local` wins). The web app needs no
 database URL anywhere.
 
 ### 3.2 Add the AI keys and app secret

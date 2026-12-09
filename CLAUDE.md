@@ -34,9 +34,9 @@
 `npm run dev` · `build` · `start` · `lint` · `test` (node --test over `lib/**/*.test.ts`) · `db:migrate` (`docker compose run --rm migrate`: `alembic upgrade heads` as `blyzk_owner`) · `rca:types` (regenerates lib/api/types.ts from services/rca-service/openapi.json)
 Plant stack: `scripts\dev-replay.ps1 [-Speed 10]` (Windows) or `make replay` / `make up` in services/rca-service: compose up + CSV replay. Python checks from services/rca-service: `uv run ruff check src tests` · `uv run pytest -q` (unit) · `uv run pytest -m integration -q` (needs the test containers, see its README) · `uv run python -m rca.api.export_openapi` (then `npm run rca:types`). Dev token: `docker compose exec -T rca-api python -m rca.core.auth dev-token`.
 
-## Env vars (`.env`, template in `.env.example`)
-The web app has no database URL. In the `web` container the values come from `infra/env/web.env` + `infra/env/jobs.env` and `docker-compose.yml`; for `npm run dev` they live in `.env` / `.env.local` (git-ignored).
-`.env.local` is the one file of `npm run dev` (everything below, `NEXT_PUBLIC_APP_URL` too; git-ignored); the repo-root `.env` is only Compose's (the `NEXT_PUBLIC_APP_URL` build arg, `REPLAY_SPEED`). No auth keys (sign-in is in-app):
+## Env vars (`.env.local` for `npm run dev`, template in `.env.example`)
+The web app has no database URL. In the `web` container the values come from `infra/env/web.env` + `infra/env/jobs.env` and `docker-compose.yml`.
+`.env.local` is the one file to edit for `npm run dev` (everything below, `NEXT_PUBLIC_APP_URL` too; git-ignored); the repo-root `.env` holds Compose's variables (the `NEXT_PUBLIC_APP_URL` build arg, `REPLAY_SPEED`) — `next dev` also loads it, but `.env.local` wins. No auth keys (sign-in is in-app):
 `OPENROUTER_API_KEY` (agents, web search, cloud browser), `OPENROUTER_MODEL` (default `anthropic/claude-sonnet-5.5`), `AGENT_SECRETS_KEY` (seals approval-card tokens;
 32 bytes base64), `BROWSERBASE_API_KEY`,
 `COMPOSIO_API_KEY` (project key `ak_`; a consumer key `ck_` is refused because it's one person's accounts), `JOBS_TIMEOUT_SECONDS` (optional; default 300, max 1800), `JOBS_SIGNING_SECRET` (signs the worker's calls to the run route; same value in `infra/env/jobs.env`)
