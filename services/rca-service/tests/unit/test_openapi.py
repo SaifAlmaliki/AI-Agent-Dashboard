@@ -93,6 +93,32 @@ def test_browser_endpoints_document_their_conflicts_and_the_state_shape():
     }
 
 
+def test_task_endpoints_document_their_conflicts_and_the_run_payload():
+    spec = build_openapi()
+    tasks = spec["paths"]["/v1/agents/{id}/tasks"]
+    assert set(tasks) == {"get", "post"}
+    assert tasks["post"]["responses"]["201"] and "409" in tasks["post"]["responses"]
+    assert [p["name"] for p in tasks["get"]["parameters"]] == ["id", "limit"]
+    assert "409" in spec["paths"]["/v1/tasks/{id}/claim"]["post"]["responses"]
+    assert "204" in spec["paths"]["/v1/tasks/{id}/finish"]["post"]["responses"]
+    schemas = spec["components"]["schemas"]
+    assert set(schemas["TaskSummary"]["required"]) == {
+        "id",
+        "title",
+        "status",
+        "result",
+        "error",
+        "createdAt",
+    }
+    assert set(schemas["TaskForRun"]["required"]) == {"task", "agent", "widget", "schedule"}
+    assert set(schemas["FinishIn"]["required"]) == {
+        "usedBrowser",
+        "touchedPrivateData",
+        "actionsTaken",
+    }
+    assert schemas["StartTaskIn"]["properties"]["title"]["maxLength"] == 120
+
+
 def test_contract_lists_every_v1_route_with_bearer_security():
     spec = build_openapi()
     assert set(spec["paths"]) == {
@@ -125,6 +151,9 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/agents/{id}/approvals/{cardId}/result",
         "/v1/usage",
         "/v1/usage/report",
+        "/v1/agents/{id}/tasks",
+        "/v1/tasks/{id}/claim",
+        "/v1/tasks/{id}/finish",
         "/v1/meta",
         "/v1/assets",
         "/v1/assets/{stacker}",

@@ -27,7 +27,8 @@ replace every `REPLACE_ME`:
 | `infra/env/db.env` | `POSTGRES_PASSWORD`, `BLYZK_OWNER_PASSWORD`, `BLYZK_API_PASSWORD` | `db` only |
 | `infra/env/mosquitto.env` | `MOSQUITTO_USERNAME`, `MOSQUITTO_PASSWORD` | `mosquitto` only |
 | `infra/env/migrate.env` | `BLYZK_OWNER_PASSWORD` (`RETENTION_DAYS` only matters for a downgrade) | `migrate` only |
-| `infra/env/api.env` | `BLYZK_API_PASSWORD` | `rca-api`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
+| `infra/env/api.env` | `BLYZK_API_PASSWORD` | `rca-api`, `rca-jobs`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
+| `infra/env/jobs.env` | `JOBS_SIGNING_SECRET` (same value as in the web app's `.env.local`), `JOBS_TARGET_URL` (where the web app is), optional `JOBS_TIMEOUT_SECONDS`, `JOBS_POLL_SECONDS`, `JOBS_MAX_RUNNING` | `rca-api`, `rca-jobs` |
 | `infra/env/ingest.env` | `MQTT_*`: source broker host, login, TLS files | `ingest-mqtt` only |
 | `infra/env/collector.env` | `OPCUA_*`: security policy, certificates, read-only account | `collector-opcua` only |
 | `infra/env/replay.env` | `REPLAY_BROKER_*`: dev broker login for the replay | `replay` only |
@@ -55,7 +56,7 @@ scripts\dev-replay.ps1            # Windows: starts the stack and the CSV replay
 
 or on Linux/macOS from `services/rca-service`: `make replay`. Both run the same steps:
 
-1. `docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect`
+1. `docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect rca-jobs`
 2. `docker compose --profile replay up -d --build replay`
 
 Check it:
@@ -79,6 +80,7 @@ The Next.js app runs on the host (`npm run dev`) and reads `RCA_API_URL`, `RCA_W
 | `rca-api` | | FastAPI on `127.0.0.1:8080`. |
 | `ingest-mqtt` | | Subscribes to the source broker (read-only), writes time series, publishes events on the internal bus. |
 | `rca-detect` | | The only writer of stops, incidents and anomalies (schema `twin`). Takes the advisory lock, catches up on the stored events after a start, then follows the internal bus and publishes incidents, anomalies and a heartbeat on it. Runs the retention job every hour. No ports; only one instance can run (see "Detection"). |
+| `rca-jobs` | | The background-task worker. Every `JOBS_POLL_SECONDS` (15) it ends runs that died (running past `JOBS_TIMEOUT_SECONDS` + 60 s), queues due work and hands queued tasks to the web app's run route (`POST {JOBS_TARGET_URL}/api/jobs/agent-tasks`, signed with `JOBS_SIGNING_SECRET`) while fewer than `JOBS_MAX_RUNNING` are running. A task the web app did not take is sent again after 60 s, three times at most, then failed. One instance at a time (advisory lock; a second one logs `jobs_lock_busy` and waits). No ports. |
 | `replay` | `replay` | Plays the CSV export into the dev broker. |
 | `opcua-sim`, `collector-opcua` | `opcua` | IndustriAgents mock plant on `127.0.0.1:4840` and the read-only collector pointed at it. |
 

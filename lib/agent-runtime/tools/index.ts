@@ -19,7 +19,6 @@ import { createWidgetTools, createWidgetUpdateTool } from "@/lib/agent-runtime/t
 import type { ApiAuth } from "@/lib/api/client";
 import { actionLabel, appForAction, findApp } from "@/lib/apps/catalog";
 import { areAppsAvailable } from "@/lib/apps/composio";
-import { areJobsAvailable } from "@/lib/jobs";
 import type { SchedulePermissions } from "@/lib/schedules/permissions";
 import type { UsageMeter } from "@/lib/usage/meter";
 
@@ -135,7 +134,7 @@ export function createAgentToolset(context: AgentToolContext, options: AgentTool
   if (options.useBrowser && isBrowserAvailable()) {
     tools.push(...createBrowserTools({ browser, guard, budget, savedLoginHosts: options.savedLoginHosts ?? [], emit }));
   }
-  if (options.mode === "chat" && areJobsAvailable()) tools.push(offOnPrivateData(createBackgroundTaskTool(context.auth, context, emit), guard));
+  if (options.mode === "chat") tools.push(offOnPrivateData(createBackgroundTaskTool(context.auth, context.agentId, emit), guard));
   if (areAppsAvailable()) {
     tools.push(...createAppTools({ mcp: appsMcp, owner: context, mode: options.mode, guard, budget, emit, scheduledActions: options.mode === "background" ? options.permissions?.actions : [] }));
     if (options.mode === "chat") tools.push(createShowResultTool(emit));

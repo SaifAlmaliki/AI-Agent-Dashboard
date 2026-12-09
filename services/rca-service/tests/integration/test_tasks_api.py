@@ -111,10 +111,14 @@ async def test_every_route_needs_a_signed_in_user(api_client):
         assert (r.status_code, r.json()["code"]) == (401, "unauthorized"), (method, path)
 
 
-async def test_start_queues_a_task_and_kicks_the_dispatcher(api_client, api_engine, user, agent, jobs):
+async def test_start_queues_a_task_and_kicks_the_dispatcher(
+    api_client, api_engine, user, agent, jobs
+):
     me, headers = user
     r = await api_client.post(
-        f"/v1/agents/{agent}/tasks", json={"title": "Crawl", "prompt": "Find prices"}, headers=headers
+        f"/v1/agents/{agent}/tasks",
+        json={"title": "Crawl", "prompt": "Find prices"},
+        headers=headers,
     )
     assert r.status_code == 201, r.text
     body = r.json()
@@ -468,7 +472,11 @@ async def test_finish_writes_chat_message_except_widget(api_client, api_engine, 
     )
     assert ok["finished_at"] is not None and ok["actions_taken"] == []
     bad = await task_row(api_engine, failed)
-    assert (bad["status"], bad["result"], bad["error"]) == ("failed", None, "The browser is in use.")
+    assert (bad["status"], bad["result"], bad["error"]) == (
+        "failed",
+        None,
+        "The browser is in use.",
+    )
     assert (await task_row(api_engine, scheduled))["actions_taken"] == [taken]
 
     saved = await messages_of(api_engine, agent)
@@ -651,9 +659,7 @@ async def test_finish_needs_exactly_one_of_result_and_error(api_client, api_engi
         r = await api_client.post(f"/v1/tasks/{task}/finish", json=body, headers=headers)
         assert (r.status_code, r.json()["code"]) == (422, "invalid_request"), body
     assert (await task_row(api_engine, task))["status"] == "running"
-    empty = await api_client.post(
-        f"/v1/tasks/{task}/finish", json=result_of(""), headers=headers
-    )
+    empty = await api_client.post(f"/v1/tasks/{task}/finish", json=result_of(""), headers=headers)
     assert empty.status_code == 204
     assert (await task_row(api_engine, task))["status"] == "succeeded"
 

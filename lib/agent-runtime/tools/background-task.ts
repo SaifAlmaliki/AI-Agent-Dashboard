@@ -1,10 +1,10 @@
 import { tool } from "@openai/agents";
 import { z } from "zod";
-import { startAgentTask, type TaskOwner } from "@/lib/agent-tasks";
 import type { AgentRunEvent } from "@/lib/agent-runtime/protocol";
 import type { ApiAuth } from "@/lib/api/client";
+import { startTask } from "@/lib/api/tasks";
 
-export function createBackgroundTaskTool(auth: ApiAuth, owner: TaskOwner, emit: (event: AgentRunEvent) => void) {
+export function createBackgroundTaskTool(auth: ApiAuth, agentId: string, emit: (event: AgentRunEvent) => void) {
   return tool({
     name: "start_background_task",
     description:
@@ -14,7 +14,7 @@ export function createBackgroundTaskTool(auth: ApiAuth, owner: TaskOwner, emit: 
       brief: z.string().describe("The whole task: goal, sites, data to use, what to return, and anything they already confirmed."),
     }),
     execute: async ({ title, brief }) => {
-      const started = await startAgentTask(auth, owner, title.slice(0, 120), brief.slice(0, 20_000));
+      const started = await startTask(auth, agentId, title.slice(0, 120), brief.slice(0, 20_000));
       if (!started.ok) return `The background task didn't start: ${started.message} Do what you can here instead, or tell the user.`;
       emit({ type: "task_started", taskId: started.id, title: title.slice(0, 120) });
       return "The background task has started. Tell the user, and end your reply. Don't claim any results yet.";

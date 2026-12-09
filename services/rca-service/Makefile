@@ -5,7 +5,7 @@ SPEED ?= 10
 CSV ?= ../../nov 19 all signals/_Clone__MAA_Query.csv
 PARQUET := data/replay/stacking.parquet
 # One secrets file per container; see docker-compose.yml.
-ENV_FILES := ../../infra/env/db.env ../../infra/env/mosquitto.env ../../infra/env/migrate.env ../../infra/env/api.env ../../infra/env/ingest.env ../../infra/env/replay.env ../../infra/env/collector.env .env
+ENV_FILES := ../../infra/env/db.env ../../infra/env/mosquitto.env ../../infra/env/migrate.env ../../infra/env/api.env ../../infra/env/jobs.env ../../infra/env/ingest.env ../../infra/env/replay.env ../../infra/env/collector.env .env
 
 .PHONY: up down reset-twin test test-int replay-prepare replay openapi
 
@@ -13,7 +13,7 @@ up:
 	@for f in $(ENV_FILES); do test -f $$f || { cp $$f.example $$f; echo "Created $$f from $$f.example"; }; done; \
 	todo=$$(grep -l '^[^#]*REPLACE_ME' $(ENV_FILES) || true); \
 	if [ -n "$$todo" ]; then echo "Replace every REPLACE_ME in: $$todo (see the comments in each file), then run make up again."; exit 1; fi
-	$(COMPOSE) up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect
+	$(COMPOSE) up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect rca-jobs
 
 down:
 	$(COMPOSE) --profile replay --profile opcua down

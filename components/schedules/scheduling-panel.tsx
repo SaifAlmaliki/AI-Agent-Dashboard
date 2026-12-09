@@ -63,11 +63,6 @@ export function SchedulingPanel({ agentId }: { agentId: string }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {!view.jobsAvailable && (
-        <p className="rounded-lg border bg-muted/40 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
-          This app isn&apos;t at a public address yet, so the scheduling service can&apos;t reach it. Until it&apos;s deployed, schedules only run while someone has this page or the dashboard open.
-        </p>
-      )}
       {error && (
         <p role="alert" className="flex items-start gap-1.5 text-xs text-destructive">
           <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />

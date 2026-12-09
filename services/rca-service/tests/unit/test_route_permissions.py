@@ -21,6 +21,8 @@ RUN_ALLOWED: set[tuple[str, str]] = {
     ("POST", "/v1/agents/{id}/browser/lease/release"),
     ("POST", "/v1/agents/{id}/browser/current-url"),
     ("POST", "/v1/agents/{id}/browser/hosts"),
+    ("POST", "/v1/tasks/{id}/claim"),
+    ("POST", "/v1/tasks/{id}/finish"),
 }
 # The Phase-2 plant routers, until Task 17 folds them into the domain layout
 PLANT_PREFIXES = (

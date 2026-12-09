@@ -1,6 +1,75 @@
 {
   "components": {
     "schemas": {
+      "ActionField": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "ActionField",
+        "type": "object"
+      },
+      "ActionTaken": {
+        "description": "Something a scheduled run sent or changed. `ok` is null if the connection dropped.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "app": {
+            "title": "App",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ActionField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ok"
+          }
+        },
+        "required": [
+          "app",
+          "action",
+          "fields",
+          "ok",
+          "error"
+        ],
+        "title": "ActionTaken",
+        "type": "object"
+      },
       "AgentBrowser": {
         "properties": {
           "contextId": {
@@ -1175,6 +1244,56 @@
           "fields"
         ],
         "title": "FieldsBlock",
+        "type": "object"
+      },
+      "FinishIn": {
+        "description": "How a run ended: exactly one of `result` and a non-empty `error`.",
+        "properties": {
+          "actionsTaken": {
+            "items": {
+              "$ref": "#/components/schemas/ActionTaken"
+            },
+            "title": "Actionstaken",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "touchedPrivateData": {
+            "title": "Touchedprivatedata",
+            "type": "boolean"
+          },
+          "usedBrowser": {
+            "title": "Usedbrowser",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "usedBrowser",
+          "touchedPrivateData",
+          "actionsTaken"
+        ],
+        "title": "FinishIn",
         "type": "object"
       },
       "FixedArgument": {
@@ -2714,6 +2833,71 @@
         "title": "ScheduleDeclined",
         "type": "object"
       },
+      "ScheduleForRun": {
+        "description": "What a scheduled run reads of its schedule. `permissions` is the stored JSON as it is.",
+        "properties": {
+          "agentId": {
+            "format": "uuid",
+            "title": "Agentid",
+            "type": "string"
+          },
+          "brief": {
+            "title": "Brief",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "permissions": {
+            "additionalProperties": true,
+            "title": "Permissions",
+            "type": "object"
+          },
+          "privateBrief": {
+            "title": "Privatebrief",
+            "type": "boolean"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "useBrowser": {
+            "title": "Usebrowser",
+            "type": "boolean"
+          },
+          "widgetId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgetid"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "title",
+          "brief",
+          "useBrowser",
+          "timezone",
+          "privateBrief",
+          "permissions",
+          "widgetId"
+        ],
+        "title": "ScheduleForRun",
+        "type": "object"
+      },
       "ScheduleGone": {
         "additionalProperties": true,
         "properties": {
@@ -3277,6 +3461,26 @@
         "title": "StackerSummary",
         "type": "object"
       },
+      "StartTaskIn": {
+        "properties": {
+          "prompt": {
+            "maxLength": 20000,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "prompt"
+        ],
+        "title": "StartTaskIn",
+        "type": "object"
+      },
       "StateMessage": {
         "properties": {
           "item": {
@@ -3707,6 +3911,177 @@
           "items"
         ],
         "title": "TagsMessage",
+        "type": "object"
+      },
+      "TaskForRun": {
+        "description": "The claimed task with everything its run needs, so the run makes no further reads.",
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentOut"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleForRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskRef"
+          },
+          "widget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WidgetForRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "task",
+          "agent",
+          "widget",
+          "schedule"
+        ],
+        "title": "TaskForRun",
+        "type": "object"
+      },
+      "TaskRef": {
+        "properties": {
+          "agentId": {
+            "format": "uuid",
+            "title": "Agentid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "scheduleId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduleid"
+          },
+          "source": {
+            "enum": [
+              "chat",
+              "widget",
+              "schedule"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "userId": {
+            "title": "Userid",
+            "type": "string"
+          },
+          "widgetId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgetid"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "userId",
+          "title",
+          "prompt",
+          "source",
+          "widgetId",
+          "scheduleId"
+        ],
+        "title": "TaskRef",
+        "type": "object"
+      },
+      "TaskSummary": {
+        "description": "What the browser sees of a task. Leaves out the prompt, which it doesn't need.",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "result",
+          "error",
+          "createdAt"
+        ],
+        "title": "TaskSummary",
         "type": "object"
       },
       "TextBlock": {
@@ -4719,6 +5094,73 @@
           "sentiment"
         ],
         "title": "WidgetFigure",
+        "type": "object"
+      },
+      "WidgetForRun": {
+        "description": "What an update run reads of its widget. `design` and `data` are the stored JSON as it is.",
+        "properties": {
+          "agentId": {
+            "format": "uuid",
+            "title": "Agentid",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "design": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Design"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "privateBrief": {
+            "title": "Privatebrief",
+            "type": "boolean"
+          },
+          "privateData": {
+            "title": "Privatedata",
+            "type": "boolean"
+          },
+          "refreshBrief": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshbrief"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "title",
+          "design",
+          "data",
+          "refreshBrief",
+          "privateData",
+          "privateBrief"
+        ],
+        "title": "WidgetForRun",
         "type": "object"
       },
       "WidgetGoal": {
@@ -6284,6 +6726,135 @@
         ]
       }
     },
+    "/v1/agents/{id}/tasks": {
+      "get": {
+        "description": "The agent's latest background tasks from the chat, newest first. A pure read.",
+        "operationId": "list_tasks_v1_agents__id__tasks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TaskSummary"
+                  },
+                  "title": "Response List Tasks V1 Agents  Id  Tasks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Tasks",
+        "tags": [
+          "tasks"
+        ]
+      },
+      "post": {
+        "description": "Queues a background task; the worker hands it to the web app to run.",
+        "operationId": "start_task_v1_agents__id__tasks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartTaskIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such agent of yours"
+          },
+          "409": {
+            "description": "`limit_reached`: three are already active"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/v1/alarms": {
       "get": {
         "description": "Newest first. A full page also carries every further alarm stamped like its last row, so\nasking again with `before` = that timestamp loses none.",
@@ -7649,6 +8220,114 @@
           }
         ],
         "summary": "List Tags"
+      }
+    },
+    "/v1/tasks/{id}/claim": {
+      "post": {
+        "description": "queued -> running, with the agent and the widget or schedule the run needs.",
+        "operationId": "claim_task_v1_tasks__id__claim_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskForRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such task for this run"
+          },
+          "409": {
+            "description": "`already_claimed`: another delivery got it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Claim Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/v1/tasks/{id}/finish": {
+      "post": {
+        "description": "Records how the run ended. Repeating it changes nothing.",
+        "operationId": "finish_task_v1_tasks__id__finish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such task for this run"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Finish Task",
+        "tags": [
+          "tasks"
+        ]
       }
     },
     "/v1/usage": {

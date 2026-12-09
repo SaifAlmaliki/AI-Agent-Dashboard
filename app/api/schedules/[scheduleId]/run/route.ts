@@ -7,12 +7,12 @@ import { routeSession } from "@/lib/session";
 export async function POST(_request: Request, { params }: { params: Promise<{ scheduleId: string }> }) {
   const session = await routeSession();
   if (session instanceof Response) return session;
-  const { user, auth } = session;
+  const { user } = session;
 
   const id = z.uuid().safeParse((await params).scheduleId);
   const schedule = id.success ? await getOwnedSchedule(user.id, id.data) : undefined;
   if (!schedule || schedule.status === "proposed" || schedule.status === "declined") return Response.json({ error: "This schedule no longer exists." }, { status: 404 });
 
-  await startScheduleRun(auth, schedule);
+  await startScheduleRun(schedule);
   return Response.json({ ok: true });
 }

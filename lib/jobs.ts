@@ -1,8 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
-
-/** A signature older than this is refused, so a captured request can't be replayed later. */
-const SIGNATURE_MAX_AGE_SECONDS = 300;
 
 export type JobRun = { id: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled"; error: string | null };
 
@@ -23,8 +19,8 @@ function getPublicAppUrl(): string | undefined {
 }
 
 /**
- * Always false: CloudHike Jobs is retired (data-access Task 5 removed the signed /api/jobs routes it called).
- * Every caller takes its in-process after() path. The local rca-jobs worker arrives in Task 12; this file goes in Task 16.
+ * Always false: CloudHike Jobs is retired (data-access Task 5 removed the signed /api/jobs routes it called) and
+ * background tasks run through rca-jobs now. What still asks is the CloudHike schedule sync, which goes with this file in Task 16.
  */
 export const areJobsAvailable = () => false;
 
@@ -115,17 +111,4 @@ export async function setJobScheduleEnabled(id: string, enabled: boolean): Promi
 export async function deleteJobSchedule(id: string): Promise<void> {
   const response = await jobsFetch(`/schedules/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (!response.ok && response.status !== 404) throw Object.assign(new Error("Jobs refused to delete the schedule"), { status: response.status });
-}
-
-/** Checks that a request came from Jobs: HMAC-SHA256 of `<t>.<raw body>` with the API key, and a recent `t`. */
-export function verifyJobSignature(rawBody: string, header: string | null, now = Date.now()): boolean {
-  const key = process.env.JOBS_API_KEY;
-  if (!key || !header) return false;
-  const parts = Object.fromEntries(header.split(",").map((part) => part.split("=") as [string, string]));
-  const timestamp = Number(parts.t);
-  if (!timestamp || Math.abs(now / 1000 - timestamp) > SIGNATURE_MAX_AGE_SECONDS || !parts.v1) return false;
-
-  const expected = Buffer.from(createHmac("sha256", key).update(`${parts.t}.${rawBody}`).digest("hex"));
-  const received = Buffer.from(parts.v1);
-  return expected.length === received.length && timingSafeEqual(expected, received);
 }

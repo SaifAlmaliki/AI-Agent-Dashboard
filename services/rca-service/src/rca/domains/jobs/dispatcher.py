@@ -82,7 +82,9 @@ class NullDispatcher:
     async def dispatch(self, task_id: str, run_token: str) -> bool:
         if not self._said:
             self._said = True
-            log.warning("dispatch_disabled", reason="JOBS_TARGET_URL or JOBS_SIGNING_SECRET not set")
+            log.warning(
+                "dispatch_disabled", reason="JOBS_TARGET_URL or JOBS_SIGNING_SECRET not set"
+            )
         return False
 
 

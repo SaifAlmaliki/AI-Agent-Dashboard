@@ -10,5 +10,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ agen
 
   const asked = Number(new URL(request.url).searchParams.get("runs"));
   const runs = Number.isInteger(asked) && asked > 0 ? Math.min(asked, MAX_RUNS) : 20;
-  return Response.json(await getSchedulingView(owned.auth, owned.user.id, owned.agent.id, runs), { headers: { "Cache-Control": "no-store" } });
+  return Response.json(await getSchedulingView(owned.user.id, owned.agent.id, runs), { headers: { "Cache-Control": "no-store" } });
 }

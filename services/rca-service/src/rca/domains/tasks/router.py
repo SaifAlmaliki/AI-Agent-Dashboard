@@ -41,9 +41,7 @@ async def list_tasks(
     status_code=201,
     responses={**NO_SUCH_AGENT, 409: {"description": "`limit_reached`: three are already active"}},
 )
-async def start_task(
-    id: str, body: StartTaskIn, owner: Owner, runtime: RuntimeDep
-) -> TaskSummary:
+async def start_task(id: str, body: StartTaskIn, owner: Owner, runtime: RuntimeDep) -> TaskSummary:
     """Queues a background task; the worker hands it to the web app to run."""
     return await service.start_chat_task(runtime, owner, id, body.title, body.prompt)
 

@@ -264,9 +264,7 @@ async def test_dead_running_tasks_are_failed_per_source(api_engine, user, agent)
 
     assert await tasks_service.end_dead_runs(api_engine, TIMEOUT_S) == 3
 
-    errors = {
-        t: (await task_row(api_engine, t))["error"] for t in (chat, scheduled, widget)
-    }
+    errors = {t: (await task_row(api_engine, t))["error"] for t in (chat, scheduled, widget)}
     assert errors == {
         chat: "The task ran out of time or stopped before it finished.",
         scheduled: "The run ran out of time or stopped before it finished.",
@@ -362,9 +360,7 @@ async def test_one_bad_task_does_not_stop_the_dispatcher_failing_the_others(
 
 
 async def test_tick_ends_dead_runs_runs_the_hooks_then_dispatches(api_engine, user, agent):
-    dead = await seed_task(
-        api_engine, user["id"], agent, status="running", created_at=hours_ago(1)
-    )
+    dead = await seed_task(api_engine, user["id"], agent, status="running", created_at=hours_ago(1))
     queued = await seed_task(api_engine, user["id"], agent)
     calls: list[tuple[object, datetime]] = []
 

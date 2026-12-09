@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { AgentTaskSummary } from "@/lib/agent-tasks";
+import type { AgentTaskSummary } from "@/lib/api/tasks";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 5_000;

@@ -3,7 +3,7 @@
 import { api, ApiError, expectOk, type ApiAuth } from "./client.ts";
 import type { components } from "./types.ts";
 import type { ModelRow } from "../agent-runtime/history.ts";
-import { taskMessageText, type ChatMessageView, type MessagePage, type ReplyParts } from "../agent-runtime/protocol.ts";
+import type { ChatMessageView, MessagePage, ReplyParts } from "../agent-runtime/protocol.ts";
 import { readViewCards } from "../agent-runtime/read-card.ts";
 
 type MessageIn = components["schemas"]["MessageIn"];
@@ -36,10 +36,6 @@ export async function saveAgentReply(auth: ApiAuth, agentId: string, reply: Repl
   if (failure) items.push(message({ role: "agent", content: failure, failed: true }));
   if (items.length > 0) await save(auth, agentId, items);
 }
-
-/** How a finished background task reads in the conversation (until `finish` itself saves it, Task 12). */
-export const saveTaskMessage = (auth: ApiAuth, task: { agentId: string; title: string; result: string | null; error: string | null; source?: string }, touchedPrivateData = false) =>
-  save(auth, task.agentId, [message({ role: "agent", content: taskMessageText(task), failed: !!task.error, touchedPrivateData })]);
 
 /**
  * The latest messages, or with `before` the ones before that cursor, with the answers to their cards. rca-api hands a card

@@ -247,6 +247,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tasks
+         * @description The agent's latest background tasks from the chat, newest first. A pure read.
+         */
+        get: operations["list_tasks_v1_agents__id__tasks_get"];
+        put?: never;
+        /**
+         * Start Task
+         * @description Queues a background task; the worker hands it to the web app to run.
+         */
+        post: operations["start_task_v1_agents__id__tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/alarms": {
         parameters: {
             query?: never;
@@ -640,6 +664,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tasks/{id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim Task
+         * @description queued -> running, with the agent and the widget or schedule the run needs.
+         */
+        post: operations["claim_task_v1_tasks__id__claim_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Task
+         * @description Records how the run ended. Repeating it changes nothing.
+         */
+        post: operations["finish_task_v1_tasks__id__finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/usage": {
         parameters: {
             query?: never;
@@ -785,6 +849,29 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActionField */
+        ActionField: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /**
+         * ActionTaken
+         * @description Something a scheduled run sent or changed. `ok` is null if the connection dropped.
+         */
+        ActionTaken: {
+            /** Action */
+            action: string;
+            /** App */
+            app: string;
+            /** Error */
+            error: string | null;
+            /** Fields */
+            fields: components["schemas"]["ActionField"][];
+            /** Ok */
+            ok: boolean | null;
+        };
         /** AgentBrowser */
         AgentBrowser: {
             /** Contextid */
@@ -1260,6 +1347,22 @@ export interface components {
             kind: "fields";
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * FinishIn
+         * @description How a run ended: exactly one of `result` and a non-empty `error`.
+         */
+        FinishIn: {
+            /** Actionstaken */
+            actionsTaken: components["schemas"]["ActionTaken"][];
+            /** Error */
+            error?: string | null;
+            /** Result */
+            result?: string | null;
+            /** Touchedprivatedata */
+            touchedPrivateData: boolean;
+            /** Usedbrowser */
+            usedBrowser: boolean;
         };
         /** FixedArgument */
         FixedArgument: {
@@ -1854,6 +1957,38 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * ScheduleForRun
+         * @description What a scheduled run reads of its schedule. `permissions` is the stored JSON as it is.
+         */
+        ScheduleForRun: {
+            /**
+             * Agentid
+             * Format: uuid
+             */
+            agentId: string;
+            /** Brief */
+            brief: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Permissions */
+            permissions: {
+                [key: string]: unknown;
+            };
+            /** Privatebrief */
+            privateBrief: boolean;
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
+            /** Usebrowser */
+            useBrowser: boolean;
+            /** Widgetid */
+            widgetId: string | null;
+        };
         /** ScheduleGone */
         ScheduleGone: {
             /**
@@ -2048,6 +2183,13 @@ export interface components {
             path: string;
             state: components["schemas"]["StackerState"];
         };
+        /** StartTaskIn */
+        StartTaskIn: {
+            /** Prompt */
+            prompt: string;
+            /** Title */
+            title: string;
+        };
         /** StateMessage */
         StateMessage: {
             item: components["schemas"]["StackerState"];
@@ -2197,6 +2339,71 @@ export interface components {
              * @enum {string}
              */
             type: "tags";
+        };
+        /**
+         * TaskForRun
+         * @description The claimed task with everything its run needs, so the run makes no further reads.
+         */
+        TaskForRun: {
+            agent: components["schemas"]["AgentOut"];
+            schedule: components["schemas"]["ScheduleForRun"] | null;
+            task: components["schemas"]["TaskRef"];
+            widget: components["schemas"]["WidgetForRun"] | null;
+        };
+        /** TaskRef */
+        TaskRef: {
+            /**
+             * Agentid
+             * Format: uuid
+             */
+            agentId: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Prompt */
+            prompt: string;
+            /** Scheduleid */
+            scheduleId: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "chat" | "widget" | "schedule";
+            /** Title */
+            title: string;
+            /** Userid */
+            userId: string;
+            /** Widgetid */
+            widgetId: string | null;
+        };
+        /**
+         * TaskSummary
+         * @description What the browser sees of a task. Leaves out the prompt, which it doesn't need.
+         */
+        TaskSummary: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Result */
+            result: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /** Title */
+            title: string;
         };
         /** TextBlock */
         TextBlock: {
@@ -2556,6 +2763,38 @@ export interface components {
             value: string;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * WidgetForRun
+         * @description What an update run reads of its widget. `design` and `data` are the stored JSON as it is.
+         */
+        WidgetForRun: {
+            /**
+             * Agentid
+             * Format: uuid
+             */
+            agentId: string;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Design */
+            design: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Privatebrief */
+            privateBrief: boolean;
+            /** Privatedata */
+            privateData: boolean;
+            /** Refreshbrief */
+            refreshBrief: string | null;
+            /** Title */
+            title: string;
         };
         /** WidgetGoal */
         WidgetGoal: {
@@ -3500,6 +3739,95 @@ export interface operations {
             };
         };
     };
+    list_tasks_v1_agents__id__tasks_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSummary"][];
+                };
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_task_v1_agents__id__tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartTaskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSummary"];
+                };
+            };
+            /** @description No such agent of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `limit_reached`: three are already active */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_alarms_v1_alarms_get: {
         parameters: {
             query?: {
@@ -4226,6 +4554,91 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TagInfo"][];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_task_v1_tasks__id__claim_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskForRun"];
+                };
+            };
+            /** @description No such task for this run */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `already_claimed`: another delivery got it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_task_v1_tasks__id__finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such task for this run */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

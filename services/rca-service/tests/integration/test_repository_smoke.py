@@ -11,12 +11,13 @@ from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from rca.core.db import create_engine
-from rca.db.app_tables import users
+from rca.db.app_tables import agent_schedules, users, widgets
 from rca.domains.agents import repository as agents_repository
 from rca.domains.auth import repository as auth
 from rca.domains.browsers import repository as browsers_repository
 from rca.domains.dashboards import repository as dashboards_repository
 from rca.domains.messages import repository as messages_repository
+from rca.domains.tasks import repository as tasks_repository
 from rca.domains.usage import repository as usage_repository
 from rca.domains.users import repository as users_repository
 
@@ -124,6 +125,35 @@ SMOKE_CALLS: dict[str, Callable[[AsyncConnection], Awaitable[object]]] = {
     "usage.by_source": lambda c: usage_repository.by_source(c, "u1", _START),
     "usage.by_kind": lambda c: usage_repository.by_kind(c, "u1", _START),
     "usage.activity": lambda c: usage_repository.activity(c, "u1", _START),
+    "tasks.database_now": lambda c: tasks_repository.database_now(c),
+    "tasks.lock_agent_tasks": lambda c: tasks_repository.lock_agent_tasks(c, UUID(int=1)),
+    "tasks.lock_dispatch": lambda c: tasks_repository.lock_dispatch(c),
+    "tasks.count_active_chat_tasks": lambda c: tasks_repository.count_active_chat_tasks(
+        c, UUID(int=1)
+    ),
+    "tasks.insert_task": lambda c: _insert_task(c),
+    "tasks.find_task": lambda c: tasks_repository.find_task(c, "u1", UUID(int=1)),
+    "tasks.list_chat_tasks": lambda c: tasks_repository.list_chat_tasks(c, "u1", UUID(int=1), 10),
+    "tasks.claim_task": lambda c: tasks_repository.claim_task(c, UUID(int=1), "u1"),
+    "tasks.finish_task": lambda c: tasks_repository.finish_task(
+        c,
+        UUID(int=1),
+        tasks_repository.Outcome(result="ok", actions_taken=[{"app": "a"}]),
+        "u1",
+    ),
+    "tasks.set_widget_sync_error": lambda c: tasks_repository.set_widget_sync_error(
+        c, "u1", UUID(int=1), "problem"
+    ),
+    "tasks.linked_widget": lambda c: tasks_repository.linked_widget(c, "u1", UUID(int=1)),
+    "tasks.claim_widget_update": lambda c: _claim_widget_update(c),
+    "tasks.claim_schedule_run": lambda c: _claim_schedule_run(c),
+    "tasks.task_for_run": lambda c: tasks_repository.task_for_run(c, UUID(int=1)),
+    "tasks.dead_running_tasks": lambda c: tasks_repository.dead_running_tasks(c, _START),
+    "tasks.count_running": lambda c: tasks_repository.count_running(c),
+    "tasks.queued_for_disabled_owners": lambda c: tasks_repository.queued_for_disabled_owners(c),
+    "tasks.exhausted_queued": lambda c: tasks_repository.exhausted_queued(c, _START),
+    "tasks.queued_ready": lambda c: tasks_repository.queued_ready(c, _START, 3),
+    "tasks.mark_dispatched": lambda c: tasks_repository.mark_dispatched(c, UUID(int=1), _START),
 }
 _START = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -149,6 +179,37 @@ async def _smoke_agent(conn: AsyncConnection) -> UUID:
         conn, "smoke-chat", name="N", avatar="bot", color="blue", instructions=None
     )
     return row.id
+
+
+async def _insert_task(conn: AsyncConnection) -> None:
+    agent_id = await _smoke_agent(conn)
+    await tasks_repository.insert_task(
+        conn, {"agent_id": agent_id, "user_id": "smoke-chat", "title": "T", "prompt": "P"}
+    )
+
+
+async def _claim_widget_update(conn: AsyncConnection) -> None:
+    agent_id = await _smoke_agent(conn)
+    widget = (
+        await conn.execute(
+            insert(widgets)
+            .values(user_id="smoke-chat", agent_id=agent_id, title="W", data={}, refresh_brief="b")
+            .returning(*widgets.c)
+        )
+    ).one()
+    await tasks_repository.claim_widget_update(conn, widget)
+
+
+async def _claim_schedule_run(conn: AsyncConnection) -> None:
+    agent_id = await _smoke_agent(conn)
+    schedule = (
+        await conn.execute(
+            insert(agent_schedules)
+            .values(user_id="smoke-chat", agent_id=agent_id, title="S", brief="b", rule={})
+            .returning(*agent_schedules.c)
+        )
+    ).one()
+    await tasks_repository.claim_schedule_run(conn, schedule)
 
 
 async def _insert_browser(conn: AsyncConnection) -> None:

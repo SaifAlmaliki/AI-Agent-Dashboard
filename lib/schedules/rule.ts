@@ -277,6 +277,4 @@ export type SchedulingView = {
   tasks: TaskScheduleView[];
   runs: ScheduleRunView[];
   hasMoreRuns: boolean;
-  /** False when the app has no public address, so Jobs can't call it and schedules only run while someone has it open. */
-  jobsAvailable: boolean;
 };

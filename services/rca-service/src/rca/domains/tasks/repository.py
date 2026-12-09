@@ -1,5 +1,5 @@
-"""All SQL of the tasks domain: the queue of background runs (`agent_tasks`) with its claims, and the
-widget and schedule rows a run reads. The queries a user asks take the owner's id; the ones the
+"""All SQL of the tasks domain: the queue of background runs (`agent_tasks`) with its claims, and
+the widget and schedule rows a run reads. The queries a user asks take the owner's id; the ones the
 dispatcher and the sweeper ask (`queued_ready`, `dead_running_tasks`, ...) look at every owner."""
 
 from collections.abc import Sequence
@@ -86,7 +86,9 @@ async def database_now(conn: AsyncConnection) -> datetime:
 async def lock_agent_tasks(conn: AsyncConnection, agent_id: UUID) -> None:
     """Serialises the starts of one agent's tasks until the transaction ends, so counting the
     active ones and adding another can't be raced."""
-    await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:agent))"), {"agent": str(agent_id)})
+    await conn.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:agent))"), {"agent": str(agent_id)}
+    )
 
 
 async def lock_dispatch(conn: AsyncConnection) -> None:
@@ -183,7 +185,13 @@ async def set_widget_sync_error(
 async def linked_widget(conn: AsyncConnection, user_id: str, schedule_id: UUID) -> Row | None:
     """The widget a schedule feeds, when it is active and its own updates are not paused."""
     result = await conn.execute(
-        select(widgets.c.id, widgets.c.user_id, widgets.c.agent_id, widgets.c.title, widgets.c.refresh_brief)
+        select(
+            widgets.c.id,
+            widgets.c.user_id,
+            widgets.c.agent_id,
+            widgets.c.title,
+            widgets.c.refresh_brief,
+        )
         .join(agent_schedules, agent_schedules.c.widget_id == widgets.c.id)
         .where(
             agent_schedules.c.id == schedule_id,
@@ -217,7 +225,9 @@ async def claim_widget_update(conn: AsyncConnection, widget: Row) -> Row | None:
     )
     task = result.first()
     if task is not None:
-        await conn.execute(update(widgets).where(widgets.c.id == widget.id).values(last_run_at=func.now()))
+        await conn.execute(
+            update(widgets).where(widgets.c.id == widget.id).values(last_run_at=func.now())
+        )
     return task
 
 
@@ -249,9 +259,7 @@ async def claim_schedule_run(conn: AsyncConnection, schedule: Row) -> Row | None
 
 async def task_for_run(conn: AsyncConnection, task_id: UUID) -> TaskForRunRow | None:
     """The task and what its run reads, all of the task's owner."""
-    task = (
-        await conn.execute(select(*_TASK_COLUMNS).where(agent_tasks.c.id == task_id))
-    ).first()
+    task = (await conn.execute(select(*_TASK_COLUMNS).where(agent_tasks.c.id == task_id))).first()
     if task is None:
         return None
     agent = await agents.find_agent(conn, task.user_id, task.agent_id)

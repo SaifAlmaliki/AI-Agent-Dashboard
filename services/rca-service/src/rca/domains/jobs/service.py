@@ -30,7 +30,9 @@ T = TypeVar("T")
 log = structlog.get_logger()
 
 
-async def claim_each(rows: Iterable[T], claim: Callable[[T], Awaitable[bool]], *, event: str) -> int:
+async def claim_each(
+    rows: Iterable[T], claim: Callable[[T], Awaitable[bool]], *, event: str
+) -> int:
     """Runs `claim` for every row and counts the ones that queued something. A row that raises
     (a rule the engine can't read, say) is logged as `event` and skipped: it never stops the
     others, and it is tried again on the next pass."""
@@ -69,7 +71,9 @@ class JobsService:
         fails is logged and the next one still runs."""
         await _guarded("tick_step_failed", "end_dead_runs", self._end_dead_runs())
         for hook in self._due_work:
-            await _guarded("due_work_failed", getattr(hook, "__name__", repr(hook)), self._due(hook))
+            await _guarded(
+                "due_work_failed", getattr(hook, "__name__", repr(hook)), self._due(hook)
+            )
         await _guarded("tick_step_failed", "dispatch_ready", self.dispatch_ready())
 
     async def _end_dead_runs(self) -> int:

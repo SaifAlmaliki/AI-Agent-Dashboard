@@ -26,6 +26,7 @@ $envFiles = @(
     'infra\env\mosquitto.env',
     'infra\env\migrate.env',
     'infra\env\api.env',
+    'infra\env\jobs.env',
     'infra\env\ingest.env',
     'infra\env\replay.env',
     'infra\env\collector.env',
@@ -45,13 +46,13 @@ if ($created) { Write-Host ('Created from their .example files: ' + ($created -j
 if ($unfinished) {
     Write-Host ('Replace every REPLACE_ME in: ' + ($unfinished -join ', '))
     Write-Host 'The passwords in infra\env must match across files (BLYZK_OWNER_PASSWORD in db.env and migrate.env, BLYZK_API_PASSWORD in db.env and api.env,'
-    Write-Host 'the broker password in mosquitto.env, MQTT_PASSWORD in ingest.env, REPLAY_BROKER_PASSWORD in replay.env and BUS_PASSWORD in services\rca-service\.env).'
+    Write-Host 'the broker password in mosquitto.env, MQTT_PASSWORD in ingest.env, REPLAY_BROKER_PASSWORD in replay.env and BUS_PASSWORD in services\rca-service\.env; JOBS_SIGNING_SECRET in jobs.env must equal the one in the web app''s .env.local).'
     Write-Host 'Generate a value with: python -c "import secrets; print(secrets.token_urlsafe(32))"'
     Write-Host 'Then run this script again.'
     exit 1
 }
 
-docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect
+docker compose up -d --build db mosquitto migrate rca-api ingest-mqtt rca-detect rca-jobs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $env:REPLAY_SPEED = "$Speed"

@@ -1,27 +1,26 @@
-import { and, eq, inArray, lt } from "drizzle-orm";
-import { after } from "next/server";
-import { agentTasks, db, widgets, type AgentTask, type Widget } from "@/db";
+import { eq } from "drizzle-orm";
+import { agentTasks, db, widgets, type Widget } from "@/db";
 import { describeRunError } from "@/lib/agent-runtime/errors";
 import { getJobTimeoutSeconds } from "@/lib/agent-runtime/limits";
 import { streamAgentReply } from "@/lib/agent-runtime/run";
 import { isBrowserStep } from "@/lib/agent-runtime/tools";
-import { finishTask } from "@/lib/agent-tasks";
-import { getUserAgent } from "@/lib/api/agents";
+import type { Agent } from "@/lib/api/agents";
 import type { ApiAuth } from "@/lib/api/client";
-import { areJobsAvailable, startJobRun } from "@/lib/jobs";
+import { finishTask, type TaskRef, type WidgetForRun } from "@/lib/api/tasks";
 import { nextRunAfter, type ScheduleRule } from "@/lib/schedules/rule";
 import { deleteJobSchedules, replaceJobSchedules, switchJobSchedules, type JobScheduleSpec } from "@/lib/schedules/sync";
-import { FORM_FIELDS, resolveWidgetForm } from "@/lib/widgets/spec";
+import { areJobsAvailable } from "@/lib/jobs";
+import { FORM_FIELDS, resolveWidgetForm, type WidgetData, type WidgetDesign } from "@/lib/widgets/spec";
 
 export const WIDGET_REFRESH_PATH = "/api/jobs/widget-refresh";
 
-/** How many overdue widgets one look at the dashboard can start, because each one is an agent run. */
+/** How many overdue widgets one look at the dashboard can queue, because each one is an agent run. */
 const MAX_CATCH_UPS = 3;
 /** A scheduled run gets this long before a viewer starts one, so they don't race. */
 const SCHEDULED_GRACE_MS = 15 * 60_000;
 
+/** Also what rca-api puts on the widget (`sync_error`) when an update fails. */
 const NO_NEW_DATA = "The last update couldn't get new data, so this may be out of date.";
-const RAN_OUT = "The last update stopped before it finished, so this may be out of date.";
 
 function jobSpec(widget: Widget, rule: ScheduleRule, timezone: string, enabled: boolean): JobScheduleSpec {
   return { seed: widget.id, name: `Widget: ${widget.title}`, rule, timezone, path: WIDGET_REFRESH_PATH, body: { widgetId: widget.id }, enabled };
@@ -63,33 +62,8 @@ export async function changeWidgetSchedule(widget: Widget, change: { rule?: Sche
   return row;
 }
 
-/** Nothing reports back from an update whose job died, so anything past the job's own limit is over. */
-async function endDeadUpdates(auth: ApiAuth, widgetId: string) {
-  const cutoff = new Date(Date.now() - (getJobTimeoutSeconds() + 60) * 1000);
-  const dead = await db
-    .select({ id: agentTasks.id })
-    .from(agentTasks)
-    .where(and(eq(agentTasks.widgetId, widgetId), inArray(agentTasks.status, ["queued", "running"]), lt(agentTasks.createdAt, cutoff)));
-  if (dead.length === 0) return;
-  await Promise.all(dead.map(({ id }) => finishTask(auth, id, { error: RAN_OUT })));
-  await db.update(widgets).set({ syncError: RAN_OUT }).where(eq(widgets.id, widgetId));
-}
-
-/** Takes the widget's one update slot. Undefined means an update is already going, so this one isn't needed. */
-export async function claimWidgetUpdate(auth: ApiAuth, widget: Widget, status: "queued" | "running", jobRunId?: string | null): Promise<AgentTask | undefined> {
-  if (!widget.refreshBrief) return undefined;
-  await endDeadUpdates(auth, widget.id);
-  const [task] = await db
-    .insert(agentTasks)
-    .values({ agentId: widget.agentId, userId: widget.userId, title: `Update: ${widget.title}`, prompt: widget.refreshBrief, source: "widget", widgetId: widget.id, status, jobRunId })
-    .onConflictDoNothing()
-    .returning();
-  if (task) await db.update(widgets).set({ lastRunAt: new Date() }).where(eq(widgets.id, widget.id));
-  return task;
-}
-
-function updatePrompt(widget: Widget): string {
-  const form = resolveWidgetForm(widget.design!, widget.data);
+function updatePrompt(widget: WidgetForRun): string {
+  const form = resolveWidgetForm(widget.design as WidgetDesign, widget.data as WidgetData);
   // With nothing drawn yet, any field could be what brings the card to life.
   const fields = form ? FORM_FIELDS[form] : ["headline", "stats", "series", "items", "parts", "progress", "goals"];
   return [
@@ -105,14 +79,9 @@ function updatePrompt(widget: Widget): string {
     .join("\n\n");
 }
 
-/** Runs one update to the end. Text only goes to the task record. The widget changes only if the tool delivered data, so a failed run keeps the last good values. `auth` is the session of the request that started it. */
-export async function runWidgetUpdate(auth: ApiAuth, task: AgentTask, widget: Widget): Promise<void> {
+/** Runs one update to the end. Text only goes to the task record. The widget changes only if the tool delivered data, so a failed run keeps the last good values (rca-api marks the widget when the update fails). `auth` is the run's token. */
+export async function runWidgetUpdate(auth: ApiAuth, task: TaskRef, widget: WidgetForRun, agent: Agent): Promise<void> {
   try {
-    const agent = await getUserAgent(auth, widget.agentId);
-    if (!agent) {
-      await finishTask(auth, task.id, { error: "This agent no longer exists." });
-      return;
-    }
     const signal = AbortSignal.timeout((getJobTimeoutSeconds() - 10) * 1000);
     const reply = streamAgentReply(agent, [{ role: "user", content: updatePrompt(widget) }], signal, {
       mode: "background",
@@ -136,39 +105,26 @@ export async function runWidgetUpdate(auth: ApiAuth, task: AgentTask, widget: Wi
       await finishTask(auth, task.id, { result: text.trim() || "Updated." }, { usedBrowser });
     } else {
       await finishTask(auth, task.id, { error: text.trim().slice(0, 500) || NO_NEW_DATA }, { usedBrowser });
-      await db.update(widgets).set({ syncError: NO_NEW_DATA }).where(eq(widgets.id, widget.id));
     }
   } catch (err) {
     await finishTask(auth, task.id, { error: describeRunError(err, widget.agentId) });
-    await db.update(widgets).set({ syncError: NO_NEW_DATA }).where(eq(widgets.id, widget.id));
   }
 }
 
 /**
- * Starts an update without waiting for it. It goes through Jobs where that's available, because a run outlasts a request
- * there. Without Jobs (localhost) it runs after the response. False means there's nothing to do or it's already going.
+ * Queues an update without waiting for it: rca-jobs hands it to the web app to run within a poll. The row is
+ * one of the widget's two at most (the unique index), so False means there's nothing to do or it's already going.
  */
-export async function startWidgetUpdate(auth: ApiAuth, widget: Widget): Promise<boolean> {
-  const task = await claimWidgetUpdate(auth, widget, "queued");
+export async function startWidgetUpdate(widget: Widget): Promise<boolean> {
+  if (!widget.refreshBrief) return false;
+  const [task] = await db
+    .insert(agentTasks)
+    .values({ agentId: widget.agentId, userId: widget.userId, title: `Update: ${widget.title}`, prompt: widget.refreshBrief, source: "widget", widgetId: widget.id })
+    .onConflictDoNothing()
+    .returning({ id: agentTasks.id });
   if (!task) return false;
-
-  if (!areJobsAvailable()) {
-    after(async () => {
-      const [claimed] = await db.update(agentTasks).set({ status: "running" }).where(eq(agentTasks.id, task.id)).returning();
-      if (claimed) await runWidgetUpdate(auth, claimed, widget);
-    });
-    return true;
-  }
-
-  try {
-    const run = await startJobRun({ path: "/api/jobs/agent-tasks", body: { taskId: task.id }, timeoutSeconds: getJobTimeoutSeconds() });
-    await db.update(agentTasks).set({ jobRunId: run.id }).where(eq(agentTasks.id, task.id));
-    return true;
-  } catch (err) {
-    console.error("Couldn't start a widget update", { status: (err as { status?: unknown })?.status });
-    await finishTask(auth, task.id, { error: "The background service couldn't be reached." });
-    return false;
-  }
+  await db.update(widgets).set({ lastRunAt: new Date() }).where(eq(widgets.id, widget.id));
+  return true;
 }
 
 /** True when a widget has missed its time: Jobs skipped it (over a limit, or an outage), or there's no schedule at all. A paused one never is. */
@@ -180,14 +136,13 @@ export function isWidgetOverdue(widget: Widget, now = Date.now()): boolean {
 }
 
 /**
- * Called whenever someone looks at widgets, so nobody reads old data because a run was missed. Also clears updates
- * whose job died, and retries a schedule that couldn't be created. Never throws, because the read matters more.
+ * Called whenever someone looks at widgets, so nobody reads old data because a run was missed. Also retries a
+ * schedule that couldn't be created. Never throws, because the read matters more.
  */
-export async function catchUpWidgets(auth: ApiAuth, rows: Widget[]): Promise<void> {
+export async function catchUpWidgets(rows: Widget[]): Promise<void> {
   try {
-    await Promise.all(rows.filter((row) => row.refreshBrief).map((row) => endDeadUpdates(auth, row.id)));
     await Promise.all(rows.filter((row) => row.jobScheduleIds.length === 0).map(registerWidgetSchedule));
-    await Promise.all(rows.filter((row) => isWidgetOverdue(row)).slice(0, MAX_CATCH_UPS).map((row) => startWidgetUpdate(auth, row)));
+    await Promise.all(rows.filter((row) => isWidgetOverdue(row)).slice(0, MAX_CATCH_UPS).map((row) => startWidgetUpdate(row)));
   } catch (err) {
     console.error("Widget catch-up failed", err);
   }

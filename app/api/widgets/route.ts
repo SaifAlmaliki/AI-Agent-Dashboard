@@ -6,7 +6,7 @@ import { listWidgetRows, listWidgets } from "@/lib/widgets/store";
 export async function GET(request: Request) {
   const session = await routeSession();
   if (session instanceof Response) return session;
-  const { user, auth } = session;
+  const { user } = session;
 
   const { searchParams } = new URL(request.url);
   const scope = { agentId: searchParams.get("agentId") ?? undefined, dashboardId: searchParams.get("dashboardId") ?? undefined };
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (![scope.agentId, scope.dashboardId].every((id) => !id || uuid.test(id))) return Response.json({ widgets: [] });
 
-  await catchUpWidgets(auth, await listWidgetRows(user.id, scope));
+  await catchUpWidgets(await listWidgetRows(user.id, scope));
   // Read after the catch-up, so a widget it just started already shows as updating.
   return Response.json({ widgets: await listWidgets(user.id, scope) }, { headers: { "Cache-Control": "no-store" } });
 }

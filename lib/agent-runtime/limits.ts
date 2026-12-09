@@ -17,7 +17,7 @@ export type RunLimits = {
   browserSessionSeconds: number;
 };
 
-/** What the job waits for. CloudHike Jobs allows 300 seconds unless JOBS_TIMEOUT_SECONDS is set, capped at 1800 because that is the longest a function on this host (maxDuration in the jobs routes) may run. */
+/** How long a background run may take: 300 seconds unless JOBS_TIMEOUT_SECONDS says otherwise (120 to 1800). rca-jobs reads the same variable and ends a run that is still going a minute after this. */
 export function getJobTimeoutSeconds(): number {
   const configured = Number(process.env.JOBS_TIMEOUT_SECONDS);
   return Number.isInteger(configured) && configured >= 120 ? Math.min(configured, 1800) : 300;
