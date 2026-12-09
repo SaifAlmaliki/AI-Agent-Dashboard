@@ -2,6 +2,7 @@ import type { Stagehand } from "@browserbasehq/stagehand";
 import { z } from "zod";
 import { ownedAgent } from "@/lib/agent-route";
 import { BrowserError, addSignedInHost, closeSession, openSession } from "@/lib/agent-runtime/browser/lease";
+import { loginPollVerdict } from "@/lib/agent-runtime/browser/lease-rules";
 import { activePage, connectStagehand } from "@/lib/agent-runtime/browser/stagehand";
 import { EndpointError, assertPublicHost } from "@/lib/agent-runtime/endpoint";
 import type { BrowserLoginEvent } from "@/lib/agent-runtime/protocol";
@@ -62,9 +63,7 @@ export async function POST(request: Request, context: Context) {
         let lastUrl = url.href;
         while (!request.signal.aborted && Date.now() < deadline) {
           await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-          // One failed read says nothing about the session, so it only skips this check.
-          const state = await getBrowserState(auth, agent.id);
-          if (state.ok && state.data.sessionId !== sessionId) break;
+          if (loginPollVerdict(await getBrowserState(auth, agent.id), sessionId) === "ended") break;
           const current = activePage(stagehand).url();
           if (current !== lastUrl) {
             lastUrl = current;

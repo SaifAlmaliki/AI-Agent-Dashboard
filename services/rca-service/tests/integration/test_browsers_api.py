@@ -7,6 +7,7 @@ from tests.helpers import assert_not_found_for_bad_ids
 
 from rca.core.security import sign_run_token
 from rca.db.app_tables import agent_browsers, agents
+from rca.domains.browsers import service
 
 pytestmark = pytest.mark.integration
 
@@ -199,6 +200,27 @@ async def test_create_row_once(api_client, api_engine, user):
     assert again.json()["state"]["contextId"] == row.context_id
 
 
+async def test_creating_a_row_for_an_agent_deleted_meanwhile_is_404(
+    api_client, api_engine, user, monkeypatch
+):
+    """The agent exists when the path is checked and is gone when the row is inserted: the
+    foreign key refuses it, which is the same 404 as any missing agent, not a 500."""
+    me, headers = user
+    agent_id = await seed_agent(api_engine, me)
+    real = service.owned_agent
+
+    async def checked_then_deleted(conn, principal, id_):
+        row = await real(conn, principal, id_)
+        async with api_engine.begin() as other:
+            await other.execute(agents.delete().where(agents.c.id == row.id))
+        return row
+
+    monkeypatch.setattr(service, "owned_agent", checked_then_deleted)
+    r = await api_client.post(url(agent_id), headers=headers, json={"contextId": "ctx-a"})
+    assert (r.status_code, r.json()) == (404, {"detail": GONE, "code": "not_found"})
+    assert await stored(api_engine, agent_id) is None
+
+
 async def test_lease_cas_one_winner(api_client, api_engine, user):
     me, headers = user
     agent_id = await seed_agent(api_engine, me)
@@ -256,8 +278,9 @@ async def test_confirm_abort_release(api_client, api_engine, user):
     agent_id = await seed_agent(api_engine, me)
     await seed_browser(api_engine, me, agent_id)
 
-    # nothing is starting yet, so confirming changes nothing
-    assert (await confirm(api_client, headers, agent_id)).status_code == 204
+    # nothing is starting yet, so there is nothing to confirm
+    nothing = await confirm(api_client, headers, agent_id)
+    assert (nothing.status_code, nothing.json()) == (409, {"detail": BUSY, "code": "lease_lost"})
     assert (await stored(api_engine, agent_id)).session_id is None
 
     await lease(api_client, headers, agent_id)
@@ -305,6 +328,31 @@ async def test_confirm_abort_release(api_client, api_engine, user):
     assert aborted.status_code == 204
     row = await stored(api_engine, agent_id)
     assert (row.session_id, row.session_kind, row.lease_expires_at) == (None, None, None)
+
+
+async def test_confirm_after_the_lease_was_lost_is_409_and_changes_nothing(
+    api_client, api_engine, user
+):
+    """The first run's 60-s lease ran out and a second run took the browser and opened its own
+    session: the first run's late confirm must not overwrite it."""
+    me, headers = user
+    agent_id = await seed_agent(api_engine, me)
+    await seed_browser(api_engine, me, agent_id)
+    assert (await lease(api_client, headers, agent_id)).status_code == 204
+    await expire_lease(api_engine, agent_id)
+    assert (await lease(api_client, headers, agent_id, held="starting")).status_code == 204
+    assert (await confirm(api_client, headers, agent_id, "bb-second", 600)).status_code == 204
+
+    late = await confirm(api_client, headers, agent_id, "bb-first", 600)
+    assert (late.status_code, late.json()) == (409, {"detail": BUSY, "code": "lease_lost"})
+    row = await stored(api_engine, agent_id)
+    assert (row.session_id, row.live_view_url) == ("bb-second", "https://live.example/bb-second")
+
+    after_release = await api_client.post(
+        url(agent_id, "/lease/release"), headers=headers, json={"sessionId": "bb-second"}
+    )
+    assert after_release.status_code == 204
+    assert (await confirm(api_client, headers, agent_id, "bb-first")).status_code == 409
 
 
 async def test_current_url_is_saved_only_for_the_open_session(api_client, api_engine, user):

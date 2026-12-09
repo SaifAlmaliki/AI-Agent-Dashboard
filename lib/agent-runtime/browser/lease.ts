@@ -1,5 +1,4 @@
 import Browserbase from "@browserbasehq/sdk";
-import { registrableHost } from "@/lib/agent-runtime/browser/hosts";
 import {
   abortLease,
   addSignedInHost as addHost,
@@ -11,21 +10,29 @@ import {
   signOutRow,
   type BrowserState,
   type SessionKind,
-} from "@/lib/api/browsers";
-import { expectOk, userMessage, type ApiResult, type ApiAuth } from "@/lib/api/client";
+} from "../../api/browsers.ts";
+import { expectOk, userMessage, type ApiAuth, type ApiResult } from "../../api/client.ts";
+import { registrableHost } from "./hosts.ts";
+import { BUSY_MESSAGE, STARTING, busyMessage, liveHolder, syncWaitMs } from "./lease-rules.ts";
 
 /** A browser problem. The message is safe to show to the model and the user. */
 export class BrowserError extends Error {}
 /** Another run has the agent's browser, so trying again later can work. */
 export class BrowserBusyError extends BrowserError {}
 
+/** `userId` is kept for the callers' signatures. Ownership comes from the bearer, never from this field. */
 export type BrowserOwner = { agentId: string; userId: string };
 export type BrowserLease = { sessionId: string; liveViewUrl: string; signedInHosts: string[] };
 
-/** Placeholder in `session_id` while a session is being created. */
-const STARTING = "starting";
-/** Browserbase saves a context when its session closes, and that takes a few seconds. */
-const CONTEXT_SYNC_MS = 5_000;
+/** The Browserbase calls the lease makes, so a test can stand in for the service. */
+export type BrowserProvider = {
+  createContext: () => Promise<string>;
+  deleteContext: (contextId: string) => Promise<void>;
+  isSessionOpen: (sessionId: string) => Promise<boolean>;
+  createSession: (contextId: string, timeoutSeconds: number) => Promise<string>;
+  liveViewUrl: (sessionId: string) => Promise<string>;
+  releaseSession: (sessionId: string) => Promise<void>;
+};
 
 export const isBrowserAvailable = () => !!process.env.BROWSERBASE_API_KEY;
 
@@ -37,6 +44,23 @@ export function getBrowserbase(): Browserbase {
   return client;
 }
 
+const browserbaseProvider: BrowserProvider = {
+  createContext: async () => (await getBrowserbase().contexts.create({})).id,
+  deleteContext: async (contextId) => void (await getBrowserbase().contexts.delete(contextId)),
+  // A lease can outlive a crashed server, so the session is only really open if Browserbase says it is running.
+  isSessionOpen: async (sessionId) => {
+    try {
+      return (await getBrowserbase().sessions.retrieve(sessionId)).status === "RUNNING";
+    } catch {
+      return false;
+    }
+  },
+  createSession: async (contextId, timeoutSeconds) =>
+    (await getBrowserbase().sessions.create({ api_timeout: timeoutSeconds, browserSettings: { context: { id: contextId, persist: true } } })).id,
+  liveViewUrl: async (sessionId) => (await getBrowserbase().sessions.debug(sessionId)).debuggerFullscreenUrl,
+  releaseSession: async (sessionId) => void (await getBrowserbase().sessions.update(sessionId, { status: "REQUEST_RELEASE" })),
+};
+
 /** The result's value, or a BrowserError saying what rca-api said (a retry hint when it can't be reached). */
 function browserOk<T>(result: ApiResult<T>): T {
   if (!result.ok) throw new BrowserError(userMessage(result));
@@ -47,33 +71,22 @@ type ReadyBrowser = BrowserState & { contextId: string };
 const hasContext = (state: BrowserState): state is ReadyBrowser => !!state.contextId;
 
 /** Returns the agent's browser state, creating its login context the first time. */
-async function getOrCreateBrowser(auth: ApiAuth, { agentId }: BrowserOwner): Promise<ReadyBrowser> {
+async function getOrCreateBrowser(auth: ApiAuth, { agentId }: BrowserOwner, provider: BrowserProvider): Promise<ReadyBrowser> {
   const existing = browserOk(await getBrowserState(auth, agentId));
   if (hasContext(existing)) return existing;
 
-  const bb = getBrowserbase();
-  const context = await bb.contexts.create({});
-  const recorded = await createBrowserRow(auth, agentId, context.id);
+  const contextId = await provider.createContext();
+  const recorded = await createBrowserRow(auth, agentId, contextId);
   if (!recorded.ok) {
-    await bb.contexts.delete(context.id).catch(() => {});
+    await provider.deleteContext(contextId).catch(() => {});
     throw new BrowserError(userMessage(recorded));
   }
   const { created, state } = recorded.data;
 
   // Another run created the row first, so this context isn't needed.
-  if (!created) await bb.contexts.delete(context.id).catch(() => {});
+  if (!created) await provider.deleteContext(contextId).catch(() => {});
   if (!hasContext(state)) throw new BrowserError("The cloud browser couldn't start. Please try again.");
   return state;
-}
-
-/** A lease can outlive a crashed server, so ask Browserbase whether the session is really still open. */
-async function isSessionOpen(sessionId: string): Promise<boolean> {
-  try {
-    const session = await getBrowserbase().sessions.retrieve(sessionId);
-    return session.status === "RUNNING";
-  } catch {
-    return false;
-  }
 }
 
 function describeStartError(err: unknown): BrowserError {
@@ -94,53 +107,59 @@ export async function openSession(
   owner: BrowserOwner,
   kind: SessionKind,
   timeoutSeconds: number,
+  provider: BrowserProvider = browserbaseProvider,
 ): Promise<BrowserLease> {
   let browser: ReadyBrowser;
   try {
-    browser = await getOrCreateBrowser(auth, owner);
+    browser = await getOrCreateBrowser(auth, owner, provider);
   } catch (err) {
     throw err instanceof BrowserError ? err : describeStartError(err);
   }
 
   const held = browser.sessionId;
-  const leaseLive = !!browser.leaseExpiresAt && Date.parse(browser.leaseExpiresAt) > Date.now();
-  if (held && leaseLive && (held === STARTING || (await isSessionOpen(held)))) {
-    throw new BrowserBusyError(
-      browser.sessionKind === "login"
-        ? "The owner is signing in to a site in this agent's browser. Try again when they finish."
-        : "This agent's browser is being used by another task. Try again when it finishes.",
-    );
+  const holder = liveHolder(browser, Date.now());
+  if (holder && (holder === STARTING || (await provider.isSessionOpen(holder)))) {
+    throw new BrowserBusyError(busyMessage(browser.sessionKind));
   }
 
   // Compare-and-set on the value read above, so of two simultaneous runs only one gets the browser.
   browserOk(await leaseBrowser(auth, owner.agentId, kind, held));
 
+  let sessionId: string | undefined;
+  let leaseLost = false;
   try {
-    const sinceLastSession = browser.lastSessionEndedAt ? Date.now() - Date.parse(browser.lastSessionEndedAt) : Infinity;
-    if (sinceLastSession < CONTEXT_SYNC_MS) {
-      await new Promise((resolve) => setTimeout(resolve, CONTEXT_SYNC_MS - sinceLastSession));
+    const wait = syncWaitMs(browser.lastSessionEndedAt, Date.now());
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+
+    sessionId = await provider.createSession(browser.contextId, timeoutSeconds);
+    const liveViewUrl = await provider.liveViewUrl(sessionId);
+
+    const confirmed = await confirmLease(auth, owner.agentId, { sessionId, liveViewUrl, timeoutSeconds });
+    if (!confirmed.ok && confirmed.code === "lease_lost") {
+      // The lease ran out while the session started and another run took the browser: its lease isn't ours to give back.
+      leaseLost = true;
+      throw new BrowserBusyError(BUSY_MESSAGE);
     }
+    browserOk(confirmed);
 
-    const bb = getBrowserbase();
-    const session = await bb.sessions.create({
-      api_timeout: timeoutSeconds,
-      browserSettings: { context: { id: browser.contextId, persist: true } },
-    });
-    const { debuggerFullscreenUrl: liveViewUrl } = await bb.sessions.debug(session.id);
-
-    browserOk(await confirmLease(auth, owner.agentId, { sessionId: session.id, liveViewUrl, timeoutSeconds }));
-
-    return { sessionId: session.id, liveViewUrl, signedInHosts: browser.signedInHosts };
+    return { sessionId, liveViewUrl, signedInHosts: browser.signedInHosts };
   } catch (err) {
-    await abortLease(auth, owner.agentId);
-    throw describeStartError(err);
+    // A session nobody is tracking would only end with its timeout.
+    if (sessionId) await provider.releaseSession(sessionId).catch(() => {});
+    if (!leaseLost) await abortLease(auth, owner.agentId);
+    throw err instanceof BrowserError ? err : describeStartError(err);
   }
 }
 
 /** Ends the session, which also saves its logins to the context. Safe to call twice. */
-export async function closeSession(auth: ApiAuth, agentId: string, sessionId: string): Promise<void> {
+export async function closeSession(
+  auth: ApiAuth,
+  agentId: string,
+  sessionId: string,
+  provider: BrowserProvider = browserbaseProvider,
+): Promise<void> {
   try {
-    await getBrowserbase().sessions.update(sessionId, { status: "REQUEST_RELEASE" });
+    await provider.releaseSession(sessionId);
   } catch (err) {
     // Usually it has already ended. If not, api_timeout still ends it.
     console.error("Cloud browser session release failed", { status: (err as { status?: unknown })?.status });
@@ -161,10 +180,8 @@ export async function getSavedLoginHosts(auth: ApiAuth, agentId: string): Promis
 }
 
 /** Forgets every login by deleting the context. The next session gets a new, empty one. Throws an ApiError (409 while a session holds the browser). */
-export async function signOutOfAllSites(auth: ApiAuth, agentId: string): Promise<void> {
+export async function signOutOfAllSites(auth: ApiAuth, agentId: string, provider: BrowserProvider = browserbaseProvider): Promise<void> {
   const { contextId } = expectOk(await signOutRow(auth, agentId));
   if (!contextId) return;
-  await getBrowserbase()
-    .contexts.delete(contextId)
-    .catch((err) => console.error("Cloud browser context delete failed", { status: err?.status }));
+  await provider.deleteContext(contextId).catch((err) => console.error("Cloud browser context delete failed", { status: err?.status }));
 }

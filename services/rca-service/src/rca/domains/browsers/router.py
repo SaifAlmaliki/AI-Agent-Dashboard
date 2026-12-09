@@ -53,11 +53,19 @@ async def take_lease(id: str, body: LeaseIn, caller: OwnerOrRun, engine: EngineD
     return Response(status_code=204)
 
 
-@router.put("/lease", status_code=204, responses=NOT_FOUND)
+@router.put(
+    "/lease",
+    status_code=204,
+    responses={
+        **NOT_FOUND,
+        409: {"description": "`lease_lost`: the lease ran out and another run took the browser"},
+    },
+)
 async def confirm_lease(
     id: str, body: ConfirmLeaseIn, caller: OwnerOrRun, engine: EngineDep
 ) -> Response:
-    """The session was created: it takes the place of `starting`."""
+    """The session was created: it takes the place of `starting`. The caller must then release
+    the session it created."""
     await service.confirm_lease(engine, caller, id, body)
     return Response(status_code=204)
 

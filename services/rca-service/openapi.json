@@ -5901,7 +5901,7 @@
         ]
       },
       "put": {
-        "description": "The session was created: it takes the place of `starting`.",
+        "description": "The session was created: it takes the place of `starting`. The caller must then release\nthe session it created.",
         "operationId": "confirm_lease_v1_agents__id__browser_lease_put",
         "parameters": [
           {
@@ -5930,6 +5930,9 @@
           },
           "404": {
             "description": "No such agent of yours"
+          },
+          "409": {
+            "description": "`lease_lost`: the lease ran out and another run took the browser"
           },
           "422": {
             "content": {

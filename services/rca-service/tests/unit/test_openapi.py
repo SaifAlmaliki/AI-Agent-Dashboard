@@ -78,6 +78,7 @@ def test_browser_endpoints_document_their_conflicts_and_the_state_shape():
     assert "409" in base["delete"]["responses"] and "409" not in base["get"]["responses"]
     lease = spec["paths"]["/v1/agents/{id}/browser/lease"]
     assert set(lease) == {"post", "put"} and "409" in lease["post"]["responses"]
+    assert "409" in lease["put"]["responses"]
     state = spec["components"]["schemas"]["BrowserStateOut"]
     assert set(state["required"]) == {
         "contextId",

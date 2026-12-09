@@ -1,6 +1,7 @@
 """An agent's cloud browser: who may touch which agent's, and what a taken lease means."""
 
 from sqlalchemy import Row
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from rca.core.auth import Principal
@@ -38,7 +39,11 @@ async def create_row(
 ) -> BrowserCreated:
     async with engine.begin() as conn:
         found = (await owned_agent(conn, principal, agent_id)).id
-        created = await repository.insert_browser(conn, principal.sub, found, context_id)
+        try:
+            created = await repository.insert_browser(conn, principal.sub, found, context_id)
+        except IntegrityError:
+            # the agent was deleted after the check: the foreign key refuses the row
+            raise NotFound(MISSING_AGENT) from None
         row = await repository.find_state(conn, principal.sub, found)
     return BrowserCreated(created=created, state=_state(row))
 
@@ -57,7 +62,7 @@ async def confirm_lease(
 ) -> None:
     async with engine.begin() as conn:
         found = (await owned_agent(conn, principal, agent_id)).id
-        await repository.confirm_lease(
+        confirmed = await repository.confirm_lease(
             conn,
             principal.sub,
             found,
@@ -65,6 +70,8 @@ async def confirm_lease(
             live_view_url=body.live_view_url,
             timeout_seconds=body.timeout_seconds,
         )
+        if not confirmed:
+            raise Conflict(BROWSER_BUSY, code="lease_lost")
 
 
 async def abort_lease(engine: AsyncEngine, principal: Principal, agent_id: str) -> None:

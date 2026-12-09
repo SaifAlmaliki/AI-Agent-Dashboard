@@ -150,7 +150,8 @@ export interface paths {
         get?: never;
         /**
          * Confirm Lease
-         * @description The session was created: it takes the place of `starting`.
+         * @description The session was created: it takes the place of `starting`. The caller must then release
+         *     the session it created.
          */
         put: operations["confirm_lease_v1_agents__id__browser_lease_put"];
         /**
@@ -3196,6 +3197,13 @@ export interface operations {
             };
             /** @description No such agent of yours */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `lease_lost`: the lease ran out and another run took the browser */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

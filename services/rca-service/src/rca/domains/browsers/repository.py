@@ -95,9 +95,10 @@ async def confirm_lease(
     session_id: str,
     live_view_url: str,
     timeout_seconds: int,
-) -> None:
-    """Puts the created session in the place of `starting`; nothing changes if the lease moved."""
-    await conn.execute(
+) -> bool:
+    """Puts the created session in the place of `starting`. False, and nothing changes, when
+    the lease moved on (it ran out and another run took the browser)."""
+    result = await conn.execute(
         update(agent_browsers)
         .where(_mine(user_id, agent_id), _OF.session_id == STARTING)
         .values(
@@ -105,7 +106,9 @@ async def confirm_lease(
             live_view_url=live_view_url,
             lease_expires_at=func.now() + timedelta(seconds=timeout_seconds),
         )
+        .returning(_OF.agent_id)
     )
+    return result.first() is not None
 
 
 async def abort_lease(conn: AsyncConnection, user_id: str, agent_id: UUID) -> None:
