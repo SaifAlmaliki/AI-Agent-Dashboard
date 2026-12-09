@@ -195,6 +195,7 @@ def test_contract_lists_every_v1_route_with_bearer_security():
         "/v1/auth/sign-in",
         "/v1/auth/sign-out",
         "/v1/auth/session",
+        "/v1/auth/stream-token",
         "/v1/auth/change-password",
         "/v1/auth/setup-status",
         "/v1/users",
@@ -257,3 +258,88 @@ def test_contract_lists_every_v1_route_with_bearer_security():
     assert spec["paths"]["/v1/users"]["get"]["security"] == [{"HTTPBearer": []}]
     assert spec["paths"]["/v1/auth/session"]["get"]["security"] == [{"HTTPBearer": []}]
     assert spec["paths"]["/v1/assets"]["get"]["security"] == [{"HTTPBearer": []}]
+
+
+PLANT_ROUTERS = ("meta", "assets", "tags", "series", "alarms", "stops", "incidents", "anomalies")
+PLANT_OPERATIONS = 13  # meta, assets x2, tags, series, alarms x3, stops, incidents x3, anomalies
+
+
+def plant_operations(spec: dict) -> list[dict]:
+    return [
+        operation
+        for item in spec["paths"].values()
+        for operation in item.values()
+        if "plant" in operation.get("tags", [])
+    ]
+
+
+def property_names(spec: dict, node, seen: set[str]) -> set[str]:
+    """Every property name reachable from a schema node, following `$ref`s once each."""
+    names: set[str] = set()
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if ref is not None and ref not in seen:
+            seen.add(ref)
+            names |= property_names(
+                spec, spec["components"]["schemas"][ref.rsplit("/", 1)[-1]], seen
+            )
+        names |= set(node.get("properties", {}))
+        for key, value in node.items():
+            if key != "properties":
+                names |= property_names(spec, value, seen)
+        for value in node.get("properties", {}).values():
+            names |= property_names(spec, value, seen)
+    elif isinstance(node, list):
+        for item in node:
+            names |= property_names(spec, item, seen)
+    return names
+
+
+def test_plant_routes_are_tagged_plant():
+    spec = build_openapi()
+    tagged = {
+        (path, method)
+        for path, item in spec["paths"].items()
+        for method, operation in item.items()
+        if "plant" in operation.get("tags", [])
+    }
+    assert len(tagged) == PLANT_OPERATIONS
+    plant_paths = {path for path, _ in tagged}
+    plant_prefixes = tuple(f"/v1/{name}" for name in PLANT_ROUTERS)
+    untagged = {path for path in spec["paths"] if path.startswith(plant_prefixes)} - plant_paths
+    assert untagged == set()
+
+
+def test_plant_json_is_camel_case():
+    spec = build_openapi()
+    operations = plant_operations(spec)
+    names: set[str] = set()
+    for operation in operations:
+        names |= property_names(spec, operation.get("requestBody", {}), set())
+        names |= property_names(spec, operation["responses"], set())
+    assert {"sourceMode", "serverNow", "detectLastSeen", "alertNumber", "windowStart"} <= names
+    assert {name for name in names if "_" in name} == set()
+
+
+def test_plant_query_params_are_camel_case():
+    spec = build_openapi()
+    params = {p["name"] for op in plant_operations(spec) for p in op.get("parameters", [])}
+    assert {"includeShort", "showIgnored", "showInfo", "includeIgnored", "stepS"} <= params
+    assert {name for name in params if "_" in name} == set()
+
+
+def test_stream_messages_are_camel_case():
+    spec = build_openapi()
+    names = property_names(spec, {"$ref": "#/components/schemas/StreamMessage"}, set())
+    assert {"sourceMode", "activeAlarms", "assetPath", "gatewayTs", "rawKey"} <= names
+    assert {name for name in names if "_" in name} == set()
+
+
+def test_stream_token_endpoint_is_documented():
+    spec = build_openapi()
+    post = spec["paths"]["/v1/auth/stream-token"]["post"]
+    assert post["security"] == [{"HTTPBearer": []}] and "200" in post["responses"]
+    assert set(spec["components"]["schemas"]["StreamTokenOut"]["required"]) == {
+        "token",
+        "expiresIn",
+    }

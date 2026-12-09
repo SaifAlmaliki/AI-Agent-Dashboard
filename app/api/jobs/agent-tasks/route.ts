@@ -38,7 +38,7 @@ export async function POST(request: Request) {
   const claim = await claimTask(auth, body.data.taskId);
   if (!claim.ok) {
     // 409: another delivery has it. 401: its owner was disabled after the dispatch, or the run token was refused
-    // (RCA_SHARED_SECRET differing between the two apps looks the same), so the log names the task. Neither is retried.
+    // (the run token's secret differing between rca-jobs and rca-api looks the same), so the log names the task. Neither is retried.
     if (claim.status === 401) console.warn("Skipped a background task: rca-api refused its run token", { taskId: body.data.taskId });
     if (claim.status === 409 || claim.status === 401) return Response.json({ skipped: true });
     return Response.json({ error: userMessage(claim) }, { status: claim.status });

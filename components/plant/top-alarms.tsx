@@ -51,10 +51,10 @@ export function TopAlarms({ stacker, initial }: { stacker: number; initial: TopA
           <ol className="divide-y">
             {alarms.map((alarm) => (
               <li
-                key={`${alarm.alert_number}|${alarm.station}`}
+                key={`${alarm.alertNumber}|${alarm.station}`}
                 className="grid grid-cols-[3rem_1fr_auto] items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0 sm:grid-cols-[3rem_1fr_9rem_3rem]"
               >
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">{alarm.alert_number}</span>
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">{alarm.alertNumber}</span>
                 <span className="min-w-0 text-sm">
                   <span className="block truncate font-medium">{alarm.station}</span>
                   <span className="block text-muted-foreground">{alarm.text}</span>

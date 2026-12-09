@@ -3,7 +3,7 @@ from typing import Annotated
 import httpx
 import pytest
 from fastapi import Depends
-from tests.conftest import make_token, session_principal, session_token
+from tests.conftest import make_stream_token, session_principal, session_token
 from tests.helpers import StaticPrincipals
 
 from rca.api.deps import require
@@ -170,35 +170,14 @@ async def test_run_token_that_is_forged_or_unknown_is_401(api):
         assert (await api.get("/t/run", headers=bearer(token))).status_code == 401
 
 
-async def test_session_and_legacy_bearers_pass_a_run_route_only_by_their_own_rules(
+async def test_a_session_bearer_passes_a_run_route_but_a_stream_token_never_does(
     api, test_settings
 ):
     assert (await api.get("/t/run", headers=bearer(session_token("operator")))).status_code == 200
-    legacy = make_token(test_settings)
-    assert (await api.get("/t/run", headers=bearer(legacy))).status_code == 403
-
-
-async def test_legacy_jwt_still_reaches_plant_routes(client, test_settings):
-    r = await client.get("/v1/assets", headers=bearer(make_token(test_settings)))
-    assert r.status_code == 200
-
-
-async def test_legacy_jwt_is_a_stream_principal_for_plant_routes_only(api, test_settings):
-    legacy = bearer(make_token(test_settings, role="operator"))
-    assert (await api.get("/t/plant", headers=legacy)).json()["kind"] == "stream"
-    assert (await api.get("/t/agents", headers=legacy)).status_code == 403
-    admin = bearer(make_token(test_settings, role="admin"))
-    assert (await api.get("/t/users", headers=admin)).status_code == 403
-
-
-async def test_legacy_member_role_is_refused(api, test_settings):
-    r = await api.get("/t/plant", headers=bearer(make_token(test_settings, role="member")))
-    assert r.status_code == 401
-
-
-async def test_expired_legacy_jwt_is_401(api, test_settings):
-    expired = make_token(test_settings, now=1_700_000_000)
-    assert (await api.get("/t/plant", headers=bearer(expired))).status_code == 401
+    stream = make_stream_token(test_settings)
+    for path in ("/t/run", "/t/plant", "/t/agents"):
+        r = await api.get(path, headers=bearer(stream))
+        assert (r.status_code, r.json()["code"]) == (401, "unauthorized"), path
 
 
 async def test_session_and_run_principals_reach_plant_routes_by_permission(api, session_auth):

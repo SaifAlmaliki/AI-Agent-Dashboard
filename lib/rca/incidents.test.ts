@@ -34,12 +34,12 @@ function incident(id: string, startedAt: string, extra: Partial<Incident> = {}):
   return {
     id,
     stacker: 7,
-    started_at: startedAt,
-    ended_at: null,
+    startedAt: startedAt,
+    endedAt: null,
     status: "open",
     title: "Stacker 7 stopped",
-    downtime_s: 0,
-    stop_count: 1,
+    downtimeS: 0,
+    stopCount: 1,
     manual: false,
     source: "replay",
     ...extra,
@@ -50,23 +50,23 @@ test("bannerIncidents keeps running, non-dismissed incidents, newest first", () 
   const list = [
     incident("a", "2026-11-19T10:00:00Z"),
     incident("b", "2026-11-19T11:00:00Z"),
-    incident("c", "2026-11-19T12:00:00Z", { ended_at: "2026-11-19T12:05:00Z", status: "resolved" }),
+    incident("c", "2026-11-19T12:00:00Z", { endedAt: "2026-11-19T12:05:00Z", status: "resolved" }),
     incident("d", "2026-11-19T13:00:00Z", { status: "dismissed" }),
   ];
   assert.deepEqual(bannerIncidents(list).map((i) => i.id), ["b", "a"]);
   assert.equal(list.length, 4, "the input is not changed");
 });
 
-test("bannerIncidents treats a missing ended_at like null", () => {
-  const { ended_at: _omitted, ...withoutEnd } = incident("a", "2026-11-19T10:00:00Z");
+test("bannerIncidents treats a missing endedAt like null", () => {
+  const { endedAt: _omitted, ...withoutEnd } = incident("a", "2026-11-19T10:00:00Z");
   void _omitted;
   assert.deepEqual(bannerIncidents([withoutEnd as Incident]).map((i) => i.id), ["a"]);
-  assert.deepEqual(bannerIncidents([incident("a", "2026-11-19T10:00:00Z", { ended_at: undefined })]).map((i) => i.id), ["a"]);
+  assert.deepEqual(bannerIncidents([incident("a", "2026-11-19T10:00:00Z", { endedAt: undefined })]).map((i) => i.id), ["a"]);
 });
 
 test("upsertIncident replaces by id, adds new ones and sorts newest first", () => {
   const list = [incident("a", "2026-11-19T10:00:00Z"), incident("b", "2026-11-19T11:00:00Z")];
-  const resolved = incident("a", "2026-11-19T10:00:00Z", { status: "resolved", ended_at: "2026-11-19T10:03:00Z" });
+  const resolved = incident("a", "2026-11-19T10:00:00Z", { status: "resolved", endedAt: "2026-11-19T10:03:00Z" });
   const next = upsertIncident(list, resolved);
   assert.deepEqual(next.map((i) => i.id), ["b", "a"]);
   assert.equal(next[1].status, "resolved");
@@ -122,7 +122,7 @@ test("isUuid edges: empty, wrong length, no hyphens, braces, non-hex, trailing n
 });
 
 test("elapsedFor only counts wall time measured against the server time it was measured for", () => {
-  const measured = { serverNow: "2026-11-19T10:00:00Z", elapsedMs: 25_000 };
+  const measured = { metaNow: "2026-11-19T10:00:00Z", elapsedMs: 25_000 };
   assert.equal(elapsedFor(measured, "2026-11-19T10:00:00Z"), 25_000);
   // A new meta poll arrived: the old elapsed time belongs to the old server time, so the first render after it starts at zero.
   assert.equal(elapsedFor(measured, "2026-11-19T10:00:30Z"), 0);
@@ -131,29 +131,29 @@ test("elapsedFor only counts wall time measured against the server time it was m
 test("sourceNowMs falls back to the wall clock when nothing it was given can be read", () => {
   const before = Date.now();
   const none = sourceNowMs("garbage", []);
-  const unreadable = sourceNowMs("", [{ last_seen: "also garbage" }, { last_seen: null }], 5000);
+  const unreadable = sourceNowMs("", [{ lastSeen: "also garbage" }, { lastSeen: null }], 5000);
   const after = Date.now();
   assert.ok(none >= before && none <= after, `fell back to Date.now(): ${none}`);
   assert.ok(unreadable >= before && unreadable <= after, `fell back to Date.now(): ${unreadable}`);
   const stacker = Date.parse("2026-11-19T10:00:30Z");
-  assert.equal(sourceNowMs("garbage", [{ last_seen: "2026-11-19T10:00:30Z" }]), stacker);
+  assert.equal(sourceNowMs("garbage", [{ lastSeen: "2026-11-19T10:00:30Z" }]), stacker);
 });
 
 test("sourceNowMs is the newer of the server time and the freshest stacker", () => {
   const server = "2026-11-19T10:00:00Z";
   const serverMs = Date.parse(server);
   assert.equal(sourceNowMs(server, []), serverMs);
-  assert.equal(sourceNowMs(server, [{ last_seen: null }, { last_seen: "2026-11-19T09:00:00Z" }]), serverMs);
-  assert.equal(sourceNowMs(server, [{ last_seen: "2026-11-19T10:00:30Z" }, { last_seen: null }]), Date.parse("2026-11-19T10:00:30Z"));
-  assert.equal(sourceNowMs(server, [{ last_seen: "garbage" }]), serverMs);
+  assert.equal(sourceNowMs(server, [{ lastSeen: null }, { lastSeen: "2026-11-19T09:00:00Z" }]), serverMs);
+  assert.equal(sourceNowMs(server, [{ lastSeen: "2026-11-19T10:00:30Z" }, { lastSeen: null }]), Date.parse("2026-11-19T10:00:30Z"));
+  assert.equal(sourceNowMs(server, [{ lastSeen: "garbage" }]), serverMs);
 });
 
 test("sourceNowMs moves the server time forward by the elapsed wall time", () => {
   const server = "2026-11-19T10:00:00Z";
   const serverMs = Date.parse(server);
   assert.equal(sourceNowMs(server, [], 5000), serverMs + 5000);
-  assert.equal(sourceNowMs(server, [{ last_seen: "2026-11-19T10:00:02Z" }], 5000), serverMs + 5000);
-  assert.equal(sourceNowMs(server, [{ last_seen: "2026-11-19T10:01:00Z" }], 5000), Date.parse("2026-11-19T10:01:00Z"));
+  assert.equal(sourceNowMs(server, [{ lastSeen: "2026-11-19T10:00:02Z" }], 5000), serverMs + 5000);
+  assert.equal(sourceNowMs(server, [{ lastSeen: "2026-11-19T10:01:00Z" }], 5000), Date.parse("2026-11-19T10:01:00Z"));
   assert.equal(sourceNowMs(server, [], 0), serverMs);
 });
 
@@ -172,7 +172,7 @@ test("sourceNowForMode in replay uses the polled time as it is, so a frozen meta
   assert.deepEqual(durations, [120_000, 120_000, 120_000, 120_000]);
   assert.equal(sourceNowForMode("replay", server, [], 60_000), serverMs);
   assert.equal(
-    sourceNowForMode("replay", server, [{ last_seen: "2026-11-19T10:00:04Z" }], 60_000),
+    sourceNowForMode("replay", server, [{ lastSeen: "2026-11-19T10:00:04Z" }], 60_000),
     Date.parse("2026-11-19T10:00:04Z"),
     "a stacker that was seen later still moves the clock forward",
   );
@@ -184,7 +184,7 @@ const ALL_OPEN = OPEN_INCIDENTS_QUERY;
 
 test("matchesIncidentFilter checks status and stacker", () => {
   const open = incident("a", "2026-11-19T11:00:00Z");
-  const resolved = incident("b", "2026-11-19T11:00:00Z", { status: "resolved", ended_at: "2026-11-19T11:05:00Z" });
+  const resolved = incident("b", "2026-11-19T11:00:00Z", { status: "resolved", endedAt: "2026-11-19T11:05:00Z" });
   assert.equal(matchesIncidentFilter(open, ANY, NOW), true);
   assert.equal(matchesIncidentFilter(open, { ...ANY, status: "open" }, NOW), true);
   assert.equal(matchesIncidentFilter(resolved, { ...ANY, status: "open" }, NOW), false);
@@ -195,17 +195,17 @@ test("matchesIncidentFilter checks status and stacker", () => {
 
 test("matchesIncidentFilter keeps incidents that overlap the window, like the API", () => {
   const filter = { ...ANY, hours: 24 };
-  const ended = (iso: string, extra: Partial<Incident> = {}) => incident("a", "2026-11-10T00:00:00Z", { ended_at: iso, status: "resolved", ...extra });
+  const ended = (iso: string, extra: Partial<Incident> = {}) => incident("a", "2026-11-10T00:00:00Z", { endedAt: iso, status: "resolved", ...extra });
   assert.equal(matchesIncidentFilter(incident("a", "2026-11-19T11:59:00Z"), filter, NOW), true, "started inside");
   assert.equal(matchesIncidentFilter(incident("a", "2026-11-10T00:00:00Z"), filter, NOW), true, "still running, started long before");
   assert.equal(matchesIncidentFilter(ended("2026-11-18T12:00:00Z"), filter, NOW), true, "ended exactly at the window start");
   assert.equal(matchesIncidentFilter(ended("2026-11-18T11:59:59Z"), filter, NOW), false, "ended before the window");
-  assert.equal(matchesIncidentFilter(incident("a", "2026-11-10T00:00:00Z", { ended_at: undefined }), filter, NOW), true, "undefined ended_at is running");
+  assert.equal(matchesIncidentFilter(incident("a", "2026-11-10T00:00:00Z", { endedAt: undefined }), filter, NOW), true, "undefined endedAt is running");
 });
 
 test("applyIncidentFrame upserts a match and removes an incident that stopped matching", () => {
   const list = [incident("a", "2026-11-19T10:00:00Z"), incident("b", "2026-11-19T11:00:00Z")];
-  const resolved = incident("a", "2026-11-19T10:00:00Z", { status: "resolved", ended_at: "2026-11-19T10:03:00Z" });
+  const resolved = incident("a", "2026-11-19T10:00:00Z", { status: "resolved", endedAt: "2026-11-19T10:03:00Z" });
   assert.deepEqual(applyIncidentFrame(list, resolved, ALL_OPEN, NOW).map((i) => i.id), ["b"], "no longer open: removed");
   assert.deepEqual(applyIncidentFrame(list, resolved, ANY, NOW).map((i) => i.id), ["b", "a"]);
   assert.equal(applyIncidentFrame(list, resolved, ANY, NOW)[1].status, "resolved");
@@ -233,7 +233,7 @@ test("reconcileIncidents applies frames that arrived during the fetch on top, in
   const fetched = [incident("a", "2026-11-19T11:00:00Z")];
   const frames = [
     incident("c", "2026-11-19T13:00:00Z"),
-    incident("a", "2026-11-19T11:00:00Z", { status: "resolved", ended_at: "2026-11-19T11:05:00Z" }),
+    incident("a", "2026-11-19T11:00:00Z", { status: "resolved", endedAt: "2026-11-19T11:05:00Z" }),
   ];
   const next = reconcileIncidents(fetched, frames, ANY, NOW);
   assert.deepEqual(next.map((i) => i.id), ["c", "a"]);
@@ -289,14 +289,24 @@ test("incidentsHref keeps the other filters and leaves out defaults", () => {
   assert.equal(incidentsHref({ status: "dismissed", hours: 24, stacker: undefined }, undefined), `${base}?status=dismissed&hours=24`);
 });
 
-test("isDetectionPaused", () => {
-  assert.equal(isDetectionPaused(null, 0), true);
-  assert.equal(isDetectionPaused(new Date(0).toISOString(), 300_001), true);
-  assert.equal(isDetectionPaused(new Date(0).toISOString(), 300_000), false);
-  assert.equal(isDetectionPaused(new Date(1_000).toISOString(), 1_000), false);
-  assert.equal(isDetectionPaused("garbage", 1_000), true);
+test("isDetectionPaused judges the heartbeat against the server's own wall time, never the browser's", () => {
+  const server = (ms: number) => new Date(ms).toISOString();
+  assert.equal(isDetectionPaused(null, server(0)), true);
+  assert.equal(isDetectionPaused(server(0), server(300_001)), true);
+  assert.equal(isDetectionPaused(server(0), server(300_000)), false);
+  assert.equal(isDetectionPaused(server(1_000), server(1_000)), false);
+  assert.equal(isDetectionPaused("garbage", server(1_000)), true);
+  assert.equal(isDetectionPaused(server(0), "garbage"), true);
 });
 
+test("isDetectionPaused ignores Date.now()", (t) => {
+  const heartbeat = "2026-12-09T10:00:00Z";
+  const serverNow = "2026-12-09T10:01:00Z";
+  for (const browserClock of [0, Date.parse(heartbeat) + 3_600_000]) {
+    t.mock.method(Date, "now", () => browserClock);
+    assert.equal(isDetectionPaused(heartbeat, serverNow), false, `a browser clock of ${browserClock}`);
+  }
+});
 test("isUuid", () => {
   assert.equal(isUuid("0b7c1c1e-2f4a-5d6b-8c9d-0e1f2a3b4c5d"), true);
   assert.equal(isUuid("0B7C1C1E-2F4A-5D6B-8C9D-0E1F2A3B4C5D"), true);

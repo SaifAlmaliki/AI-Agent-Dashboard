@@ -98,17 +98,17 @@ export function AlarmJournal({ initial, query, pilot }: { initial: JournalAlarm[
                 </TableCell>
                 <TableCell className="tabular-nums">{stackerNumber(alarm.stacker)}</TableCell>
                 <TableCell>{alarm.station}</TableCell>
-                <TableCell className="tabular-nums">{alarm.alert_number}</TableCell>
-                <TableCell>{copy.types[alarm.alert_type]}</TableCell>
+                <TableCell className="tabular-nums">{alarm.alertNumber}</TableCell>
+                <TableCell>{copy.types[alarm.alertType]}</TableCell>
                 <TableCell>{copy.states[alarm.state]}</TableCell>
                 <TableCell className="min-w-56 whitespace-normal">
                   {alarm.text}
                   {alarm.ignored ? (
-                    <Badge variant="outline" className="ml-2 align-middle" title={copy.ignoredTitle(alarm.ignore_reason)}>
+                    <Badge variant="outline" className="ml-2 align-middle" title={copy.ignoredTitle(alarm.ignoreReason)}>
                       {copy.ignored}
                     </Badge>
                   ) : null}
-                  {alarm.ignored && alarm.ignore_reason ? <span className="mt-1 block text-xs text-muted-foreground">{alarm.ignore_reason}</span> : null}
+                  {alarm.ignored && alarm.ignoreReason ? <span className="mt-1 block text-xs text-muted-foreground">{alarm.ignoreReason}</span> : null}
                 </TableCell>
               </TableRow>
             ))}

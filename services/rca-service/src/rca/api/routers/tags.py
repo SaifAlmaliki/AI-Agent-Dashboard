@@ -1,18 +1,19 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 
 from rca.api.deps import RuntimeDep, require
+from rca.core.errors import Unprocessable
 from rca.core.permissions import Permission
 from rca.ingest.store import TagInfo
 
-router = APIRouter(dependencies=[Depends(require(Permission.PLANT_READ))])
+router = APIRouter(tags=["plant"], dependencies=[Depends(require(Permission.PLANT_READ))])
 
 
 def clean_asset(asset: str) -> str:
     cleaned = asset.strip().strip("/")
     if not cleaned:
-        raise HTTPException(422, detail="asset must not be empty")
+        raise Unprocessable("asset must not be empty", code="invalid_asset")
     return cleaned
 
 

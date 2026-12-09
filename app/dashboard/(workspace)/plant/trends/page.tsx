@@ -25,28 +25,28 @@ import {
   type Points,
 } from "@/lib/rca/trends";
 import { firstParam, type SearchParam } from "@/lib/rca/search-params";
-import { requireUser } from "@/lib/session";
+import { requireApiAuth } from "@/lib/session";
 
 export const metadata: Metadata = { title: plantCopy.trends.title };
 
 type Props = { searchParams: Promise<{ asset?: SearchParam; tags?: SearchParam; range?: SearchParam; from?: SearchParam; to?: SearchParam }> };
 
 export default async function TrendsPage({ searchParams }: Props) {
-  const [query, user] = await Promise.all([searchParams, requireUser()]);
-  const meta = await getMeta(user);
+  const [query, auth] = await Promise.all([searchParams, requireApiAuth()]);
+  const meta = await getMeta(auth);
   if (!meta.ok) return <PlantUnavailable retryHref={TRENDS_PATH} />;
 
-  const pilot = meta.data.rca_stackers[0];
+  const pilot = meta.data.rcaStackers[0];
   const requested = firstParam(query.asset)?.trim().replace(/^\/+|\/+$/g, "");
   const asset = requested || (pilot === undefined ? undefined : stackerPath(pilot));
-  if (asset !== undefined && !inRcaScope(asset, meta.data.rca_stackers)) notFound();
+  if (asset !== undefined && !inRcaScope(asset, meta.data.rcaStackers)) notFound();
 
-  const tags = asset === undefined ? null : await getTags(user, asset);
+  const tags = asset === undefined ? null : await getTags(auth, asset);
   if (tags && !tags.ok) return <PlantUnavailable retryHref={TRENDS_PATH} />;
   const tagList = tags?.data ?? [];
 
   // Only tags that exist under the asset are charted, so a hand-edited URL can't reach data outside it.
-  const known = new Set(tagList.map((info) => selectionKey(info.asset_path, info.tag)));
+  const known = new Set(tagList.map((info) => selectionKey(info.assetPath, info.tag)));
   const keys = (parseSelection(firstParam(query.tags)) ?? defaultSelection(tagList)).filter((key) => known.has(key)).slice(0, MAX_TAGS);
   const range = parseRange(firstParam(query.range));
   const fixedWindow = parseFixedWindow(firstParam(query.from), firstParam(query.to));
@@ -57,14 +57,14 @@ export default async function TrendsPage({ searchParams }: Props) {
   const anomaliesRequest =
     asset === undefined || !bounds
       ? null
-      : getAnomalies(user, anomalyParams({ stacker, range, fixed: fixedWindow }));
+      : getAnomalies(auth, anomalyParams({ stacker, range, fixed: fixedWindow }));
 
   const initialSeries: Record<string, Points> = {};
   if (bounds && keys.length > 0) {
     const answers = await Promise.all(
       groupByAsset(keys).map(async ({ asset: path, tags: names }) => ({
         path,
-        result: await getSeries(user, { asset: path, tags: names.join(","), start: bounds.start, end: bounds.end }),
+        result: await getSeries(auth, { asset: path, tags: names.join(","), start: bounds.start, end: bounds.end }),
       })),
     );
     for (const { path, result } of answers) {

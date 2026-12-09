@@ -551,6 +551,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/stream-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stream Token
+         * @description A 60-second token for the live WebSocket (`/v1/stream?token=`), good for nothing else:
+         *     it has its own audience and is refused as a bearer.
+         */
+        post: operations["stream_token_v1_auth_stream_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/dashboards": {
         parameters: {
             query?: never;
@@ -1249,17 +1270,17 @@ export interface components {
         };
         /** AlarmEvent */
         AlarmEvent: {
-            /** Alert Number */
-            alert_number: number;
+            /** Alertnumber */
+            alertNumber: number;
             /**
-             * Alert Type
+             * Alerttype
              * @enum {string}
              */
-            alert_type: "alarm" | "warning" | "info";
-            /** Asset Path */
-            asset_path: string;
-            /** Event Id */
-            event_id: string;
+            alertType: "alarm" | "warning" | "info";
+            /** Assetpath */
+            assetPath: string;
+            /** Eventid */
+            eventId: string;
             /**
              * Kind
              * @default alarm
@@ -1299,8 +1320,8 @@ export interface components {
         };
         /** Anomaly */
         Anomaly: {
-            /** Asset Path */
-            asset_path: string;
+            /** Assetpath */
+            assetPath: string;
             /**
              * Detector
              * @enum {string}
@@ -1311,8 +1332,8 @@ export interface components {
              * @enum {string}
              */
             direction: "high" | "low";
-            /** Ended At */
-            ended_at?: string | null;
+            /** Endedat */
+            endedAt?: string | null;
             /**
              * Id
              * Format: uuid
@@ -1330,10 +1351,10 @@ export interface components {
             /** Stacker */
             stacker: number;
             /**
-             * Started At
+             * Startedat
              * Format: date-time
              */
-            started_at: string;
+            startedAt: string;
             /** Tag */
             tag: string;
         };
@@ -1407,10 +1428,10 @@ export interface components {
         };
         /** AssetOverview */
         AssetOverview: {
-            /** Area Code */
-            area_code: string;
-            /** Area Name */
-            area_name: string;
+            /** Areacode */
+            areaCode: string;
+            /** Areaname */
+            areaName: string;
             /** Stackers */
             stackers: components["schemas"]["StackerSummary"][];
         };
@@ -1793,10 +1814,10 @@ export interface components {
         /** HelloMessage */
         HelloMessage: {
             /**
-             * Source Mode
+             * Sourcemode
              * @enum {string}
              */
-            source_mode: "live" | "replay";
+            sourceMode: "live" | "replay";
             /** States */
             states: components["schemas"]["StackerState"][];
             /**
@@ -1827,20 +1848,20 @@ export interface components {
         };
         /** Incident */
         Incident: {
-            /** Created At */
-            created_at?: string | null;
-            /** Dismiss Reason */
-            dismiss_reason?: string | null;
-            /** Dismissed At */
-            dismissed_at?: string | null;
-            /** Dismissed By */
-            dismissed_by?: string | null;
-            /** Dismissed By Sub */
-            dismissed_by_sub?: string | null;
-            /** Downtime S */
-            downtime_s: number;
-            /** Ended At */
-            ended_at: string | null;
+            /** Createdat */
+            createdAt?: string | null;
+            /** Dismissreason */
+            dismissReason?: string | null;
+            /** Dismissedat */
+            dismissedAt?: string | null;
+            /** Dismissedby */
+            dismissedBy?: string | null;
+            /** Dismissedbysub */
+            dismissedBySub?: string | null;
+            /** Downtimes */
+            downtimeS: number;
+            /** Endedat */
+            endedAt: string | null;
             /**
              * Id
              * Format: uuid
@@ -1856,21 +1877,21 @@ export interface components {
             /** Stacker */
             stacker: number;
             /**
-             * Started At
+             * Startedat
              * Format: date-time
              */
-            started_at: string;
+            startedAt: string;
             /**
              * Status
              * @enum {string}
              */
             status: "open" | "resolved" | "dismissed";
-            /** Stop Count */
-            stop_count: number;
+            /** Stopcount */
+            stopCount: number;
             /** Title */
             title: string;
-            /** Updated At */
-            updated_at?: string | null;
+            /** Updatedat */
+            updatedAt?: string | null;
         };
         /** IncidentDetail */
         IncidentDetail: {
@@ -1884,15 +1905,15 @@ export interface components {
             /** Truncated */
             truncated: boolean;
             /**
-             * Window End
+             * Windowend
              * Format: date-time
              */
-            window_end: string;
+            windowEnd: string;
             /**
-             * Window Start
+             * Windowstart
              * Format: date-time
              */
-            window_start: string;
+            windowStart: string;
         };
         /** IncidentMessage */
         IncidentMessage: {
@@ -1930,19 +1951,19 @@ export interface components {
         };
         /** JournalAlarm */
         JournalAlarm: {
-            /** Alert Number */
-            alert_number: number;
+            /** Alertnumber */
+            alertNumber: number;
             /**
-             * Alert Type
+             * Alerttype
              * @enum {string}
              */
-            alert_type: "alarm" | "warning" | "info";
-            /** Asset Path */
-            asset_path: string;
-            /** Event Id */
-            event_id: string;
-            /** Ignore Reason */
-            ignore_reason: string | null;
+            alertType: "alarm" | "warning" | "info";
+            /** Assetpath */
+            assetPath: string;
+            /** Eventid */
+            eventId: string;
+            /** Ignorereason */
+            ignoreReason: string | null;
             /** Ignored */
             ignored: boolean;
             /**
@@ -2163,31 +2184,36 @@ export interface components {
         };
         /** Meta */
         Meta: {
-            /** Detect Last Seen */
-            detect_last_seen: string | null;
-            /** Freshness S */
-            freshness_s: number;
+            /** Detectlastseen */
+            detectLastSeen: string | null;
+            /** Freshnesss */
+            freshnessS: number;
             /**
              * Now
              * Format: date-time
              */
             now: string;
-            /** Overview Stackers */
-            overview_stackers: number[];
-            /** Rca Stackers */
-            rca_stackers: number[];
+            /** Overviewstackers */
+            overviewStackers: number[];
+            /** Rcastackers */
+            rcaStackers: number[];
             /**
-             * Source Mode
+             * Servernow
+             * Format: date-time
+             */
+            serverNow: string;
+            /**
+             * Sourcemode
              * @enum {string}
              */
-            source_mode: "live" | "replay";
+            sourceMode: "live" | "replay";
             /** Version */
             version: string;
         };
         /** ModeEvent */
         ModeEvent: {
-            /** Asset Path */
-            asset_path: string;
+            /** Assetpath */
+            assetPath: string;
             /**
              * Kind
              * @default mode
@@ -2873,14 +2899,14 @@ export interface components {
         };
         /** StackerState */
         StackerState: {
-            /** Active Alarms */
-            active_alarms: number;
-            /** Last Seen */
-            last_seen: string | null;
-            /** Packml Mode */
-            packml_mode: number | null;
-            /** Packml State */
-            packml_state: number | null;
+            /** Activealarms */
+            activeAlarms: number;
+            /** Lastseen */
+            lastSeen: string | null;
+            /** Packmlmode */
+            packmlMode: number | null;
+            /** Packmlstate */
+            packmlState: number | null;
             /** Since */
             since: string | null;
             /** Stacker */
@@ -2890,13 +2916,13 @@ export interface components {
              * @enum {string}
              */
             status: "running" | "stopped" | "suspended" | "unconfirmed";
-            /** Top Alarm */
-            top_alarm: string | null;
+            /** Topalarm */
+            topAlarm: string | null;
         };
         /** StackerSummary */
         StackerSummary: {
-            /** In Rca Scope */
-            in_rca_scope: boolean;
+            /** Inrcascope */
+            inRcaScope: boolean;
             /** Number */
             number: number;
             /** Path */
@@ -2933,37 +2959,37 @@ export interface components {
         /** Stop */
         Stop: {
             /**
-             * Alarm Count
+             * Alarmcount
              * @default 0
              */
-            alarm_count: number;
+            alarmCount: number;
             /**
-             * Data Gap
+             * Datagap
              * @default false
              */
-            data_gap: boolean;
-            /** Duration S */
-            duration_s?: number | null;
-            /** Ended At */
-            ended_at?: string | null;
-            /** First Alarm */
-            first_alarm?: string | null;
+            dataGap: boolean;
+            /** Durations */
+            durationS?: number | null;
+            /** Endedat */
+            endedAt?: string | null;
+            /** Firstalarm */
+            firstAlarm?: string | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Incident Id */
-            incident_id?: string | null;
+            /** Incidentid */
+            incidentId?: string | null;
             /**
              * Manual
              * @default false
              */
             manual: boolean;
-            /** Packml Mode */
-            packml_mode: number | null;
-            /** Packml State */
-            packml_state: number | null;
+            /** Packmlmode */
+            packmlMode: number | null;
+            /** Packmlstate */
+            packmlState: number | null;
             /**
              * Short
              * @default false
@@ -2977,12 +3003,19 @@ export interface components {
             /** Stacker */
             stacker: number;
             /**
-             * Started At
+             * Startedat
              * Format: date-time
              */
-            started_at: string;
+            startedAt: string;
         };
         StreamMessage: components["schemas"]["HelloMessage"] | components["schemas"]["TagsMessage"] | components["schemas"]["AlarmMessage"] | components["schemas"]["ModeMessage"] | components["schemas"]["StateMessage"] | components["schemas"]["IncidentMessage"] | components["schemas"]["AnomalyMessage"] | components["schemas"]["LaggedMessage"];
+        /** StreamTokenOut */
+        StreamTokenOut: {
+            /** Expiresin */
+            expiresIn: number;
+            /** Token */
+            token: string;
+        };
         /** TableBlock */
         TableBlock: {
             /** Columns */
@@ -2999,12 +3032,12 @@ export interface components {
         };
         /** TagInfo */
         TagInfo: {
-            /** Asset Path */
-            asset_path: string;
-            /** Last Ts */
-            last_ts: string | null;
-            /** Last Value */
-            last_value: number | string | boolean | null;
+            /** Assetpath */
+            assetPath: string;
+            /** Lastts */
+            lastTs: string | null;
+            /** Lastvalue */
+            lastValue: number | string | boolean | null;
             /** Name */
             name: string | null;
             /** Tag */
@@ -3014,25 +3047,25 @@ export interface components {
         };
         /** TagPoint */
         TagPoint: {
-            /** Asset Path */
-            asset_path: string;
+            /** Assetpath */
+            assetPath: string;
             /**
-             * Clock Skew
+             * Clockskew
              * @default false
              */
-            clock_skew: boolean;
+            clockSkew: boolean;
             /**
-             * Gateway Ts
+             * Gatewayts
              * Format: date-time
              */
-            gateway_ts: string;
+            gatewayTs: string;
             /**
              * Quality
              * @enum {string}
              */
             quality: "good" | "uncertain" | "bad";
-            /** Raw Key */
-            raw_key: string;
+            /** Rawkey */
+            rawKey: string;
             /**
              * Source
              * @enum {string}
@@ -3182,10 +3215,10 @@ export interface components {
         };
         /** TimelineItem */
         TimelineItem: {
-            /** Alarm State */
-            alarm_state?: ("active" | "reset") | null;
-            /** Alert Type */
-            alert_type?: ("alarm" | "warning" | "info") | null;
+            /** Alarmstate */
+            alarmState?: ("active" | "reset") | null;
+            /** Alerttype */
+            alertType?: ("alarm" | "warning" | "info") | null;
             /**
              * At
              * Format: date-time
@@ -3216,10 +3249,10 @@ export interface components {
         };
         /** TopAlarm */
         TopAlarm: {
-            /** Alert Number */
-            alert_number: number;
-            /** Alert Type */
-            alert_type: string;
+            /** Alertnumber */
+            alertNumber: number;
+            /** Alerttype */
+            alertType: string;
             /** Buckets */
             buckets: number[];
             /** Count */
@@ -5039,7 +5072,7 @@ export interface operations {
                 /** @description Case-insensitive text contained in the alarm */
                 q?: string | null;
                 /** @description Also alarms on the ignore list, flagged `ignored` */
-                include_ignored?: boolean;
+                includeIgnored?: boolean;
                 /** @description Paging cursor: only alarms older than this */
                 before?: string | null;
                 limit?: number;
@@ -5357,6 +5390,26 @@ export interface operations {
             };
         };
     };
+    stream_token_v1_auth_stream_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamTokenOut"];
+                };
+            };
+        };
+    };
     list_dashboards_v1_dashboards_get: {
         parameters: {
             query?: never;
@@ -5559,9 +5612,9 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Include alarms the template ignores */
-                show_ignored?: boolean;
+                showIgnored?: boolean;
                 /** @description Include info alarms */
-                show_info?: boolean;
+                showInfo?: boolean;
             };
             header?: never;
             path: {
@@ -5918,7 +5971,7 @@ export interface operations {
                 /** @description Default: source clock now */
                 end?: string | null;
                 /** @description Bucket width; raised so a series has at most 5000 buckets */
-                step_s?: number;
+                stepS?: number;
             };
             header?: never;
             path?: never;
@@ -5954,7 +6007,7 @@ export interface operations {
                 /** @description Window ending at the source clock now */
                 hours?: number;
                 /** @description Also stops under the minimum length */
-                include_short?: boolean;
+                includeShort?: boolean;
                 limit?: number;
             };
             header?: never;

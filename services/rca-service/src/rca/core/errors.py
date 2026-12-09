@@ -58,6 +58,10 @@ class Validation(DomainError):
     status, code = 400, "invalid"
 
 
+class Unprocessable(DomainError):
+    status, code = 422, "invalid_request"
+
+
 class LimitReached(DomainError):
     status, code = 409, "limit_reached"
 

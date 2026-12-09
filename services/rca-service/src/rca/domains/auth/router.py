@@ -2,8 +2,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 
-from rca.api.deps import EngineDep, require
-from rca.core.auth import Principal
+from rca.api.deps import EngineDep, RuntimeDep, require
+from rca.core.auth import STREAM_TTL_S, Principal, sign_stream_token
+from rca.core.permissions import Permission
 from rca.domains.auth import service
 from rca.domains.auth.schemas import (
     ChangePasswordIn,
@@ -11,6 +12,7 @@ from rca.domains.auth.schemas import (
     SetupStatusOut,
     SignInIn,
     SignInOut,
+    StreamTokenOut,
     UserOut,
 )
 
@@ -51,6 +53,16 @@ async def session(principal: SignedIn) -> SessionOut:
         permissions=sorted(principal.permissions),
         expires_at=principal.session_expires_at,
     )
+
+
+@router.post("/stream-token")
+async def stream_token(
+    principal: Annotated[Principal, Depends(require(Permission.PLANT_READ))], runtime: RuntimeDep
+) -> StreamTokenOut:
+    """A 60-second token for the live WebSocket (`/v1/stream?token=`), good for nothing else:
+    it has its own audience and is refused as a bearer."""
+    secret = runtime.settings.RCA_SHARED_SECRET.get_secret_value()
+    return StreamTokenOut(token=sign_stream_token(principal, secret), expires_in=STREAM_TTL_S)
 
 
 @router.post("/change-password", status_code=204)

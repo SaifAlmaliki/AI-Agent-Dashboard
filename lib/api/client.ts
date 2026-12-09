@@ -99,7 +99,7 @@ export async function nullOnApiError<T>(load: () => Promise<T | null>): Promise<
   }
 }
 
-function buildUrl(base: string, path: string, params: object | undefined, query: object | undefined) {
+function buildPath(path: string, params: object | undefined, query: object | undefined) {
   const values = (params ?? {}) as Record<string, unknown>;
   const filled = path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(String(values[name])));
   const search = new URLSearchParams();
@@ -108,7 +108,7 @@ function buildUrl(base: string, path: string, params: object | undefined, query:
     for (const item of Array.isArray(value) ? value : [value]) search.append(key, String(item));
   }
   const text = search.toString();
-  return `${base}${filled}${text ? `?${text}` : ""}`;
+  return `${filled}${text ? `?${text}` : ""}`;
 }
 
 async function failureOf(response: Response): Promise<ApiFailure> {
@@ -124,9 +124,37 @@ async function failureOf(response: Response): Promise<ApiFailure> {
 }
 
 /**
- * Calls rca-api. Network errors, timeouts and a missing RCA_API_URL all come back as
- * `{ ok: false, status: 503, code: "unreachable" }`; error responses carry rca-api's `{detail, code}`.
+ * The untyped call under `api()`, for a path that is only known at run time (the plant BFF's allowlisted `/v1/*` reads,
+ * `lib/rca/client.ts`). `target` is the path with its query string. Same answers as `api()`: data, rca-api's `{detail, code}`,
+ * or 503 `unreachable` for a missing RCA_API_URL, a network error and a timeout.
  */
+export async function apiRequest(
+  auth: ApiAuth | null,
+  method: Method,
+  target: string,
+  init: { body?: unknown; timeoutMs?: number } = {},
+): Promise<ApiResult<unknown>> {
+  const base = process.env.RCA_API_URL?.replace(/\/+$/, "");
+  if (!base) return UNREACHABLE;
+  try {
+    const headers = new Headers({ Accept: "application/json" });
+    if (auth) headers.set("Authorization", `Bearer ${auth.bearer}`);
+    if (init.body !== undefined) headers.set("Content-Type", "application/json");
+    const response = await fetch(`${base}${target}`, {
+      method: method.toUpperCase(),
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+    if (!response.ok) return await failureOf(response);
+    return { ok: true, data: response.status === 204 ? undefined : await response.json() };
+  } catch {
+    return UNREACHABLE;
+  }
+}
+
+/** Calls rca-api, typed by the generated contract. See `apiRequest` for the failures. */
 export async function api<M extends Method, P extends PathsFor<M>>(
   auth: ApiAuth | null,
   method: M,
@@ -138,23 +166,6 @@ export async function api<M extends Method, P extends PathsFor<M>>(
     timeoutMs?: number;
   } = {},
 ): Promise<ApiResult<ResponseOf<P, M>>> {
-  const base = process.env.RCA_API_URL?.replace(/\/+$/, "");
-  if (!base) return UNREACHABLE;
-  try {
-    const headers = new Headers({ Accept: "application/json" });
-    if (auth) headers.set("Authorization", `Bearer ${auth.bearer}`);
-    if (init.body !== undefined) headers.set("Content-Type", "application/json");
-    const response = await fetch(buildUrl(base, path, init.params, init.query), {
-      method: method.toUpperCase(),
-      headers,
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      cache: "no-store",
-      signal: AbortSignal.timeout(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-    });
-    if (!response.ok) return await failureOf(response);
-    const data = response.status === 204 ? undefined : await response.json();
-    return { ok: true, data: data as ResponseOf<P, M> };
-  } catch {
-    return UNREACHABLE;
-  }
+  const result = await apiRequest(auth, method, buildPath(path, init.params, init.query), init);
+  return result as ApiResult<ResponseOf<P, M>>;
 }

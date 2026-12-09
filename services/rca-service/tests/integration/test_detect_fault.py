@@ -4,8 +4,9 @@ from contextlib import suppress
 
 import httpx
 import pytest
-from tests.conftest import FakeBus, make_token
+from tests.conftest import FakeBus, session_headers, session_principal, session_token
 from tests.fixtures.builders import at, scripted_fault
+from tests.helpers import StaticPrincipals
 
 from rca.api.app import create_app
 from rca.core.clock import SourceClock
@@ -76,9 +77,14 @@ async def test_a_scripted_fault_becomes_one_incident_with_its_timeline(
             await task
 
     app = create_app(
-        settings, store=store, derived=derived, template=template, bus_source=FakeBus()
+        settings,
+        store=store,
+        derived=derived,
+        template=template,
+        bus_source=FakeBus(),
+        principals=StaticPrincipals({session_token(): session_principal()}),
     )
-    headers = {"Authorization": f"Bearer {make_token(settings)}"}
+    headers = session_headers()
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -87,7 +93,7 @@ async def test_a_scripted_fault_becomes_one_incident_with_its_timeline(
             detail = await client.get(f"/v1/incidents/{listed.json()[0]['id']}", headers=headers)
 
     body = detail.json()
-    assert body["incident"]["ended_at"] is not None and len(body["stops"]) == 1
+    assert body["incident"]["endedAt"] is not None and len(body["stops"]) == 1
     timeline = body["timeline"]
     assert any(i["kind"] == "alarm" and i["code"] == 51176 for i in timeline)
     assert any(

@@ -3,23 +3,26 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 
 from rca.api.deps import RuntimeDep, require
 from rca.api.schemas import DismissRequest, IncidentDetail
 from rca.api.windows import Hours, StackerFilter, resolve_window
+from rca.core.app_model import query_alias
 from rca.core.auth import Principal
+from rca.core.errors import Conflict, NotFound
 from rca.core.models import Incident, IncidentEvent, IncidentStatus
 from rca.core.permissions import Permission
 from rca.detect.timeline import build_timeline, timeline_window
 from rca.ingest.derived import AlreadyDismissed, IncidentNotFound
 from rca.ingest.hub import to_stream_message
 
-router = APIRouter(dependencies=[Depends(require(Permission.INCIDENTS_READ))])
+router = APIRouter(tags=["plant"], dependencies=[Depends(require(Permission.INCIDENTS_READ))])
 
 DETAIL_ANOMALY_LIMIT = 1000
 DETAIL_ALARM_LIMIT = 5000
 NOT_FOUND = {404: {"description": "No such incident"}}
+INCIDENT_NOT_FOUND = "incident not found"
 
 
 @router.get("/incidents")
@@ -38,13 +41,15 @@ async def list_incidents(
 async def get_incident(
     id: UUID,
     runtime: RuntimeDep,
-    show_ignored: Annotated[bool, Query(description="Include alarms the template ignores")] = False,
-    show_info: Annotated[bool, Query(description="Include info alarms")] = False,
+    show_ignored: Annotated[
+        bool, query_alias("show_ignored", description="Include alarms the template ignores")
+    ] = False,
+    show_info: Annotated[bool, query_alias("show_info", description="Include info alarms")] = False,
 ) -> IncidentDetail:
     plant = runtime.plant
     incident = await plant.derived.get_incident(id)
     if incident is None:
-        raise HTTPException(404, detail="incident not found")
+        raise NotFound(INCIDENT_NOT_FOUND, code="incident_not_found")
     now = runtime.clock.now()
     start, end = timeline_window(incident, now)
     stacker = incident.stacker
@@ -115,9 +120,9 @@ async def dismiss_incident(
             id, principal.name, principal.sub, body.reason, datetime.now(UTC)
         )
     except IncidentNotFound:
-        raise HTTPException(404, detail="incident not found") from None
+        raise NotFound(INCIDENT_NOT_FOUND, code="incident_not_found") from None
     except AlreadyDismissed:
-        raise HTTPException(409, detail="incident is already dismissed") from None
+        raise Conflict("incident is already dismissed", code="incident_already_dismissed") from None
     event = IncidentEvent(asset_path=runtime.stacker_path(incident.stacker), item=incident)
     runtime.hub.broadcast(to_stream_message(event))
     return incident

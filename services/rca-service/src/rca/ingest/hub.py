@@ -4,6 +4,7 @@ from typing import Annotated, Literal, assert_never
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from rca.core.app_model import AppModel
 from rca.core.models import (
     AlarmEvent,
     Anomaly,
@@ -21,7 +22,7 @@ from rca.core.models import (
 QUEUE_MAX = 1000
 
 
-class _Message(BaseModel):
+class _Message(AppModel):
     # the `type` discriminator is always sent: make it required in the exported schema
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
@@ -78,6 +79,11 @@ StreamMessage = Annotated[
     | LaggedMessage,
     Field(discriminator="type"),
 ]
+
+
+def stream_json(msg: StreamMessage) -> str:
+    """What goes over the WebSocket: camelCase, like every other JSON the API sends."""
+    return msg.model_dump_json(by_alias=True)
 
 
 def to_stream_message(event: BusEvent | DerivedEvent) -> StreamMessage:
@@ -182,5 +188,6 @@ __all__ = [
     "StreamHub",
     "StreamMessage",
     "TagsMessage",
+    "stream_json",
     "to_stream_message",
 ]

@@ -11,7 +11,8 @@
     "iat": 1795000000,
     "exp": 1795000060,
     "iss": "blyzk",
-    "aud": "rca-api"
+    "aud": "blyzk-stream",
+    "use": "stream"
   },
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEiLCJuYW1lIjoiQWRhIE9wZXJhdG9yIiwicm9sZSI6Im9wZXJhdG9yIiwiaWF0IjoxNzk1MDAwMDAwLCJleHAiOjE3OTUwMDAwNjAsImlzcyI6ImJseXprIiwiYXVkIjoicmNhLWFwaSJ9.v8xqMFcKfer9yNfKizaHC7XXXDxS4ijvA122pINpkPw"
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEiLCJuYW1lIjoiQWRhIE9wZXJhdG9yIiwicm9sZSI6Im9wZXJhdG9yIiwiaWF0IjoxNzk1MDAwMDAwLCJleHAiOjE3OTUwMDAwNjAsImlzcyI6ImJseXprIiwiYXVkIjoiYmx5emstc3RyZWFtIiwidXNlIjoic3RyZWFtIn0.gK1RCPtQ8iWjjhZiZ0uuqem3Bt_GQ5cjeDcC1j8l7sY"
 }

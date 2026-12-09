@@ -23,8 +23,8 @@ afterEach(() => {
 
 test("substitutes path params and query", async () => {
   reply("{}");
-  await api({ bearer: "t" }, "get", "/v1/incidents/{id}", { params: { id: "a/b c" }, query: { show_ignored: true } });
-  assert.equal(calls[0].url, `${BASE}/v1/incidents/a%2Fb%20c?show_ignored=true`);
+  await api({ bearer: "t" }, "get", "/v1/incidents/{id}", { params: { id: "a/b c" }, query: { showIgnored: true } });
+  assert.equal(calls[0].url, `${BASE}/v1/incidents/a%2Fb%20c?showIgnored=true`);
   assert.equal(calls[0].init.method, "GET");
   assert.equal(calls[0].init.cache, "no-store");
 });

@@ -1,7 +1,10 @@
+import json
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
+from tests.fixtures import builders
 from tests.fixtures.builders import anomaly, incident
 
 from rca.core.models import (
@@ -165,3 +168,22 @@ def test_derived_kinds_are_not_raw_bus_events():
 def test_incident_rejects_unknown_status():
     with pytest.raises(ValidationError):
         incident(status="closed")
+
+
+def test_bus_message_json_is_unchanged():
+    """The MQTT bus format is snake_case and stays so: `tests/fixtures/bus_messages.json` was
+    written before the API moved to camelCase aliases (Task 17), and rca-detect and rca-ingest
+    must keep reading each other's messages. Only the API boundary dumps by alias."""
+    golden = json.loads((Path(__file__).parents[1] / "fixtures" / "bus_messages.json").read_text())
+    events = {
+        "tags": builders.batch(builders.point("tag_a", 1.5, builders.T0)),
+        "alarm": builders.alarm(10, builders.T0, event_id="e1"),
+        "mode": builders.mode("manual", builders.T0),
+        "incident": IncidentEvent(asset_path="de.sz/cp/stacking/7", item=incident()),
+        "anomaly": AnomalyEvent(item=anomaly()),
+        "heartbeat": HeartbeatEvent(sent_at=builders.T0),
+    }
+    assert events.keys() == golden.keys()
+    for name, event in events.items():
+        assert event.model_dump_json() == golden[name], name
+        assert TypeAdapter(BusMessage).validate_json(golden[name]) == event, name

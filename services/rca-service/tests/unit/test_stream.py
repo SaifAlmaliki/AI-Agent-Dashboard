@@ -2,10 +2,11 @@ import json
 import time
 from datetime import timedelta
 
+import jwt
 import pytest
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
-from tests.conftest import make_token
+from tests.conftest import make_stream_token
 from tests.fixtures.builders import T0, alarm, anomaly, batch, incident, point
 
 from rca.core.models import AnomalyEvent, HeartbeatEvent, IncidentEvent
@@ -25,7 +26,7 @@ def ws_client(app):
 
 
 def url(settings, assets: str = "", token: str | None = None) -> str:
-    token = make_token(settings) if token is None else token
+    token = make_stream_token(settings) if token is None else token
     return f"/v1/stream?token={token}&assets={assets}"
 
 
@@ -40,14 +41,14 @@ def receive(ws) -> dict:
 def test_stream_sends_hello_then_state(ws_client, bus, replay_settings):
     with ws_client.websocket_connect(url(replay_settings)) as ws:
         hello = receive(ws)
-        assert hello["type"] == "hello" and hello["source_mode"] == "replay"
+        assert hello["type"] == "hello" and hello["sourceMode"] == "replay"
         assert [s["stacker"] for s in hello["states"]] == list(range(1, 33))
 
         push(ws_client, bus, alarm(10, T0))
         assert receive(ws)["type"] == "alarm"
         state = receive(ws)
         assert state["type"] == "state"
-        assert state["item"]["stacker"] == 7 and state["item"]["active_alarms"] == 1
+        assert state["item"]["stacker"] == 7 and state["item"]["activeAlarms"] == 1
 
 
 def test_stream_forwards_only_the_requested_assets(ws_client, bus, replay_settings):
@@ -106,12 +107,12 @@ def test_stream_sends_state_when_packml_changes(ws_client, bus, replay_settings)
         push(ws_client, bus, batch(point("machine_packml_state", 6, T0)))
         state = receive(ws)
         assert state["type"] == "state"
-        assert state["item"]["status"] == "running" and state["item"]["packml_state"] == 6
+        assert state["item"]["status"] == "running" and state["item"]["packmlState"] == 6
 
 
 def test_stream_rejects_bad_token(ws_client, replay_settings):
-    expired = make_token(replay_settings, now=1_700_000_000)
-    foreign = make_token(replay_settings, secret="y" * 32)
+    expired = make_stream_token(replay_settings, now=1_700_000_000)
+    foreign = make_stream_token(replay_settings, secret="y" * 32)
     for token in ("not-a-jwt", expired, foreign, ""):
         with pytest.raises(WebSocketDisconnect) as exc:
             with ws_client.websocket_connect(url(replay_settings, token=token)):
@@ -166,3 +167,48 @@ def test_app_shutdown_stops_the_bus_consumer(build_app, replay_settings):
         with client.websocket_connect(url(replay_settings)) as ws:
             receive(ws)
     assert app.state.runtime.consumer.connected is False
+
+
+# --- the stream token ---------------------------------------------------------------------------
+
+
+def test_stream_token_works_on_the_websocket(ws_client, replay_settings, session_auth):
+    r = ws_client.post("/v1/auth/stream-token", headers=session_auth("operator"))
+    assert r.status_code == 200
+    body = r.json()
+    assert set(body) == {"token", "expiresIn"} and body["expiresIn"] == 60
+    with ws_client.websocket_connect(url(replay_settings, token=body["token"])) as ws:
+        assert receive(ws)["type"] == "hello"
+
+
+def test_the_stream_token_is_made_for_the_signed_in_role(ws_client, replay_settings, session_auth):
+    for role in ("operator", "engineer", "admin"):
+        token = ws_client.post("/v1/auth/stream-token", headers=session_auth(role)).json()["token"]
+        claims = jwt.decode(token, options={"verify_signature": False})
+        assert (claims["role"], claims["use"], claims["aud"]) == (role, "stream", "blyzk-stream")
+
+
+def test_the_stream_token_needs_a_session(ws_client, test_settings):
+    assert ws_client.post("/v1/auth/stream-token").status_code == 401
+    stream = make_stream_token(test_settings)  # a stream token can't mint another one
+    again = ws_client.post("/v1/auth/stream-token", headers={"Authorization": f"Bearer {stream}"})
+    assert (again.status_code, again.json()["code"]) == (401, "unauthorized")
+
+
+def test_a_session_token_is_not_a_stream_token(ws_client, replay_settings):
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with ws_client.websocket_connect(url(replay_settings, token="session-token-operator")):
+            pass
+    assert exc.value.code == 1008
+
+
+def test_stream_frames_use_camel_case_keys(ws_client, bus, replay_settings):
+    with ws_client.websocket_connect(url(replay_settings, assets=E7)) as ws:
+        receive(ws)
+        push(ws_client, bus, batch(point("kept", 1.0, T0, 7, "E")))
+        push(ws_client, bus, IncidentEvent(asset_path="de.sz/cp/stacking/7", item=incident()))
+        tags, incident_frame = receive(ws), receive(ws)
+    assert {"assetPath", "gatewayTs", "rawKey", "clockSkew"} <= set(tags["items"][0])
+    assert {"startedAt", "downtimeS", "stopCount", "dismissedBy"} <= set(incident_frame["item"])
+    for frame in (tags["items"][0], incident_frame["item"]):
+        assert not any("_" in key for key in frame)

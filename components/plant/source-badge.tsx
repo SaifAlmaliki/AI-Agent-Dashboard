@@ -4,8 +4,8 @@ import type { RcaMeta } from "@/lib/rca/client"
 import { cn } from "@/lib/utils"
 
 /** Says where the data comes from: the live plant, or a replayed day. Replay must never look like live. */
-export function SourceBadge({ meta }: { meta: Pick<RcaMeta, "source_mode" | "now"> }) {
-  const live = meta.source_mode === "live"
+export function SourceBadge({ meta }: { meta: Pick<RcaMeta, "sourceMode" | "now"> }) {
+  const live = meta.sourceMode === "live"
   return (
     <span className={cn(badgeVariants({ variant: "outline" }), "h-7 gap-2 px-3 text-sm")}>
       {live ? (

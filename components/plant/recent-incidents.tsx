@@ -3,7 +3,7 @@ import Link from "next/link"
 import { IncidentStatusBadge } from "@/components/plant/incident-status-badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import type { AuthUser } from "@/lib/api/auth"
+import type { ApiAuth } from "@/lib/api/client"
 import { getIncidents } from "@/lib/rca/client"
 import { plantCopy } from "@/lib/rca/copy"
 import { formatDuration, incidentHref, INCIDENT_HISTORY_HOURS } from "@/lib/rca/incidents"
@@ -28,8 +28,8 @@ export function RecentIncidentsSkeleton() {
 }
 
 /** The stacker's five latest incidents of the last 30 days. A failed request only affects this card, not the page. */
-export async function RecentIncidents({ user, stacker }: { user: Pick<AuthUser, "id" | "name" | "role">; stacker: number }) {
-  const result = await getIncidents(user, { stacker, hours: INCIDENT_HISTORY_HOURS, limit: LIMIT })
+export async function RecentIncidents({ auth, stacker }: { auth: ApiAuth; stacker: number }) {
+  const result = await getIncidents(auth, { stacker, hours: INCIDENT_HISTORY_HOURS, limit: LIMIT })
 
   return (
     <Card>
@@ -51,9 +51,9 @@ export async function RecentIncidents({ user, stacker }: { user: Pick<AuthUser, 
                 >
                   <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <IncidentStatusBadge status={incident.status} />
-                    <span className="text-sm text-muted-foreground tabular-nums">{formatUtcTime(incident.started_at)}</span>
+                    <span className="text-sm text-muted-foreground tabular-nums">{formatUtcTime(incident.startedAt)}</span>
                     <span className="text-sm text-muted-foreground tabular-nums">
-                      {plantCopy.incidents.downtime} {formatDuration(incident.downtime_s)}
+                      {plantCopy.incidents.downtime} {formatDuration(incident.downtimeS)}
                     </span>
                   </span>
                   <span className="text-sm font-medium">{incident.title}</span>

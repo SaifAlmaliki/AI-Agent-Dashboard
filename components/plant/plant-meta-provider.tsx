@@ -10,8 +10,6 @@ type Meta = components["schemas"]["Meta"]
 
 type PlantMeta = {
   meta: Meta
-  /** `Date.now()` on the server when the page was rendered: the first client render uses it too, so the HTML matches. */
-  renderedAt: number
 }
 
 const PlantMetaContext = React.createContext<PlantMeta | null>(null)
@@ -21,17 +19,9 @@ const PlantMetaContext = React.createContext<PlantMeta | null>(null)
  * page that needs the source clock or the heartbeat: the priority-stop banner, the detection notice, the stacker grid, the
  * station list, the incident table. Wrap them in it; pass the server's meta.
  */
-export function PlantMetaProvider({
-  initial,
-  renderedAt,
-  children,
-}: {
-  initial: Meta
-  renderedAt: number
-  children: React.ReactNode
-}) {
-  const meta = usePolledJson<Meta>("/api/rca/meta", initial, (current) => metaPollIntervalMs(current.source_mode))
-  const value = React.useMemo(() => ({ meta, renderedAt }), [meta, renderedAt])
+export function PlantMetaProvider({ initial, children }: { initial: Meta; children: React.ReactNode }) {
+  const meta = usePolledJson<Meta>("/api/rca/meta", initial, (current) => metaPollIntervalMs(current.sourceMode))
+  const value = React.useMemo(() => ({ meta }), [meta])
   return <PlantMetaContext value={value}>{children}</PlantMetaContext>
 }
 

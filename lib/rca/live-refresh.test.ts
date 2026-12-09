@@ -97,11 +97,11 @@ const OTHER = "22222222-2222-4222-8222-222222222222";
 function incidentFrame(id: string): StreamMessage {
   return {
     type: "incident",
-    item: { id, stacker: 7, status: "open", started_at: "2026-11-19T12:00:00Z", ended_at: null, downtime_s: 0, stop_count: 1, manual: false, title: "t", source: "replay" },
+    item: { id, stacker: 7, status: "open", startedAt: "2026-11-19T12:00:00Z", endedAt: null, downtimeS: 0, stopCount: 1, manual: false, title: "t", source: "replay" },
   };
 }
 
-const hello = { type: "hello", source_mode: "replay", states: [] } as unknown as StreamMessage;
+const hello = { type: "hello", sourceMode: "replay", states: [] } as unknown as StreamMessage;
 const tags = { type: "tags", items: [] } as unknown as StreamMessage;
 
 test("an incident frame for another incident, and other frame types, never refresh", () => {

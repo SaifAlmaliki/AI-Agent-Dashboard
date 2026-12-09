@@ -190,7 +190,7 @@ export function TrendsView({
   const onTags = React.useCallback(
     (items: TagPoint[]) => {
       for (const item of items) {
-        lastValues.current.set(selectionKey(item.asset_path, item.tag), item)
+        lastValues.current.set(selectionKey(item.assetPath, item.tag), item)
         lastDirty.current = true
       }
       const fresh = livePoints(items, selectedRef.current)
@@ -210,8 +210,8 @@ export function TrendsView({
       const latest = lastValues.current
       setTagInfos((previous) =>
         previous.map((info) => {
-          const point = latest.get(selectionKey(info.asset_path, info.tag))
-          return point ? { ...info, last_value: point.value, last_ts: point.timestamp, unit: point.unit ?? info.unit } : info
+          const point = latest.get(selectionKey(info.assetPath, info.tag))
+          return point ? { ...info, lastValue: point.value, lastTs: point.timestamp, unit: point.unit ?? info.unit } : info
         }),
       )
     }, TAG_VALUES_MS)

@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from tests.helpers import StaticPrincipals
 
 from rca.api.app import create_app
-from rca.core.auth import Principal, sign_token
+from rca.core.auth import Principal, sign_stream_token
 from rca.core.clock import SourceClock
 from rca.core.permissions import ROLES
 from rca.core.settings import Settings
@@ -67,22 +67,12 @@ def replay_settings(test_settings: Settings) -> Settings:
     return test_settings.model_copy(update={"TWIN_SOURCE_MODE": "replay"})
 
 
-def make_token(
+def make_stream_token(
     settings: Settings, role: str = "operator", now: float | None = None, secret: str | None = None
 ) -> str:
     principal = Principal(sub="user-1", name="Ada Operator", role=role)
     secret = secret or settings.RCA_SHARED_SECRET.get_secret_value()
-    return sign_token(principal, secret, now=now)
-
-
-@pytest.fixture
-def token(test_settings: Settings) -> str:
-    return make_token(test_settings)
-
-
-@pytest.fixture
-def auth(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
+    return sign_stream_token(principal, secret, now=now)
 
 
 def session_principal(role: str = "operator", **overrides) -> Principal:
@@ -101,14 +91,20 @@ def session_token(role: str = "operator") -> str:
     return f"session-token-{role}"
 
 
+def session_headers(role: str = "operator") -> dict[str, str]:
+    return {"Authorization": f"Bearer {session_token(role)}"}
+
+
 @pytest.fixture
 def session_auth() -> Callable[..., dict[str, str]]:
     """`session_auth("admin")` → headers for the fake session token of that role."""
+    return session_headers
 
-    def headers(role: str = "operator") -> dict[str, str]:
-        return {"Authorization": f"Bearer {session_token(role)}"}
 
-    return headers
+@pytest.fixture
+def auth() -> dict[str, str]:
+    """Headers of an operator session: what the plant routes need (`plant.read`, incidents)."""
+    return session_headers()
 
 
 class FakeBus:

@@ -1,7 +1,8 @@
-"""Builds tests/fixtures/jwt_vector.json with a hand-rolled HS256 signature (no JWT library).
+"""Builds tests/fixtures/jwt_vector.json: a stream token with a hand-rolled HS256 signature (no JWT
+library), so `verify_stream_token` is checked against an independent implementation of the format.
 
-The Python and the TypeScript tests both verify this one token. Regenerate with
-`uv run python -m tests.fixtures.make_jwt_vector`.
+Node no longer signs or verifies tokens (rca-api mints them), so only the Python tests read it.
+Regenerate with `uv run python -m tests.fixtures.make_jwt_vector`.
 """
 
 import base64
@@ -20,7 +21,8 @@ PAYLOAD = {
     "iat": 1795000000,
     "exp": 1795000060,
     "iss": "blyzk",
-    "aud": "rca-api",
+    "aud": "blyzk-stream",
+    "use": "stream",
 }
 
 

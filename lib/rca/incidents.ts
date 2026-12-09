@@ -42,16 +42,16 @@ export function formatDuration(seconds: number): string {
 }
 
 function startedMs(incident: Incident): number {
-  return Date.parse(incident.started_at);
+  return Date.parse(incident.startedAt);
 }
 
 function newestFirst(list: Incident[]): Incident[] {
   return [...list].sort((a, b) => startedMs(b) - startedMs(a));
 }
 
-/** Incidents still running and not dismissed, newest first. The API leaves `ended_at` out as often as it sends null: both mean running. */
+/** Incidents still running and not dismissed, newest first. The API leaves `endedAt` out as often as it sends null: both mean running. */
 export function bannerIncidents(list: Incident[]): Incident[] {
-  return newestFirst(list.filter((incident) => (incident.ended_at ?? null) === null && incident.status !== "dismissed"));
+  return newestFirst(list.filter((incident) => (incident.endedAt ?? null) === null && incident.status !== "dismissed"));
 }
 
 /** Replaces the incident with the same id (or adds it), newest first, optionally capped at `limit`. Returns a new array. */
@@ -66,12 +66,12 @@ export function upsertIncident(list: Incident[], item: Incident, limit?: number)
  * can be read at all the wall clock is the best guess left (never 1970, which would turn every duration into years).
  * `elapsedMs` is the wall time since the server time was read; it only moves the server time forward.
  */
-export function sourceNowMs(serverNowIso: string, states: Iterable<{ last_seen: string | null }>, elapsedMs = 0): number {
-  const server = Date.parse(serverNowIso);
+export function sourceNowMs(metaNowIso: string, states: Iterable<{ lastSeen: string | null }>, elapsedMs = 0): number {
+  const server = Date.parse(metaNowIso);
   let now = Number.isNaN(server) ? null : server + elapsedMs;
   for (const state of states) {
-    if (state.last_seen === null) continue;
-    const seen = Date.parse(state.last_seen);
+    if (state.lastSeen === null) continue;
+    const seen = Date.parse(state.lastSeen);
     if (!Number.isNaN(seen) && (now === null || seen > now)) now = seen;
   }
   return now ?? Date.now();
@@ -80,23 +80,23 @@ export function sourceNowMs(serverNowIso: string, states: Iterable<{ last_seen: 
 /**
  * `sourceNowMs` for a page that re-reads `meta.now` itself. In replay the polled `meta.now` is the source clock (it stands
  * still while the replay is paused and runs faster than the wall clock at 10x), so no wall time is added. In live mode
- * the source clock is the wall clock and `elapsedMs` (time since `serverNowIso` was read) moves it forward.
+ * the source clock is the wall clock and `elapsedMs` (time since `metaNowIso` was read) moves it forward.
  */
 export function sourceNowForMode(
   mode: "live" | "replay" | null,
-  serverNowIso: string,
-  states: Iterable<{ last_seen: string | null }>,
+  metaNowIso: string,
+  states: Iterable<{ lastSeen: string | null }>,
   elapsedMs = 0,
 ): number {
-  return sourceNowMs(serverNowIso, states, mode === "replay" ? 0 : elapsedMs);
+  return sourceNowMs(metaNowIso, states, mode === "replay" ? 0 : elapsedMs);
 }
 
 /**
- * Wall time counted since `serverNow` was read (`measured.elapsedMs`), or 0 when the count belongs to an older server
+ * Wall time counted since `metaNow` was read (`measured.elapsedMs`), or 0 when the count belongs to an older server
  * time: right after a new meta poll the first render must start from the new time, not add the old elapsed time to it.
  */
-export function elapsedFor(measured: { serverNow: string; elapsedMs: number }, serverNow: string): number {
-  return measured.serverNow === serverNow ? measured.elapsedMs : 0;
+export function elapsedFor(measured: { metaNow: string; elapsedMs: number }, metaNow: string): number {
+  return measured.metaNow === metaNow ? measured.elapsedMs : 0;
 }
 
 /** What an incident list asks the API for (`GET /v1/incidents`). No `status` / `stacker` = any. */
@@ -128,12 +128,12 @@ const HOUR_MS = 3_600_000;
 /**
  * Whether an incident belongs in the list for `query`, judged like the API: same status and stacker, and the incident
  * overlaps the last `hours` up to the source clock (`sourceNow`): running, or ended inside the window.
- * An unreadable `ended_at` keeps the incident.
+ * An unreadable `endedAt` keeps the incident.
  */
 export function matchesIncidentFilter(item: Incident, query: Omit<IncidentQuery, "limit">, sourceNow: number): boolean {
   if (query.status !== undefined && item.status !== query.status) return false;
   if (query.stacker !== undefined && item.stacker !== query.stacker) return false;
-  const ended = item.ended_at ?? null;
+  const ended = item.endedAt ?? null;
   return ended === null || !(Date.parse(ended) < sourceNow - query.hours * HOUR_MS);
 }
 
@@ -218,13 +218,15 @@ export function incidentsHref(view: IncidentView, pilot: number | undefined): st
 }
 
 /**
- * True when `meta.detect_last_seen` is missing, unreadable or older than 5 minutes.
- * `detect_last_seen` is rca-api's WALL clock (the heartbeat arrival time), so `nowMs` must be wall time (`Date.now()`),
- * never `sourceNowMs(...)`: in replay mode the source clock is weeks behind and would flip the answer permanently.
+ * True when `meta.detectLastSeen` is missing, unreadable or more than 5 minutes older than `meta.serverNow`.
+ * Both are rca-api's WALL clock (the heartbeat's arrival time and the moment `/v1/meta` was answered), so the judgment
+ * never reads the browser's clock, which may be off, and never the source clock: in replay mode that one is weeks
+ * behind and would flip the answer permanently.
  */
-export function isDetectionPaused(lastSeenIso: string | null, nowMs: number): boolean {
-  if (lastSeenIso === null) return true;
-  const seen = Date.parse(lastSeenIso);
-  if (Number.isNaN(seen)) return true;
-  return nowMs - seen > DETECTION_PAUSED_AFTER_MS;
+export function isDetectionPaused(detectLastSeen: string | null, serverNow: string): boolean {
+  if (detectLastSeen === null) return true;
+  const seen = Date.parse(detectLastSeen);
+  const now = Date.parse(serverNow);
+  if (Number.isNaN(seen) || Number.isNaN(now)) return true;
+  return now - seen > DETECTION_PAUSED_AFTER_MS;
 }

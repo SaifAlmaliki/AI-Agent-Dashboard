@@ -8,7 +8,7 @@ from rca.api.windows import Hours, StackerFilter, resolve_window
 from rca.core.models import Anomaly
 from rca.core.permissions import Permission
 
-router = APIRouter(dependencies=[Depends(require(Permission.INCIDENTS_READ))])
+router = APIRouter(tags=["plant"], dependencies=[Depends(require(Permission.INCIDENTS_READ))])
 
 
 @router.get("/anomalies")

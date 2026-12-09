@@ -9,7 +9,7 @@ const copy = plantCopy.incidents.detail
 function notes(stop: Stop): string {
   return [
     stop.manual ? copy.stopNotes.manual : null,
-    stop.data_gap ? copy.stopNotes.dataGap : null,
+    stop.dataGap ? copy.stopNotes.dataGap : null,
     stop.short ? copy.stopNotes.short : null,
   ]
     .filter(Boolean)
@@ -41,11 +41,11 @@ export function IncidentStopsTable({ stops }: { stops: Stop[] }) {
             <TableBody>
               {stops.map((stop) => (
                 <TableRow key={stop.id}>
-                  <TableCell className="tabular-nums">{formatUtcTime(stop.started_at)}</TableCell>
-                  <TableCell className="tabular-nums">{stop.ended_at ? formatUtcTime(stop.ended_at) : copy.stillRunning}</TableCell>
-                  <TableCell className="tabular-nums">{stop.duration_s == null ? copy.none : formatDuration(stop.duration_s)}</TableCell>
-                  <TableCell className="max-w-[24rem] whitespace-normal">{stop.first_alarm || copy.none}</TableCell>
-                  <TableCell className="tabular-nums">{stop.alarm_count}</TableCell>
+                  <TableCell className="tabular-nums">{formatUtcTime(stop.startedAt)}</TableCell>
+                  <TableCell className="tabular-nums">{stop.endedAt ? formatUtcTime(stop.endedAt) : copy.stillRunning}</TableCell>
+                  <TableCell className="tabular-nums">{stop.durationS == null ? copy.none : formatDuration(stop.durationS)}</TableCell>
+                  <TableCell className="max-w-[24rem] whitespace-normal">{stop.firstAlarm || copy.none}</TableCell>
+                  <TableCell className="tabular-nums">{stop.alarmCount}</TableCell>
                   <TableCell>{notes(stop) || copy.none}</TableCell>
                 </TableRow>
               ))}

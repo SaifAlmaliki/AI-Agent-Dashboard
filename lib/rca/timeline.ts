@@ -263,9 +263,9 @@ export function describeItem(item: TimelineItem): string {
   const spans = item.kind === "packml" || item.kind === "stop" || item.kind === "anomaly";
   const until = item.until ?? null;
   const when = spans ? `${clockTime(item.at)}–${until === null ? copy.ongoing : clockTime(until)}` : clockTime(item.at);
-  const kind = item.kind === "alarm" ? copy.legend[item.alert_type ?? "alarm"] : copy.kinds[item.kind];
+  const kind = item.kind === "alarm" ? copy.legend[item.alertType ?? "alarm"] : copy.kinds[item.kind];
   const label = item.kind === "packml" ? `${item.label} (${STATUS_META[itemStatus(item)].label})` : item.label;
-  const notes = [item.alarm_state === "reset" ? copy.alarmReset : null, item.ignored ? copy.ignoredSuffix : null].filter(Boolean);
+  const notes = [item.alarmState === "reset" ? copy.alarmReset : null, item.ignored ? copy.ignoredSuffix : null].filter(Boolean);
   const suffix = notes.length > 0 ? ` (${notes.join(", ")})` : "";
   // The API already starts a stop's label with "Stop".
   const what = item.kind === "stop" ? label : `${kind}: ${label}`;

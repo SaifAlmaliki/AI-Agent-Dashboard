@@ -211,25 +211,25 @@
       },
       "AlarmEvent": {
         "properties": {
-          "alert_number": {
-            "title": "Alert Number",
+          "alertNumber": {
+            "title": "Alertnumber",
             "type": "integer"
           },
-          "alert_type": {
+          "alertType": {
             "enum": [
               "alarm",
               "warning",
               "info"
             ],
-            "title": "Alert Type",
+            "title": "Alerttype",
             "type": "string"
           },
-          "asset_path": {
-            "title": "Asset Path",
+          "assetPath": {
+            "title": "Assetpath",
             "type": "string"
           },
-          "event_id": {
-            "title": "Event Id",
+          "eventId": {
+            "title": "Eventid",
             "type": "string"
           },
           "kind": {
@@ -274,15 +274,15 @@
           }
         },
         "required": [
-          "asset_path",
+          "assetPath",
           "stacker",
           "station",
-          "alert_number",
-          "alert_type",
+          "alertNumber",
+          "alertType",
           "text",
           "state",
           "timestamp",
-          "event_id",
+          "eventId",
           "source"
         ],
         "title": "AlarmEvent",
@@ -309,8 +309,8 @@
       },
       "Anomaly": {
         "properties": {
-          "asset_path": {
-            "title": "Asset Path",
+          "assetPath": {
+            "title": "Assetpath",
             "type": "string"
           },
           "detector": {
@@ -330,7 +330,7 @@
             "title": "Direction",
             "type": "string"
           },
-          "ended_at": {
+          "endedAt": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -340,7 +340,7 @@
                 "type": "null"
               }
             ],
-            "title": "Ended At"
+            "title": "Endedat"
           },
           "id": {
             "format": "uuid",
@@ -367,9 +367,9 @@
             "title": "Stacker",
             "type": "integer"
           },
-          "started_at": {
+          "startedAt": {
             "format": "date-time",
-            "title": "Started At",
+            "title": "Startedat",
             "type": "string"
           },
           "tag": {
@@ -380,10 +380,10 @@
         "required": [
           "id",
           "stacker",
-          "asset_path",
+          "assetPath",
           "tag",
           "detector",
-          "started_at",
+          "startedAt",
           "peak",
           "score",
           "direction",
@@ -571,12 +571,12 @@
       },
       "AssetOverview": {
         "properties": {
-          "area_code": {
-            "title": "Area Code",
+          "areaCode": {
+            "title": "Areacode",
             "type": "string"
           },
-          "area_name": {
-            "title": "Area Name",
+          "areaName": {
+            "title": "Areaname",
             "type": "string"
           },
           "stackers": {
@@ -588,8 +588,8 @@
           }
         },
         "required": [
-          "area_code",
-          "area_name",
+          "areaCode",
+          "areaName",
           "stackers"
         ],
         "title": "AssetOverview",
@@ -1542,12 +1542,12 @@
       },
       "HelloMessage": {
         "properties": {
-          "source_mode": {
+          "sourceMode": {
             "enum": [
               "live",
               "replay"
             ],
-            "title": "Source Mode",
+            "title": "Sourcemode",
             "type": "string"
           },
           "states": {
@@ -1566,7 +1566,7 @@
         },
         "required": [
           "type",
-          "source_mode",
+          "sourceMode",
           "states"
         ],
         "title": "HelloMessage",
@@ -1617,7 +1617,7 @@
       },
       "Incident": {
         "properties": {
-          "created_at": {
+          "createdAt": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -1627,9 +1627,9 @@
                 "type": "null"
               }
             ],
-            "title": "Created At"
+            "title": "Createdat"
           },
-          "dismiss_reason": {
+          "dismissReason": {
             "anyOf": [
               {
                 "type": "string"
@@ -1638,9 +1638,9 @@
                 "type": "null"
               }
             ],
-            "title": "Dismiss Reason"
+            "title": "Dismissreason"
           },
-          "dismissed_at": {
+          "dismissedAt": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -1650,9 +1650,9 @@
                 "type": "null"
               }
             ],
-            "title": "Dismissed At"
+            "title": "Dismissedat"
           },
-          "dismissed_by": {
+          "dismissedBy": {
             "anyOf": [
               {
                 "type": "string"
@@ -1661,9 +1661,9 @@
                 "type": "null"
               }
             ],
-            "title": "Dismissed By"
+            "title": "Dismissedby"
           },
-          "dismissed_by_sub": {
+          "dismissedBySub": {
             "anyOf": [
               {
                 "type": "string"
@@ -1672,13 +1672,13 @@
                 "type": "null"
               }
             ],
-            "title": "Dismissed By Sub"
+            "title": "Dismissedbysub"
           },
-          "downtime_s": {
-            "title": "Downtime S",
+          "downtimeS": {
+            "title": "Downtimes",
             "type": "number"
           },
-          "ended_at": {
+          "endedAt": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -1688,7 +1688,7 @@
                 "type": "null"
               }
             ],
-            "title": "Ended At"
+            "title": "Endedat"
           },
           "id": {
             "format": "uuid",
@@ -1711,9 +1711,9 @@
             "title": "Stacker",
             "type": "integer"
           },
-          "started_at": {
+          "startedAt": {
             "format": "date-time",
-            "title": "Started At",
+            "title": "Startedat",
             "type": "string"
           },
           "status": {
@@ -1725,15 +1725,15 @@
             "title": "Status",
             "type": "string"
           },
-          "stop_count": {
-            "title": "Stop Count",
+          "stopCount": {
+            "title": "Stopcount",
             "type": "integer"
           },
           "title": {
             "title": "Title",
             "type": "string"
           },
-          "updated_at": {
+          "updatedAt": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -1743,17 +1743,17 @@
                 "type": "null"
               }
             ],
-            "title": "Updated At"
+            "title": "Updatedat"
           }
         },
         "required": [
           "id",
           "stacker",
           "title",
-          "started_at",
-          "ended_at",
-          "downtime_s",
-          "stop_count",
+          "startedAt",
+          "endedAt",
+          "downtimeS",
+          "stopCount",
           "manual",
           "status",
           "source"
@@ -1791,14 +1791,14 @@
             "title": "Truncated",
             "type": "boolean"
           },
-          "window_end": {
+          "windowEnd": {
             "format": "date-time",
-            "title": "Window End",
+            "title": "Windowend",
             "type": "string"
           },
-          "window_start": {
+          "windowStart": {
             "format": "date-time",
-            "title": "Window Start",
+            "title": "Windowstart",
             "type": "string"
           }
         },
@@ -1807,8 +1807,8 @@
           "stops",
           "anomalies",
           "timeline",
-          "window_start",
-          "window_end",
+          "windowStart",
+          "windowEnd",
           "truncated"
         ],
         "title": "IncidentDetail",
@@ -1882,28 +1882,28 @@
       },
       "JournalAlarm": {
         "properties": {
-          "alert_number": {
-            "title": "Alert Number",
+          "alertNumber": {
+            "title": "Alertnumber",
             "type": "integer"
           },
-          "alert_type": {
+          "alertType": {
             "enum": [
               "alarm",
               "warning",
               "info"
             ],
-            "title": "Alert Type",
+            "title": "Alerttype",
             "type": "string"
           },
-          "asset_path": {
-            "title": "Asset Path",
+          "assetPath": {
+            "title": "Assetpath",
             "type": "string"
           },
-          "event_id": {
-            "title": "Event Id",
+          "eventId": {
+            "title": "Eventid",
             "type": "string"
           },
-          "ignore_reason": {
+          "ignoreReason": {
             "anyOf": [
               {
                 "type": "string"
@@ -1912,7 +1912,7 @@
                 "type": "null"
               }
             ],
-            "title": "Ignore Reason"
+            "title": "Ignorereason"
           },
           "ignored": {
             "title": "Ignored",
@@ -1960,18 +1960,18 @@
           }
         },
         "required": [
-          "asset_path",
+          "assetPath",
           "stacker",
           "station",
-          "alert_number",
-          "alert_type",
+          "alertNumber",
+          "alertType",
           "text",
           "state",
           "timestamp",
-          "event_id",
+          "eventId",
           "source",
           "ignored",
-          "ignore_reason"
+          "ignoreReason"
         ],
         "title": "JournalAlarm",
         "type": "object"
@@ -2488,7 +2488,7 @@
       },
       "Meta": {
         "properties": {
-          "detect_last_seen": {
+          "detectLastSeen": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -2498,10 +2498,10 @@
                 "type": "null"
               }
             ],
-            "title": "Detect Last Seen"
+            "title": "Detectlastseen"
           },
-          "freshness_s": {
-            "title": "Freshness S",
+          "freshnessS": {
+            "title": "Freshnesss",
             "type": "integer"
           },
           "now": {
@@ -2509,26 +2509,31 @@
             "title": "Now",
             "type": "string"
           },
-          "overview_stackers": {
+          "overviewStackers": {
             "items": {
               "type": "integer"
             },
-            "title": "Overview Stackers",
+            "title": "Overviewstackers",
             "type": "array"
           },
-          "rca_stackers": {
+          "rcaStackers": {
             "items": {
               "type": "integer"
             },
-            "title": "Rca Stackers",
+            "title": "Rcastackers",
             "type": "array"
           },
-          "source_mode": {
+          "serverNow": {
+            "format": "date-time",
+            "title": "Servernow",
+            "type": "string"
+          },
+          "sourceMode": {
             "enum": [
               "live",
               "replay"
             ],
-            "title": "Source Mode",
+            "title": "Sourcemode",
             "type": "string"
           },
           "version": {
@@ -2537,21 +2542,22 @@
           }
         },
         "required": [
-          "source_mode",
-          "overview_stackers",
-          "rca_stackers",
-          "freshness_s",
+          "sourceMode",
+          "overviewStackers",
+          "rcaStackers",
+          "freshnessS",
           "version",
           "now",
-          "detect_last_seen"
+          "serverNow",
+          "detectLastSeen"
         ],
         "title": "Meta",
         "type": "object"
       },
       "ModeEvent": {
         "properties": {
-          "asset_path": {
-            "title": "Asset Path",
+          "assetPath": {
+            "title": "Assetpath",
             "type": "string"
           },
           "kind": {
@@ -2592,7 +2598,7 @@
           }
         },
         "required": [
-          "asset_path",
+          "assetPath",
           "stacker",
           "mode",
           "state",
@@ -4490,11 +4496,11 @@
       },
       "StackerState": {
         "properties": {
-          "active_alarms": {
-            "title": "Active Alarms",
+          "activeAlarms": {
+            "title": "Activealarms",
             "type": "integer"
           },
-          "last_seen": {
+          "lastSeen": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -4504,9 +4510,9 @@
                 "type": "null"
               }
             ],
-            "title": "Last Seen"
+            "title": "Lastseen"
           },
-          "packml_mode": {
+          "packmlMode": {
             "anyOf": [
               {
                 "type": "integer"
@@ -4515,9 +4521,9 @@
                 "type": "null"
               }
             ],
-            "title": "Packml Mode"
+            "title": "Packmlmode"
           },
-          "packml_state": {
+          "packmlState": {
             "anyOf": [
               {
                 "type": "integer"
@@ -4526,7 +4532,7 @@
                 "type": "null"
               }
             ],
-            "title": "Packml State"
+            "title": "Packmlstate"
           },
           "since": {
             "anyOf": [
@@ -4554,7 +4560,7 @@
             "title": "Status",
             "type": "string"
           },
-          "top_alarm": {
+          "topAlarm": {
             "anyOf": [
               {
                 "type": "string"
@@ -4563,26 +4569,26 @@
                 "type": "null"
               }
             ],
-            "title": "Top Alarm"
+            "title": "Topalarm"
           }
         },
         "required": [
           "stacker",
           "status",
           "since",
-          "packml_state",
-          "packml_mode",
-          "active_alarms",
-          "top_alarm",
-          "last_seen"
+          "packmlState",
+          "packmlMode",
+          "activeAlarms",
+          "topAlarm",
+          "lastSeen"
         ],
         "title": "StackerState",
         "type": "object"
       },
       "StackerSummary": {
         "properties": {
-          "in_rca_scope": {
-            "title": "In Rca Scope",
+          "inRcaScope": {
+            "title": "Inrcascope",
             "type": "boolean"
           },
           "number": {
@@ -4600,7 +4606,7 @@
         "required": [
           "number",
           "path",
-          "in_rca_scope",
+          "inRcaScope",
           "state"
         ],
         "title": "StackerSummary",
@@ -4678,17 +4684,17 @@
       },
       "Stop": {
         "properties": {
-          "alarm_count": {
+          "alarmCount": {
             "default": 0,
-            "title": "Alarm Count",
+            "title": "Alarmcount",
             "type": "integer"
           },
-          "data_gap": {
+          "dataGap": {
             "default": false,
-            "title": "Data Gap",
+            "title": "Datagap",
             "type": "boolean"
           },
-          "duration_s": {
+          "durationS": {
             "anyOf": [
               {
                 "type": "number"
@@ -4697,9 +4703,9 @@
                 "type": "null"
               }
             ],
-            "title": "Duration S"
+            "title": "Durations"
           },
-          "ended_at": {
+          "endedAt": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -4709,9 +4715,9 @@
                 "type": "null"
               }
             ],
-            "title": "Ended At"
+            "title": "Endedat"
           },
-          "first_alarm": {
+          "firstAlarm": {
             "anyOf": [
               {
                 "type": "string"
@@ -4720,14 +4726,14 @@
                 "type": "null"
               }
             ],
-            "title": "First Alarm"
+            "title": "Firstalarm"
           },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
           },
-          "incident_id": {
+          "incidentId": {
             "anyOf": [
               {
                 "format": "uuid",
@@ -4737,14 +4743,14 @@
                 "type": "null"
               }
             ],
-            "title": "Incident Id"
+            "title": "Incidentid"
           },
           "manual": {
             "default": false,
             "title": "Manual",
             "type": "boolean"
           },
-          "packml_mode": {
+          "packmlMode": {
             "anyOf": [
               {
                 "type": "integer"
@@ -4753,9 +4759,9 @@
                 "type": "null"
               }
             ],
-            "title": "Packml Mode"
+            "title": "Packmlmode"
           },
-          "packml_state": {
+          "packmlState": {
             "anyOf": [
               {
                 "type": "integer"
@@ -4764,7 +4770,7 @@
                 "type": "null"
               }
             ],
-            "title": "Packml State"
+            "title": "Packmlstate"
           },
           "short": {
             "default": false,
@@ -4783,18 +4789,18 @@
             "title": "Stacker",
             "type": "integer"
           },
-          "started_at": {
+          "startedAt": {
             "format": "date-time",
-            "title": "Started At",
+            "title": "Startedat",
             "type": "string"
           }
         },
         "required": [
           "id",
           "stacker",
-          "started_at",
-          "packml_state",
-          "packml_mode",
+          "startedAt",
+          "packmlState",
+          "packmlMode",
           "source"
         ],
         "title": "Stop",
@@ -4841,6 +4847,24 @@
           }
         ]
       },
+      "StreamTokenOut": {
+        "properties": {
+          "expiresIn": {
+            "title": "Expiresin",
+            "type": "integer"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expiresIn"
+        ],
+        "title": "StreamTokenOut",
+        "type": "object"
+      },
       "TableBlock": {
         "additionalProperties": true,
         "properties": {
@@ -4877,11 +4901,11 @@
       },
       "TagInfo": {
         "properties": {
-          "asset_path": {
-            "title": "Asset Path",
+          "assetPath": {
+            "title": "Assetpath",
             "type": "string"
           },
-          "last_ts": {
+          "lastTs": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -4891,9 +4915,9 @@
                 "type": "null"
               }
             ],
-            "title": "Last Ts"
+            "title": "Lastts"
           },
-          "last_value": {
+          "lastValue": {
             "anyOf": [
               {
                 "type": "number"
@@ -4908,7 +4932,7 @@
                 "type": "null"
               }
             ],
-            "title": "Last Value"
+            "title": "Lastvalue"
           },
           "name": {
             "anyOf": [
@@ -4938,30 +4962,30 @@
           }
         },
         "required": [
-          "asset_path",
+          "assetPath",
           "tag",
           "name",
           "unit",
-          "last_value",
-          "last_ts"
+          "lastValue",
+          "lastTs"
         ],
         "title": "TagInfo",
         "type": "object"
       },
       "TagPoint": {
         "properties": {
-          "asset_path": {
-            "title": "Asset Path",
+          "assetPath": {
+            "title": "Assetpath",
             "type": "string"
           },
-          "clock_skew": {
+          "clockSkew": {
             "default": false,
-            "title": "Clock Skew",
+            "title": "Clockskew",
             "type": "boolean"
           },
-          "gateway_ts": {
+          "gatewayTs": {
             "format": "date-time",
-            "title": "Gateway Ts",
+            "title": "Gatewayts",
             "type": "string"
           },
           "quality": {
@@ -4973,8 +4997,8 @@
             "title": "Quality",
             "type": "string"
           },
-          "raw_key": {
-            "title": "Raw Key",
+          "rawKey": {
+            "title": "Rawkey",
             "type": "string"
           },
           "source": {
@@ -5022,15 +5046,15 @@
           }
         },
         "required": [
-          "asset_path",
+          "assetPath",
           "tag",
           "value",
           "unit",
           "quality",
           "timestamp",
-          "gateway_ts",
+          "gatewayTs",
           "source",
-          "raw_key"
+          "rawKey"
         ],
         "title": "TagPoint",
         "type": "object"
@@ -5399,7 +5423,7 @@
       },
       "TimelineItem": {
         "properties": {
-          "alarm_state": {
+          "alarmState": {
             "anyOf": [
               {
                 "enum": [
@@ -5412,9 +5436,9 @@
                 "type": "null"
               }
             ],
-            "title": "Alarm State"
+            "title": "Alarmstate"
           },
-          "alert_type": {
+          "alertType": {
             "anyOf": [
               {
                 "enum": [
@@ -5428,7 +5452,7 @@
                 "type": "null"
               }
             ],
-            "title": "Alert Type"
+            "title": "Alerttype"
           },
           "at": {
             "format": "date-time",
@@ -5521,12 +5545,12 @@
       },
       "TopAlarm": {
         "properties": {
-          "alert_number": {
-            "title": "Alert Number",
+          "alertNumber": {
+            "title": "Alertnumber",
             "type": "integer"
           },
-          "alert_type": {
-            "title": "Alert Type",
+          "alertType": {
+            "title": "Alerttype",
             "type": "string"
           },
           "buckets": {
@@ -5550,8 +5574,8 @@
           }
         },
         "required": [
-          "alert_number",
-          "alert_type",
+          "alertNumber",
+          "alertType",
           "text",
           "station",
           "count",
@@ -7686,7 +7710,7 @@
     },
     "securitySchemes": {
       "HTTPBearer": {
-        "description": "HS256 JWT signed by the Next.js app",
+        "description": "A session token from `POST /v1/auth/sign-in`",
         "scheme": "bearer",
         "type": "http"
       }
@@ -9258,12 +9282,12 @@
           {
             "description": "Also alarms on the ignore list, flagged `ignored`",
             "in": "query",
-            "name": "include_ignored",
+            "name": "includeIgnored",
             "required": false,
             "schema": {
               "default": true,
               "description": "Also alarms on the ignore list, flagged `ignored`",
-              "title": "Include Ignored",
+              "title": "Includeignored",
               "type": "boolean"
             }
           },
@@ -9330,7 +9354,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "List Alarms"
+        "summary": "List Alarms",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/alarms/per-stacker": {
@@ -9384,7 +9411,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Alarms Per Stacker"
+        "summary": "Alarms Per Stacker",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/alarms/top": {
@@ -9481,7 +9511,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Top Alarms"
+        "summary": "Top Alarms",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/anomalies": {
@@ -9603,7 +9636,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "List Anomalies"
+        "summary": "List Anomalies",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/assets": {
@@ -9626,7 +9662,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "List Assets"
+        "summary": "List Assets",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/assets/{stacker}": {
@@ -9673,7 +9712,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Get Stacker"
+        "summary": "Get Stacker",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/auth/change-password": {
@@ -9817,6 +9859,33 @@
           }
         ],
         "summary": "Sign Out",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/stream-token": {
+      "post": {
+        "description": "A 60-second token for the live WebSocket (`/v1/stream?token=`), good for nothing else:\nit has its own audience and is refused as a bearer.",
+        "operationId": "stream_token_v1_auth_stream_token_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamTokenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stream Token",
         "tags": [
           "auth"
         ]
@@ -10130,7 +10199,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "List Incidents"
+        "summary": "List Incidents",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/incidents/{id}": {
@@ -10150,24 +10222,24 @@
           {
             "description": "Include alarms the template ignores",
             "in": "query",
-            "name": "show_ignored",
+            "name": "showIgnored",
             "required": false,
             "schema": {
               "default": false,
               "description": "Include alarms the template ignores",
-              "title": "Show Ignored",
+              "title": "Showignored",
               "type": "boolean"
             }
           },
           {
             "description": "Include info alarms",
             "in": "query",
-            "name": "show_info",
+            "name": "showInfo",
             "required": false,
             "schema": {
               "default": false,
               "description": "Include info alarms",
-              "title": "Show Info",
+              "title": "Showinfo",
               "type": "boolean"
             }
           }
@@ -10202,7 +10274,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Get Incident"
+        "summary": "Get Incident",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/incidents/{id}/dismiss": {
@@ -10264,7 +10339,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Dismiss Incident"
+        "summary": "Dismiss Incident",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/meta": {
@@ -10287,7 +10365,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Meta"
+        "summary": "Meta",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/ready": {
@@ -10687,13 +10768,13 @@
           {
             "description": "Bucket width; raised so a series has at most 5000 buckets",
             "in": "query",
-            "name": "step_s",
+            "name": "stepS",
             "required": false,
             "schema": {
               "default": 10,
               "description": "Bucket width; raised so a series has at most 5000 buckets",
               "minimum": 1,
-              "title": "Step S",
+              "title": "Steps",
               "type": "integer"
             }
           }
@@ -10729,7 +10810,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Get Series"
+        "summary": "Get Series",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/stops": {
@@ -10773,12 +10857,12 @@
           {
             "description": "Also stops under the minimum length",
             "in": "query",
-            "name": "include_short",
+            "name": "includeShort",
             "required": false,
             "schema": {
               "default": false,
               "description": "Also stops under the minimum length",
-              "title": "Include Short",
+              "title": "Includeshort",
               "type": "boolean"
             }
           },
@@ -10826,7 +10910,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "List Stops"
+        "summary": "List Stops",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/tags": {
@@ -10877,7 +10964,10 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "List Tags"
+        "summary": "List Tags",
+        "tags": [
+          "plant"
+        ]
       }
     },
     "/v1/tasks/{id}/claim": {

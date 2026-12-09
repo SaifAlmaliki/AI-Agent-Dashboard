@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 
 type TagInfo = components["schemas"]["TagInfo"]
 
-function formatValue(value: TagInfo["last_value"], unit: string | null): string {
+function formatValue(value: TagInfo["lastValue"], unit: string | null): string {
   if (value === null) return plantCopy.stacker.noTagValue
   const text = typeof value === "number" ? String(Number(value.toFixed(3))) : String(value)
   return unit ? `${text} ${unit}` : text
@@ -22,8 +22,8 @@ type Station = { code: string; path: string; tags: TagInfo[] }
 function groupByStation(tags: TagInfo[]): Station[] {
   const stations = new Map<string, Station>()
   for (const info of tags) {
-    let station = stations.get(info.asset_path)
-    if (!station) stations.set(info.asset_path, (station = { code: stationCode(info.asset_path), path: info.asset_path, tags: [] }))
+    let station = stations.get(info.assetPath)
+    if (!station) stations.set(info.assetPath, (station = { code: stationCode(info.assetPath), path: info.assetPath, tags: [] }))
     station.tags.push(info)
   }
   return [...stations.values()].sort((a, b) => a.path.localeCompare(b.path))
@@ -76,7 +76,7 @@ export const TagPicker = React.memo(function TagPicker({
             {stations.map((station) => (
               <CommandGroup key={station.path} heading={plantCopy.trends.stationGroup.replace("{code}", station.code)}>
                 {station.tags.map((info) => {
-                  const key = selectionKey(info.asset_path, info.tag)
+                  const key = selectionKey(info.assetPath, info.tag)
                   const checked = selectedSet.has(key)
                   return (
                     <CommandItem
@@ -88,7 +88,7 @@ export const TagPicker = React.memo(function TagPicker({
                       aria-checked={checked}
                     >
                       <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", checked && "font-semibold")}>{info.tag}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatValue(info.last_value, info.unit)}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatValue(info.lastValue, info.unit)}</span>
                     </CommandItem>
                   )
                 })}

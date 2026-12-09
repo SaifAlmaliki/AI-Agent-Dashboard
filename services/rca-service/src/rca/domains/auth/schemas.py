@@ -40,6 +40,11 @@ class UserOut(AppModel):
     must_change_password: bool
 
 
+class StreamTokenOut(AppModel):
+    token: str
+    expires_in: int  # seconds
+
+
 class SessionOut(AppModel):
     user: UserOut
     permissions: list[str]

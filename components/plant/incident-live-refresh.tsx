@@ -4,7 +4,7 @@ import * as React from "react"
 import { useRouter } from "next/navigation"
 
 import { StreamStatus } from "@/components/plant/stream-status"
-import { useRcaStream } from "@/hooks/use-rca-stream"
+import { usePlantStream } from "@/components/plant/plant-stream-provider"
 import { createIncidentRefresh, incidentPageGate } from "@/lib/rca/live-refresh"
 import { streamHealth } from "@/lib/rca/stream"
 
@@ -16,7 +16,7 @@ import { streamHealth } from "@/lib/rca/stream"
  */
 export function IncidentLiveRefresh({ id }: { id: string }) {
   const router = useRouter()
-  const stream = useRcaStream({ assets: [] })
+  const stream = usePlantStream()
   const { subscribe } = stream
 
   React.useEffect(() => {

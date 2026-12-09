@@ -61,6 +61,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host ''
 Write-Host "Replay running at ${Speed}x. Follow it with: docker compose logs -f replay"
-Write-Host 'Create a dev token (valid 60 s), then call the API:'
-Write-Host '  $token = docker compose exec -T rca-api python -m rca.core.auth dev-token'
+Write-Host 'Sign in for a session token, then call the API:'
+Write-Host '  $body = ''{"email":"<admin email>","password":"<password>"}'''
+Write-Host '  $token = (Invoke-RestMethod -Method Post -ContentType application/json -Body $body http://127.0.0.1:8080/v1/auth/sign-in).token'
 Write-Host '  curl.exe -H "Authorization: Bearer $token" http://127.0.0.1:8080/v1/assets'

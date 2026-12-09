@@ -350,3 +350,25 @@ async def test_sign_in_refuses_oversized_fields_before_hashing(api_client, monke
     ):
         r = await api_client.post("/v1/auth/sign-in", json=body)
         assert (r.status_code, r.json()["code"]) == (422, "invalid_request")
+
+
+async def test_stream_token_from_a_session_is_not_a_bearer_and_a_disabled_user_has_none(
+    api_client, api_engine, make_user, login
+):
+    user = await make_user(role="operator")
+    headers = await login(user)
+
+    minted = await api_client.post("/v1/auth/stream-token", headers=headers)
+    assert minted.status_code == 200, minted.text
+    body = minted.json()
+    assert body["expiresIn"] == 60 and body["token"].count(".") == 2
+
+    # Its own audience: not a session, so no route takes it as a bearer
+    for path in ("/v1/auth/session", "/t/agents"):
+        r = await api_client.get(path, headers=bearer(body["token"]))
+        assert (r.status_code, r.json()["code"]) == (401, "unauthorized"), path
+    again = await api_client.post("/v1/auth/stream-token", headers=bearer(body["token"]))
+    assert again.status_code == 401
+
+    await execute(api_engine, "UPDATE users SET disabled_at = now() WHERE id = :id", id=user["id"])
+    assert (await api_client.post("/v1/auth/stream-token", headers=headers)).status_code == 401

@@ -32,7 +32,7 @@ replace every `REPLACE_ME`:
 | `infra/env/ingest.env` | `MQTT_*`: source broker host, login, TLS files | `ingest-mqtt` only |
 | `infra/env/collector.env` | `OPCUA_*`: security policy, certificates, read-only account | `collector-opcua` only |
 | `infra/env/replay.env` | `REPLAY_BROKER_*`: dev broker login for the replay | `replay` only |
-| `services/rca-service/.env` | non-secret settings, `RCA_SHARED_SECRET` (at least 32 characters; also `RCA_SHARED_SECRET` in the Next.js `.env`), `BUS_*` (dev broker login of the internal bus), `RETENTION_DAYS` | `rca-api`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
+| `services/rca-service/.env` | non-secret settings, `RCA_SHARED_SECRET` (at least 32 characters; signs rca-api's stream tokens and rca-jobs' run tokens, the Next.js app never holds it), `BUS_*` (dev broker login of the internal bus), `RETENTION_DAYS` | `rca-api`, `rca-detect`, `ingest-mqtt`, `collector-opcua`, `replay` |
 
 The source credentials (plant broker, OPC UA account) are kept out of `services/rca-service/.env` on purpose: `rca-api` is the
 container the browser talks to, and it never needs them.
@@ -64,11 +64,12 @@ Check it:
 ```powershell
 curl.exe http://127.0.0.1:8080/v1/health            # {"status":"ok"}
 curl.exe http://127.0.0.1:8080/v1/ready             # {"db":true,"bus":true}
-$token = docker compose exec -T rca-api python -m rca.core.auth dev-token
+$body = '{"email":"you@example.com","password":"<your password>"}'
+$token = (Invoke-RestMethod -Method Post -ContentType application/json -Body $body http://127.0.0.1:8080/v1/auth/sign-in).token
 curl.exe -H "Authorization: Bearer $token" http://127.0.0.1:8080/v1/assets
 ```
 
-The Next.js app runs on the host (`npm run dev`) and reads `RCA_API_URL`, `RCA_WS_PUBLIC_URL` and `RCA_SHARED_SECRET` from its own `.env`.
+The Next.js app runs on the host (`npm run dev`) and reads `RCA_API_URL` and `RCA_WS_PUBLIC_URL` from its own `.env`; it holds no secret that signs tokens.
 
 ## What runs
 
@@ -215,7 +216,7 @@ the file named in the table under "What runs": `MQTT_*` in `infra/env/ingest.env
 | `RCA_DATABASE_URL` | built | Async SQLAlchemy URL. When unset, `Settings` builds `postgresql+asyncpg://blyzk_api:<BLYZK_API_PASSWORD>@<DB_HOST>:5432/blyzk`. On the host, export it in your shell. |
 | `BLYZK_API_PASSWORD`, `DB_HOST` | required unless `RCA_DATABASE_URL` is set; `db` | Password of the `blyzk_api` login (`infra/env/api.env`) and the database host the URL is built with. |
 | `MIGRATION_DATABASE_URL` | none | URL of role `blyzk_owner` for Alembic (falls back to `RCA_DATABASE_URL`, which only works on a database you own). Compose builds it in `migrate`. |
-| `RCA_SHARED_SECRET` | required | HS256 secret shared with Next.js, at least 32 characters. |
+| `RCA_SHARED_SECRET` | required | HS256 secret for the stream tokens (`POST /v1/auth/stream-token`, used on the WebSocket) and the run tokens of background runs, at least 32 characters. Only `rca-api` and `rca-jobs` read it. |
 | `TWIN_ENABLED` | `true` | `false` makes `rca-api` serve the app domains only: no plant routes, no plant stores, no state tracker, no bus consumer; `/v1/ready` then checks the database alone and reports `"bus": null`. |
 | `TWIN_SOURCE_MODE` | `live` in code, `replay` in `.env.example` | `live` or `replay`. |
 | `TWIN_OVERVIEW_SCOPE` | `stacking:*` | Stackers shown on the overview. |
@@ -306,13 +307,17 @@ OPCUA_NODES_FILE=config/<your-node-map>.yaml
 
 ## Dev tokens
 
-The API wants an HS256 JWT signed with `RCA_SHARED_SECRET` (claims `sub`, `name`, `role`, `iat`, `exp`, `iss=blyzk`, `aud=rca-api`). The Next.js app creates them. For curl and tests:
+The REST API takes a **session token** as the bearer (`POST /v1/auth/sign-in`, see "Check it" above). The WebSocket takes a
+**stream token** in `?token=`: a 60-second HS256 JWT signed with `RCA_SHARED_SECRET` (claims `sub`, `name`, `role`, `use=stream`,
+`iss=blyzk`, `aud=blyzk-stream`) that a signed-in user gets from `POST /v1/auth/stream-token`. It has its own audience, so no REST
+route accepts it as a bearer. To try the socket without a browser:
 
 ```powershell
 docker compose exec -T rca-api python -m rca.core.auth dev-token --role engineer
 ```
 
-The token lives 60 seconds. Roles: `admin`, `engineer`, `operator`. From the host, `uv run python -m rca.core.auth dev-token` works the same with the secret in `.env`.
+prints one (roles: `admin`, `engineer`, `operator`); from the host, `uv run python -m rca.core.auth dev-token` works the same with
+the secret in `.env`. It is good for `/v1/stream?token=<it>` only.
 
 ## Database migrations
 

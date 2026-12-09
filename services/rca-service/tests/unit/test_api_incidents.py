@@ -2,8 +2,11 @@ import asyncio
 from datetime import timedelta
 from uuid import uuid4
 
+import httpx
 import pytest
+from tests.conftest import make_stream_token, session_principal
 from tests.fixtures.builders import T0, alarm, anomaly, batch, incident, point
+from tests.helpers import StaticPrincipals
 
 from rca.api.routers import incidents as incidents_router
 from rca.core.models import Anomaly, Incident, ModeEvent, Stop, incident_id, stop_id
@@ -134,7 +137,7 @@ async def test_stops_hide_short_by_default(api, auth, derived):
     await derived.upsert_stop(stop(100, duration=10))
 
     default = (await c.get("/v1/stops", headers=auth)).json()
-    everything = (await c.get("/v1/stops", params={"include_short": True}, headers=auth)).json()
+    everything = (await c.get("/v1/stops", params={"includeShort": True}, headers=auth)).json()
     other = (await c.get("/v1/stops", params={"stacker": 3}, headers=auth)).json()
 
     assert [s["short"] for s in default] == [False]
@@ -189,10 +192,10 @@ async def test_incident_detail_collects_the_stops_anomalies_and_timeline(api, au
     body = (await c.get(f"/v1/incidents/{INCIDENT.id}", headers=auth)).json()
 
     assert body["incident"]["id"] == str(INCIDENT.id)
-    assert [s["started_at"] for s in body["stops"]] == ["2026-11-19T12:00:00Z"]
+    assert [s["startedAt"] for s in body["stops"]] == ["2026-11-19T12:00:00Z"]
     assert [a["tag"] for a in body["anomalies"]] == ["c_stacking_separator_tension"]
-    assert body["window_start"] == "2026-11-19T11:50:00Z"
-    assert body["window_end"] == "2026-11-19T12:02:45Z"
+    assert body["windowStart"] == "2026-11-19T11:50:00Z"
+    assert body["windowEnd"] == "2026-11-19T12:02:45Z"
     assert body["truncated"] is False
     kinds = [(i["kind"], i["code"]) for i in body["timeline"]]
     assert kinds == [
@@ -211,7 +214,7 @@ async def test_incident_detail_keeps_the_lead_up_alarms_and_says_when_it_cut_the
     api, auth, seeded, monkeypatch
 ):
     c, _ = api
-    everything = {"show_info": True, "show_ignored": True}
+    everything = {"showInfo": True, "showIgnored": True}
 
     monkeypatch.setattr(incidents_router, "DETAIL_ALARM_LIMIT", 4)
     exact = (await c.get(f"/v1/incidents/{INCIDENT.id}", params=everything, headers=auth)).json()
@@ -220,7 +223,7 @@ async def test_incident_detail_keeps_the_lead_up_alarms_and_says_when_it_cut_the
 
     assert exact["truncated"] is False
     assert cut["truncated"] is True
-    codes = [(i["code"], i["alarm_state"]) for i in cut["timeline"] if i["kind"] == "alarm"]
+    codes = [(i["code"], i["alarmState"]) for i in cut["timeline"] if i["kind"] == "alarm"]
     assert codes == [(51176, "active"), (60000, "active"), (60001, "active")]
 
 
@@ -257,7 +260,7 @@ async def test_incident_detail_packml_lane_ends_on_the_last_state_past_the_defau
 
     lane = [i for i in body["timeline"] if i["kind"] == "packml"]
     assert lane[-1]["code"] == (2 if (flaps - 1) % 2 else 6)
-    assert lane[-1]["until"] == body["window_end"]
+    assert lane[-1]["until"] == body["windowEnd"]
     assert body["truncated"] is False
 
 
@@ -270,7 +273,7 @@ async def test_incident_detail_starts_the_packml_lane_with_the_state_from_before
     body = (await c.get(f"/v1/incidents/{INCIDENT.id}", headers=auth)).json()
 
     first = body["timeline"][0]
-    assert (first["kind"], first["code"], first["at"]) == ("packml", 6, body["window_start"])
+    assert (first["kind"], first["code"], first["at"]) == ("packml", 6, body["windowStart"])
     assert first["until"] == "2026-11-19T12:00:00Z"  # the stop; the later 6s are no change
     assert [(i["kind"], i["code"]) for i in body["timeline"] if i["kind"] == "packml"] == [
         ("packml", 6),
@@ -289,15 +292,15 @@ async def test_incident_detail_finds_a_state_that_has_not_changed_for_the_whole_
     body = (await c.get(f"/v1/incidents/{INCIDENT.id}", headers=auth)).json()
 
     first = body["timeline"][0]
-    assert (first["kind"], first["code"], first["at"]) == ("packml", 6, body["window_start"])
+    assert (first["kind"], first["code"], first["at"]) == ("packml", 6, body["windowStart"])
 
 
 async def test_incident_detail_shows_ignored_and_info_alarms_on_request(api, auth, seeded):
     c, _ = api
 
     assert await alarm_codes(c, auth) == [51176, 51176]
-    assert await alarm_codes(c, auth, show_info=True) == [51176, 60000, 51176]
-    ignored = await alarm_codes(c, auth, show_ignored=True)
+    assert await alarm_codes(c, auth, showInfo=True) == [51176, 60000, 51176]
+    ignored = await alarm_codes(c, auth, showIgnored=True)
     assert ignored == [51176, 60001, 51176]
 
 
@@ -314,8 +317,8 @@ async def test_incident_detail_show_ignored_alone_includes_ignored_info_alarms(
     )
 
     assert 60002 not in await alarm_codes(c, auth)
-    assert 60002 in await alarm_codes(c, auth, show_ignored=True)
-    assert 60002 not in await alarm_codes(c, auth, show_info=True)
+    assert 60002 in await alarm_codes(c, auth, showIgnored=True)
+    assert 60002 not in await alarm_codes(c, auth, showInfo=True)
 
 
 async def test_incident_detail_packml_items_carry_the_status_in_the_mode_in_effect(
@@ -344,7 +347,7 @@ async def test_an_open_incident_window_runs_to_the_source_clock(api, auth, deriv
 
     body = (await c.get(f"/v1/incidents/{INCIDENT.id}", headers=auth)).json()
 
-    assert body["window_end"] == "2026-11-20T00:02:00Z"  # NOW + 2 min
+    assert body["windowEnd"] == "2026-11-20T00:02:00Z"  # NOW + 2 min
 
 
 # --- dismiss ------------------------------------------------------------------------------------
@@ -359,13 +362,17 @@ async def test_dismiss_stores_who_and_409_on_repeat(client, auth, derived):
 
     assert first.status_code == 200
     body = first.json()
-    assert body["status"] == "dismissed" and body["dismiss_reason"] == "Planned changeover"
-    assert body["dismissed_by"] == "Ada Operator" and body["dismissed_by_sub"] == "user-1"
-    assert body["dismissed_at"] is not None
+    assert body["status"] == "dismissed" and body["dismissReason"] == "Planned changeover"
+    assert body["dismissedBy"] == "Test operator" and body["dismissedBySub"] == "user-operator"
+    assert body["dismissedAt"] is not None
     assert again.status_code == 409
+    assert again.json() == {
+        "detail": "incident is already dismissed",
+        "code": "incident_already_dismissed",
+    }
     stored = await derived.get_incident(INCIDENT.id)
-    assert isinstance(stored, Incident) and stored.dismissed_by == "Ada Operator"
-    assert stored.dismissed_by_sub == "user-1"
+    assert isinstance(stored, Incident) and stored.dismissed_by == "Test operator"
+    assert stored.dismissed_by_sub == "user-operator"
 
 
 async def test_dismiss_unknown_incident_is_404(client, auth):
@@ -470,3 +477,41 @@ async def test_anomalies_accept_a_30_day_window(api, auth):
     c, _ = api
     params = {"start": (NOW - timedelta(days=30)).isoformat(), "end": NOW.isoformat()}
     assert (await c.get("/v1/anomalies", params=params, headers=auth)).status_code == 200
+
+
+async def test_operator_can_dismiss(client, session_auth, derived):
+    await derived.upsert_incident(INCIDENT)
+    r = await client.post(
+        f"/v1/incidents/{INCIDENT.id}/dismiss", json={"reason": "noise"}, headers=session_auth()
+    )
+    assert r.status_code == 200 and r.json()["status"] == "dismissed"
+
+
+async def test_dismiss_stores_name_and_sub(build_app, derived):
+    """Who dismissed comes from the session principal, never from the request."""
+    grace = session_principal("engineer", sub="sub-42", name="Grace Engineer")
+    app = build_app(principals=StaticPrincipals({"grace-token": grace}))
+    await derived.upsert_incident(INCIDENT)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        r = await c.post(
+            f"/v1/incidents/{INCIDENT.id}/dismiss",
+            json={"reason": "noise", "dismissedBy": "Mallory"},
+            headers={"Authorization": "Bearer grace-token"},
+        )
+    assert r.status_code == 200
+    stored = await derived.get_incident(INCIDENT.id)
+    assert (stored.dismissed_by, stored.dismissed_by_sub) == ("Grace Engineer", "sub-42")
+
+
+async def test_a_stream_token_is_refused_as_a_bearer(client, test_settings, derived):
+    await derived.upsert_incident(INCIDENT)
+    stream = make_stream_token(test_settings, role="admin")
+    r = await client.post(
+        f"/v1/incidents/{INCIDENT.id}/dismiss",
+        json={"reason": "noise"},
+        headers={"Authorization": f"Bearer {stream}"},
+    )
+    assert (r.status_code, r.json()["code"]) == (401, "unauthorized")
+    assert (await derived.get_incident(INCIDENT.id)).status == "resolved"
+    listed = await client.get("/v1/incidents", headers={"Authorization": f"Bearer {stream}"})
+    assert listed.status_code == 401

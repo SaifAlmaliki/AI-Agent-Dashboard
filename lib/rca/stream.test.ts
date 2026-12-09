@@ -23,39 +23,39 @@ function state(stacker: number, status: StackerState["status"], alarms = 0): Sta
   return {
     stacker,
     status,
-    active_alarms: alarms,
-    last_seen: "2026-11-19T10:00:00Z",
-    packml_mode: null,
-    packml_state: null,
+    activeAlarms: alarms,
+    lastSeen: "2026-11-19T10:00:00Z",
+    packmlMode: null,
+    packmlState: null,
     since: null,
-    top_alarm: null,
+    topAlarm: null,
   };
 }
 
 function point(tag: string, value: number, asset = "stacking/7"): TagPoint {
   return {
-    asset_path: asset,
+    assetPath: asset,
     tag,
     value,
     unit: null,
     quality: "good",
-    clock_skew: false,
-    raw_key: tag,
+    clockSkew: false,
+    rawKey: tag,
     source: "mqtt",
     timestamp: "2026-11-19T10:00:00Z",
-    gateway_ts: "2026-11-19T10:00:00Z",
+    gatewayTs: "2026-11-19T10:00:00Z",
   };
 }
 
 test("hello replaces every state and sets the source mode", () => {
   const before = applyStreamMessage(initialStreamData(), {
     type: "hello",
-    source_mode: "live",
+    sourceMode: "live",
     states: [state(1, "running"), state(2, "running")],
   });
   const after = applyStreamMessage(before, {
     type: "hello",
-    source_mode: "replay",
+    sourceMode: "replay",
     states: [state(3, "stopped")],
   });
   assert.deepEqual([...after.states.keys()], [3]);
@@ -67,13 +67,13 @@ test("hello replaces every state and sets the source mode", () => {
 test("state updates one stacker and keeps the others", () => {
   const start = applyStreamMessage(initialStreamData(), {
     type: "hello",
-    source_mode: "live",
+    sourceMode: "live",
     states: [state(1, "running"), state(2, "running")],
   });
   const next = applyStreamMessage(start, { type: "state", item: state(2, "stopped", 3) });
   assert.equal(next.states.get(1)?.status, "running");
   assert.equal(next.states.get(2)?.status, "stopped");
-  assert.equal(next.states.get(2)?.active_alarms, 3);
+  assert.equal(next.states.get(2)?.activeAlarms, 3);
   assert.equal(next.sourceMode, "live");
   assert.notEqual(next.states, start.states);
   assert.equal(start.states.get(2)?.status, "running");
@@ -100,7 +100,7 @@ test("tags keeps the same data when it carries nothing", () => {
 test("lagged, alarm and mode leave the data as it is", () => {
   const start = applyStreamMessage(initialStreamData(), {
     type: "hello",
-    source_mode: "live",
+    sourceMode: "live",
     states: [state(1, "running")],
   });
   assert.equal(applyStreamMessage(start, { type: "lagged", dropped: 12 }), start);
@@ -109,7 +109,7 @@ test("lagged, alarm and mode leave the data as it is", () => {
       type: "mode",
       item: {
         kind: "mode",
-        asset_path: "stacking/7",
+        assetPath: "stacking/7",
         mode: "automatic",
         source: "mqtt",
         stacker: 7,
@@ -188,7 +188,7 @@ test("displayStates turns every status into unconfirmed once stale, and keeps th
   assert.equal(displayStates(states, false), states);
   const shown = displayStates(states, true);
   assert.deepEqual(shown.map((s) => s.status), ["unconfirmed", "unconfirmed", "unconfirmed"]);
-  assert.equal(shown[0].active_alarms, 2);
+  assert.equal(shown[0].activeAlarms, 2);
   assert.equal(states[0].status, "running");
   assert.equal(shown[2], states[2]);
 });

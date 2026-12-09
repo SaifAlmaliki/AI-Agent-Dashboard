@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import HTTPConnection
 
-from rca.core.auth import AUDIENCE, AuthError, Principal, unverified_audience, verify_token
+from rca.core.auth import AuthError, Principal, unverified_audience
 from rca.core.clock import SourceClock
 from rca.core.db import ping_engine
 from rca.core.errors import (
@@ -30,13 +30,9 @@ from rca.workers.bus_consumer import BusConsumer
 if TYPE_CHECKING:  # the jobs service reaches the tasks service, which imports this module
     from rca.domains.jobs.service import JobsService
 
-_bearer = HTTPBearer(auto_error=False, description="HS256 JWT signed by the Next.js app")
+_bearer = HTTPBearer(auto_error=False, description="A session token from `POST /v1/auth/sign-in`")
 
 SIGN_IN_AGAIN = "Please sign in again."
-# What the legacy stream JWT may do: the plant routes it was made for (removed in Task 17)
-LEGACY_STREAM_PERMISSIONS = frozenset(
-    {Permission.PLANT_READ, Permission.INCIDENTS_READ, Permission.INCIDENTS_DISMISS}
-)
 
 
 class PrincipalSource(Protocol):
@@ -131,14 +127,13 @@ async def require_principal(
     token = credentials.credentials
     secret = runtime.settings.RCA_SHARED_SECRET.get_secret_value()
     audience = unverified_audience(token) if token.count(".") == 2 else None
-    # The kind is stamped here from how the bearer was verified, never taken from the source
+    # The kind is stamped here from how the bearer was verified, never taken from the source.
+    # A stream token (its own audience) is not a session, so it never gets past the lookup
     try:
         if audience == RUN_AUDIENCE:
             claims = verify_run_token(token, secret)
             principal = await runtime.principals.for_run(claims)
             stamp = {"kind": "run", "task_id": claims.task_id, "agent_id": claims.agent_id}
-        elif audience == AUDIENCE:
-            principal, stamp = verify_token(token, secret), {}
         else:
             principal = await runtime.principals.for_session(token)
             stamp = {"kind": "session", "task_id": None, "agent_id": None}
@@ -170,8 +165,6 @@ class Requirement:
             raise PasswordChangeRequired("Change your password first.")
         permission = self.required_permission
         if permission is not None and permission not in principal.permissions:
-            raise Forbidden(NO_ACCESS)
-        if principal.kind == "stream" and permission not in LEGACY_STREAM_PERMISSIONS:
             raise Forbidden(NO_ACCESS)
         return principal
 

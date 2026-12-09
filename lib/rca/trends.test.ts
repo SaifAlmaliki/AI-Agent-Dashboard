@@ -101,9 +101,9 @@ test("groupByAsset gives one group per asset path, in first-seen order", () => {
 
 test("defaultSelection takes the separator tensions, sorted by station, up to the limit", () => {
   const tags = [
-    { asset_path: A, tag: "e_stacking_separator_tension" },
-    { asset_path: A, tag: "e_other" },
-    { asset_path: C, tag: "c_stacking_separator_tension" },
+    { assetPath: A, tag: "e_stacking_separator_tension" },
+    { assetPath: A, tag: "e_other" },
+    { assetPath: C, tag: "c_stacking_separator_tension" },
   ];
   assert.deepEqual(defaultSelection(tags, 10), [`${C}|c_stacking_separator_tension`, `${A}|e_stacking_separator_tension`]);
   assert.deepEqual(defaultSelection(tags, 1), [`${C}|c_stacking_separator_tension`]);
@@ -133,12 +133,12 @@ test("livePoints keeps numbers and booleans of the selected keys, in 10 s bucket
   const t0 = Date.parse("2026-11-19T12:00:03.500Z");
   const out = livePoints(
     [
-      { asset_path: A, tag: "a", value: 4.5, timestamp: "2026-11-19T12:00:03.500Z" },
-      { asset_path: A, tag: "a", value: 4.6, timestamp: "2026-11-19T12:00:07.000Z" },
-      { asset_path: A, tag: "b", value: true, timestamp: "2026-11-19T12:00:03.500Z" },
-      { asset_path: A, tag: "s", value: "text", timestamp: "2026-11-19T12:00:03.500Z" },
-      { asset_path: A, tag: "x", value: 1, timestamp: "2026-11-19T12:00:03.500Z" },
-      { asset_path: A, tag: "a", value: 1, timestamp: "not a date" },
+      { assetPath: A, tag: "a", value: 4.5, timestamp: "2026-11-19T12:00:03.500Z" },
+      { assetPath: A, tag: "a", value: 4.6, timestamp: "2026-11-19T12:00:07.000Z" },
+      { assetPath: A, tag: "b", value: true, timestamp: "2026-11-19T12:00:03.500Z" },
+      { assetPath: A, tag: "s", value: "text", timestamp: "2026-11-19T12:00:03.500Z" },
+      { assetPath: A, tag: "x", value: 1, timestamp: "2026-11-19T12:00:03.500Z" },
+      { assetPath: A, tag: "a", value: 1, timestamp: "not a date" },
     ],
     selected,
   );
@@ -210,11 +210,11 @@ test("windowBounds ends at the source clock and reaches back by the range", () =
   assert.equal(windowBounds("soon", "1h"), null);
 });
 
-// Copied from a real GET /v1/incidents/{id} answer (window_start / window_end), and the form the link carries back.
+// Copied from a real GET /v1/incidents/{id} answer (windowStart / windowEnd), and the form the link carries back.
 const API_START = "2026-11-19T11:50:19.153000Z";
 const API_END = "2026-11-19T12:25:44.430000Z";
 
-test("parseFixedWindow accepts exactly what the API emits for window_start and window_end, unchanged", () => {
+test("parseFixedWindow accepts exactly what the API emits for windowStart and windowEnd, unchanged", () => {
   assert.deepEqual(parseFixedWindow(API_START, API_END), { start: API_START, end: API_END });
   assert.deepEqual(parseFixedWindow("2026-11-19T11:50:19.153000+00:00", "2026-11-19T12:25:44+00:00"), {
     start: "2026-11-19T11:50:19.153000+00:00",
@@ -251,11 +251,11 @@ function anomaly(over: Partial<Anomaly>): Anomaly {
   return {
     id: "00fca849-afac-563e-b50e-19468312b87e",
     stacker: 7,
-    asset_path: A,
+    assetPath: A,
     tag: "e_tension",
     detector: "ewma",
-    started_at: "2026-11-19T12:00:00.000000Z",
-    ended_at: "2026-11-19T12:01:00.000000Z",
+    startedAt: "2026-11-19T12:00:00.000000Z",
+    endedAt: "2026-11-19T12:01:00.000000Z",
     peak: 3,
     score: 5,
     direction: "low",
@@ -268,7 +268,7 @@ const T = (iso: string) => Date.parse(iso);
 
 test("anomalyBandsFor keeps only the selected asset|tag keys and sets the key", () => {
   const bands = anomalyBandsFor(
-    [anomaly({}), anomaly({ tag: "other" }), anomaly({ asset_path: C })],
+    [anomaly({}), anomaly({ tag: "other" }), anomaly({ assetPath: C })],
     [`${A}|e_tension`],
     T("2026-11-19T11:00:00Z"),
     T("2026-11-19T13:00:00Z"),
@@ -282,9 +282,9 @@ test("anomalyBandsFor ends an open anomaly at the window end and clamps to the w
   const key = `${A}|e_tension`;
   const bands = anomalyBandsFor(
     [
-      anomaly({ started_at: "2026-11-19T12:20:00Z", ended_at: null }),
-      anomaly({ started_at: "2026-11-19T11:50:00Z", ended_at: "2026-11-19T12:05:00Z" }),
-      anomaly({ started_at: "2026-11-19T12:25:00Z", ended_at: "2026-11-19T12:45:00Z" }),
+      anomaly({ startedAt: "2026-11-19T12:20:00Z", endedAt: null }),
+      anomaly({ startedAt: "2026-11-19T11:50:00Z", endedAt: "2026-11-19T12:05:00Z" }),
+      anomaly({ startedAt: "2026-11-19T12:25:00Z", endedAt: "2026-11-19T12:45:00Z" }),
     ],
     [key],
     startMs,
@@ -300,9 +300,9 @@ test("anomalyBandsFor ends an open anomaly at the window end and clamps to the w
 test("anomalyBandsFor drops anomalies outside the window and ones with an unreadable time", () => {
   const bands = anomalyBandsFor(
     [
-      anomaly({ started_at: "2026-11-19T10:00:00Z", ended_at: "2026-11-19T10:05:00Z" }),
-      anomaly({ started_at: "2026-11-19T14:00:00Z", ended_at: null }),
-      anomaly({ started_at: "garbage" }),
+      anomaly({ startedAt: "2026-11-19T10:00:00Z", endedAt: "2026-11-19T10:05:00Z" }),
+      anomaly({ startedAt: "2026-11-19T14:00:00Z", endedAt: null }),
+      anomaly({ startedAt: "garbage" }),
     ],
     [`${A}|e_tension`],
     T("2026-11-19T12:00:00Z"),
@@ -341,14 +341,14 @@ test("stackerOf reads the stacker number from its path or anything under it", ()
 });
 
 test("upsertAnomaly replaces a known id (an open anomaly that has ended) and adds a new one, without touching its input", () => {
-  const open = anomaly({ ended_at: null });
+  const open = anomaly({ endedAt: null });
   const other = anomaly({ id: "76682d73-3eeb-5d0c-bc10-dad33e7216e5", tag: "other" });
   const list = [open, other];
 
-  const ended = anomaly({ ended_at: "2026-11-19T12:02:00.000000Z" });
+  const ended = anomaly({ endedAt: "2026-11-19T12:02:00.000000Z" });
   const replaced = upsertAnomaly(list, ended);
   assert.deepEqual(replaced, [ended, other]);
-  assert.equal(list[0].ended_at, null, "input is untouched");
+  assert.equal(list[0].endedAt, null, "input is untouched");
 
   const fresh = anomaly({ id: "1dc06c92-95c0-5d16-b78d-621571714faa", tag: "new" });
   assert.deepEqual(upsertAnomaly(list, fresh), [open, other, fresh]);
@@ -357,10 +357,10 @@ test("upsertAnomaly replaces a known id (an open anomaly that has ended) and add
 });
 
 test("pruneAnomalies drops the ones that ended before the window and keeps open, unreadable and overlapping ones", () => {
-  const old = anomaly({ id: "a1", started_at: "2026-11-19T09:00:00Z", ended_at: "2026-11-19T09:05:00Z" });
-  const overlapping = anomaly({ id: "a2", started_at: "2026-11-19T11:55:00Z", ended_at: "2026-11-19T12:05:00Z" });
-  const open = anomaly({ id: "a3", started_at: "2026-11-19T08:00:00Z", ended_at: null });
-  const unreadable = anomaly({ id: "a4", started_at: "2026-11-19T09:00:00Z", ended_at: "garbage" });
+  const old = anomaly({ id: "a1", startedAt: "2026-11-19T09:00:00Z", endedAt: "2026-11-19T09:05:00Z" });
+  const overlapping = anomaly({ id: "a2", startedAt: "2026-11-19T11:55:00Z", endedAt: "2026-11-19T12:05:00Z" });
+  const open = anomaly({ id: "a3", startedAt: "2026-11-19T08:00:00Z", endedAt: null });
+  const unreadable = anomaly({ id: "a4", startedAt: "2026-11-19T09:00:00Z", endedAt: "garbage" });
   const list = [old, overlapping, open, unreadable];
   const start = T("2026-11-19T12:00:00Z");
   assert.deepEqual(pruneAnomalies(list, start), [overlapping, open, unreadable]);

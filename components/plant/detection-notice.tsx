@@ -10,16 +10,13 @@ import { isDetectionPaused } from "@/lib/rca/incidents"
 
 /**
  * Warns when rca-detect has not sent a heartbeat for 5 minutes, so an empty incident list isn't mistaken for a quiet plant.
- * `detect_last_seen` is rca-api's wall clock, hence `Date.now()` and not the source clock. The first render (server and
- * hydration) judges by the server's render time, so the HTML always matches; after mount it uses the browser's clock and
- * is re-judged with every meta poll. Needs a `PlantMetaProvider` above it.
+ * `detectLastSeen` and `serverNow` are both rca-api's wall clock, taken from the same `/v1/meta` answer, so the browser's
+ * own clock plays no part and the server render and hydration agree. Re-judged with every meta poll. Needs a
+ * `PlantMetaProvider` above it.
  */
 export function DetectionNotice() {
-  const { meta, renderedAt } = usePlantMeta()
-  const [wallNow, setWallNow] = React.useState(renderedAt)
-  React.useEffect(() => setWallNow(Date.now()), [meta])
-
-  const paused = isDetectionPaused(meta.detect_last_seen, wallNow)
+  const { meta } = usePlantMeta()
+  const paused = isDetectionPaused(meta.detectLastSeen, meta.serverNow)
   return paused ? <NoticeAlert>{plantCopy.detection.paused}</NoticeAlert> : null
 }
 

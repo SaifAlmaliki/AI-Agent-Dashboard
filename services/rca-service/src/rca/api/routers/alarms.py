@@ -1,17 +1,19 @@
 from typing import Annotated, Literal
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
 
 from rca.api.deps import RuntimeDep, require
 from rca.api.schemas import JournalAlarm, StackerAlarmCount
 from rca.api.windows import JournalHours, StackerFilter, window_before
+from rca.core.app_model import query_alias
+from rca.core.errors import Unprocessable
 from rca.core.permissions import Permission
 from rca.ingest.store import MICROSECOND, TopAlarm
 
 log = structlog.get_logger()
-router = APIRouter(dependencies=[Depends(require(Permission.PLANT_READ))])
+router = APIRouter(tags=["plant"], dependencies=[Depends(require(Permission.PLANT_READ))])
 
 MAX_TIED_ROWS = 10_000
 
@@ -30,7 +32,10 @@ async def list_alarms(
         ),
     ] = None,
     include_ignored: Annotated[
-        bool, Query(description="Also alarms on the ignore list, flagged `ignored`")
+        bool,
+        query_alias(
+            "include_ignored", description="Also alarms on the ignore list, flagged `ignored`"
+        ),
     ] = True,
     before: Annotated[
         AwareDatetime | None, Query(description="Paging cursor: only alarms older than this")
@@ -99,7 +104,7 @@ async def top_alarms(
     if stacker is None:
         rca_stackers = runtime.stackers_in(runtime.rca_scope)
         if not rca_stackers:
-            raise HTTPException(422, detail="no stacker is in the RCA scope")
+            raise Unprocessable("no stacker is in the RCA scope", code="out_of_scope")
         stacker = rca_stackers[0]
     start, end = runtime.window(hours)
     return await runtime.plant.store.top_alarms(

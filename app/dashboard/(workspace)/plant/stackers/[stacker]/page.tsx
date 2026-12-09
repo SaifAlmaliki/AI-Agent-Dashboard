@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ChevronLeft } from "lucide-react";
 import { PlantMetaProvider } from "@/components/plant/plant-meta-provider";
+import { PlantStreamProvider } from "@/components/plant/plant-stream-provider";
 import { PlantUnavailable } from "@/components/plant/plant-unavailable";
 import { ReadonlyBadge } from "@/components/plant/readonly-badge";
 import { RecentIncidents, RecentIncidentsSkeleton } from "@/components/plant/recent-incidents";
@@ -11,7 +12,7 @@ import { SourceBadge } from "@/components/plant/source-badge";
 import { StationList } from "@/components/plant/station-list";
 import { getMeta, getStacker } from "@/lib/rca/client";
 import { plantCopy, stackerLabel } from "@/lib/rca/copy";
-import { requireUser } from "@/lib/session";
+import { requireApiAuth } from "@/lib/session";
 
 type Props = { params: Promise<{ stacker: string }> };
 
@@ -25,13 +26,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function StackerPage({ params }: Props) {
-  const [{ stacker }, user] = await Promise.all([params, requireUser()]);
+  const [{ stacker }, auth] = await Promise.all([params, requireApiAuth()]);
   const number = parseStacker(stacker);
   if (number === null) notFound();
 
-  const [meta, detail] = await Promise.all([getMeta(user), getStacker(user, number)]);
+  const [meta, detail] = await Promise.all([getMeta(auth), getStacker(auth, number)]);
   if (!meta.ok) return <PlantUnavailable retryHref={`/dashboard/plant/stackers/${number}`} />;
-  if (!meta.data.rca_stackers.includes(number)) notFound();
+  if (!meta.data.rcaStackers.includes(number)) notFound();
   if (!detail.ok) {
     if (detail.status === 404) notFound();
     return <PlantUnavailable retryHref={`/dashboard/plant/stackers/${number}`} />;
@@ -59,18 +60,14 @@ export default async function StackerPage({ params }: Props) {
         </div>
       </div>
 
-      <PlantMetaProvider initial={meta.data} renderedAt={Date.now()}>
-        <StationList
-          stacker={number}
-          stackerPath={detail.data.path}
-          initialState={detail.data.state}
-          stations={detail.data.stations}
-          freshnessS={meta.data.freshness_s}
-        />
+      <PlantMetaProvider initial={meta.data}>
+        <PlantStreamProvider assets={[detail.data.path]} freshnessS={meta.data.freshnessS}>
+          <StationList stacker={number} initialState={detail.data.state} stations={detail.data.stations} />
+        </PlantStreamProvider>
       </PlantMetaProvider>
 
       <Suspense fallback={<RecentIncidentsSkeleton />}>
-        <RecentIncidents user={user} stacker={number} />
+        <RecentIncidents auth={auth} stacker={number} />
       </Suspense>
     </div>
   );

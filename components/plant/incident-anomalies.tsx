@@ -24,7 +24,7 @@ export function IncidentAnomalies({ anomalies, windowStart, windowEnd }: { anoma
             {anomalies.map((anomaly) => {
               const href = `${TRENDS_PATH}?${trendsQuery({
                 asset: stackerPath(anomaly.stacker),
-                keys: [selectionKey(anomaly.asset_path, anomaly.tag)],
+                keys: [selectionKey(anomaly.assetPath, anomaly.tag)],
                 from: windowStart,
                 to: windowEnd,
               })}`
@@ -32,10 +32,10 @@ export function IncidentAnomalies({ anomalies, windowStart, windowEnd }: { anoma
                 <li key={anomaly.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 text-sm">
                   <div className="min-w-0">
                     <p className="font-medium break-words">
-                      {stationCode(anomaly.asset_path)} · {anomaly.tag} {copy.anomalyDirection[anomaly.direction]}
+                      {stationCode(anomaly.assetPath)} · {anomaly.tag} {copy.anomalyDirection[anomaly.direction]}
                     </p>
                     <p className="text-muted-foreground tabular-nums">
-                      {formatUtcTime(anomaly.started_at)} · {copy.peakLabel} {Number(anomaly.peak.toPrecision(4))} · {copy.scoreLabel} {anomaly.score.toFixed(1)}
+                      {formatUtcTime(anomaly.startedAt)} · {copy.peakLabel} {Number(anomaly.peak.toPrecision(4))} · {copy.scoreLabel} {anomaly.score.toFixed(1)}
                     </p>
                   </div>
                   <Link href={href} className={buttonVariants({ variant: "outline", size: "sm", className: "min-h-11 sm:min-h-0" })}>

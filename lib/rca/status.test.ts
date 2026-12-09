@@ -9,12 +9,12 @@ function state(stacker: number, status: StackerState["status"]): StackerState {
   return {
     stacker,
     status,
-    active_alarms: 0,
-    last_seen: null,
-    packml_mode: null,
-    packml_state: null,
+    activeAlarms: 0,
+    lastSeen: null,
+    packmlMode: null,
+    packmlState: null,
     since: null,
-    top_alarm: null,
+    topAlarm: null,
   };
 }
 

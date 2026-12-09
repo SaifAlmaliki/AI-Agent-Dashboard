@@ -2,7 +2,9 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal, TypeGuard
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, Field
+
+from rca.core.app_model import FrozenModel
 
 Quality = Literal["good", "uncertain", "bad"]
 Source = Literal["mqtt", "opcua", "replay"]
@@ -36,11 +38,7 @@ def anomaly_id(stacker: int, tag: str, detector: DetectorName, started_at: datet
     return uuid5(ANOMALY_NAMESPACE, f"{stacker}|{tag}|{detector}|{_utc_iso(started_at)}")
 
 
-class _Frozen(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-
-class TagPoint(_Frozen):
+class TagPoint(FrozenModel):
     asset_path: str
     tag: str
     value: float | str | bool
@@ -53,7 +51,7 @@ class TagPoint(_Frozen):
     clock_skew: bool = False
 
 
-class AlarmEvent(_Frozen):
+class AlarmEvent(FrozenModel):
     kind: Literal["alarm"] = "alarm"
     asset_path: str
     stacker: int
@@ -67,7 +65,7 @@ class AlarmEvent(_Frozen):
     source: Source
 
 
-class ModeEvent(_Frozen):
+class ModeEvent(FrozenModel):
     kind: Literal["mode"] = "mode"
     asset_path: str
     stacker: int
@@ -77,12 +75,12 @@ class ModeEvent(_Frozen):
     source: Source
 
 
-class TagBatch(_Frozen):
+class TagBatch(FrozenModel):
     kind: Literal["tags"] = "tags"
     items: list[TagPoint]
 
 
-class StackerState(_Frozen):
+class StackerState(FrozenModel):
     stacker: int
     status: StackerStatus
     since: AwareDatetime | None
@@ -93,7 +91,7 @@ class StackerState(_Frozen):
     last_seen: AwareDatetime | None
 
 
-class Stop(_Frozen):
+class Stop(FrozenModel):
     id: UUID
     stacker: int
     started_at: AwareDatetime
@@ -110,7 +108,7 @@ class Stop(_Frozen):
     incident_id: UUID | None = None
 
 
-class Incident(_Frozen):
+class Incident(FrozenModel):
     id: UUID
     stacker: int
     title: str
@@ -129,7 +127,7 @@ class Incident(_Frozen):
     updated_at: AwareDatetime | None = None
 
 
-class Anomaly(_Frozen):
+class Anomaly(FrozenModel):
     id: UUID
     stacker: int
     asset_path: str
@@ -143,18 +141,18 @@ class Anomaly(_Frozen):
     source: DerivedSource
 
 
-class IncidentEvent(_Frozen):
+class IncidentEvent(FrozenModel):
     kind: Literal["incident"] = "incident"
     asset_path: str
     item: Incident
 
 
-class AnomalyEvent(_Frozen):
+class AnomalyEvent(FrozenModel):
     kind: Literal["anomaly"] = "anomaly"
     item: Anomaly
 
 
-class HeartbeatEvent(_Frozen):
+class HeartbeatEvent(FrozenModel):
     kind: Literal["heartbeat"] = "heartbeat"
     sent_at: AwareDatetime
     live: bool = True  # False while rca-detect is still catching up: it is not detecting yet

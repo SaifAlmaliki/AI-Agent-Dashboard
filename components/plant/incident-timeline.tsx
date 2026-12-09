@@ -32,8 +32,8 @@ const ALARM_CLASS = {
 function markClass(mark: Mark): string {
   if (mark.kind === "mode") return "fill-primary stroke-background"
   if (mark.ignored) return "fill-muted-foreground/40 stroke-background"
-  const tone = ALARM_CLASS[mark.item.alert_type === "info" || mark.item.alert_type === "warning" ? mark.item.alert_type : "alarm"]
-  return mark.item.alarm_state === "reset" ? tone.reset : tone.active
+  const tone = ALARM_CLASS[mark.item.alertType === "info" || mark.item.alertType === "warning" ? mark.item.alertType : "alarm"]
+  return mark.item.alarmState === "reset" ? tone.reset : tone.active
 }
 
 function spanClass(span: Span): string {
@@ -150,7 +150,7 @@ export function IncidentTimeline({
                       key={`${mark.kind}-${markIndex}`}
                       d={mark.kind === "mode" ? DIAMOND : TRIANGLE}
                       transform={`translate(${px(mark.x)} ${markY})`}
-                      strokeWidth={mark.kind === "alarm" && mark.item.alarm_state === "reset" ? 1.5 : 1}
+                      strokeWidth={mark.kind === "alarm" && mark.item.alarmState === "reset" ? 1.5 : 1}
                       className={markClass(mark)}
                     >
                       <title>{describeItem(mark.item)}</title>

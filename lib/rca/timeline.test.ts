@@ -87,7 +87,7 @@ test("packmlStatus: 6 is running, the stopped set is stopped, everything else is
 test("alarms and modes are marks, anomalies and stops are spans; an item without `until` is open (undefined == null)", () => {
   const layout = layoutTimeline(
     [
-      item({ kind: "alarm", at: "2026-11-19T12:03:30Z", station: "E", alert_type: "alarm", alarm_state: "active", ignored: true }),
+      item({ kind: "alarm", at: "2026-11-19T12:03:30Z", station: "E", alertType: "alarm", alarmState: "active", ignored: true }),
       item({ kind: "mode", at: "2026-11-19T12:07:00Z", station: "M" }),
       item({ kind: "anomaly", at: "2026-11-19T12:01:45Z", until: "2026-11-19T12:03:30Z", station: "E", tag: "t" }),
       item({ kind: "stop", at: "2026-11-19T12:07:00Z" }),
@@ -253,7 +253,7 @@ test("the list has one entry per flapping run; alarms, stops and the other PackM
       item({ kind: "packml", at: LONG_START, until: "2026-11-19T10:30:00Z", code: 6, status: "running", label: "PackML state 6" }),
       ...flaps("2026-11-19T10:30:00Z", 100, 500),
       item({ kind: "packml", at: "2026-11-19T10:30:50Z", until: LONG_END, code: 6, status: "running", label: "PackML state 6" }),
-      item({ kind: "alarm", at: "2026-11-19T10:30:20Z", station: "E", label: "mid-run alarm", alert_type: "alarm", alarm_state: "active" }),
+      item({ kind: "alarm", at: "2026-11-19T10:30:20Z", station: "E", label: "mid-run alarm", alertType: "alarm", alarmState: "active" }),
       item({ kind: "stop", at: "2026-11-19T10:30:10Z", label: "Stop: x" }),
     ],
     LONG_START,
@@ -305,11 +305,11 @@ test("clockTime is HH:MM:SS in UTC", () => {
 
 test("describeItem says when, where, what; spans show their end or 'ongoing'; resets and ignored alarms are marked", () => {
   assert.equal(
-    describeItem(item({ kind: "alarm", at: "2026-11-19T12:03:30Z", station: "E", label: "Separator unwinding correction", alert_type: "alarm", alarm_state: "active" })),
+    describeItem(item({ kind: "alarm", at: "2026-11-19T12:03:30Z", station: "E", label: "Separator unwinding correction", alertType: "alarm", alarmState: "active" })),
     "12:03:30 · Station E · Alarm: Separator unwinding correction",
   );
   assert.equal(
-    describeItem(item({ kind: "alarm", at: "2026-11-19T12:04:00Z", station: "E", label: "Duplex off", alert_type: "info", alarm_state: "reset", ignored: true })),
+    describeItem(item({ kind: "alarm", at: "2026-11-19T12:04:00Z", station: "E", label: "Duplex off", alertType: "info", alarmState: "reset", ignored: true })),
     "12:04:00 · Station E · Info: Duplex off (reset, ignored)",
   );
   assert.equal(

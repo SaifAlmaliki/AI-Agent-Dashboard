@@ -9,7 +9,7 @@ import { StreamStatus } from "@/components/plant/stream-status"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useIncidentList } from "@/hooks/use-incident-list"
-import { useRcaStream } from "@/hooks/use-rca-stream"
+import { usePlantStream } from "@/components/plant/plant-stream-provider"
 import { useSourceNow } from "@/hooks/use-source-now"
 import { incidentLinkPrefix, plantCopy, stackerNumber } from "@/lib/rca/copy"
 import { formatDuration, incidentHref, type Incident, type IncidentQuery } from "@/lib/rca/incidents"
@@ -25,8 +25,8 @@ const copy = plantCopy.incidents
  */
 export function IncidentTable({ initial, query }: { initial: Incident[]; query: IncidentQuery }) {
   const { meta } = usePlantMeta()
-  const stream = useRcaStream({ assets: [] })
-  const now = useSourceNow(meta.now, stream.states.values(), meta.source_mode)
+  const stream = usePlantStream()
+  const now = useSourceNow(meta.now, stream.states.values(), meta.sourceMode)
   const { incidents } = useIncidentList(initial, query, stream.subscribe, now)
 
   return (
@@ -69,11 +69,11 @@ export function IncidentTable({ initial, query }: { initial: Incident[]; query: 
                       className="inline-flex min-h-11 items-center rounded-sm font-medium underline-offset-4 outline-none after:absolute after:inset-0 hover:underline focus-visible:ring-3 focus-visible:ring-ring"
                     >
                       <span className="sr-only">{incidentLinkPrefix(incident.stacker)}</span>
-                      {formatUtcTime(incident.started_at)}
+                      {formatUtcTime(incident.startedAt)}
                     </Link>
                   </TableCell>
-                  <TableCell className="tabular-nums">{formatDuration(incident.downtime_s)}</TableCell>
-                  <TableCell className="tabular-nums">{incident.stop_count}</TableCell>
+                  <TableCell className="tabular-nums">{formatDuration(incident.downtimeS)}</TableCell>
+                  <TableCell className="tabular-nums">{incident.stopCount}</TableCell>
                   <TableCell>
                     <span className="relative z-10 block max-w-[24rem] truncate" title={incident.title}>
                       {incident.title}

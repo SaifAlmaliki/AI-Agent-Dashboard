@@ -4,8 +4,9 @@ on one time axis. Pure; the API reads the data and hands it over."""
 from datetime import datetime, timedelta
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime
 
+from rca.core.app_model import FrozenModel
 from rca.core.models import AlarmEvent, Anomaly, Incident, ModeEvent, Stop, TagPoint
 from rca.core.template import DEFAULT_STATION, PackmlMap, StackerTemplate
 from rca.detect.state import as_int
@@ -14,9 +15,7 @@ LEAD = timedelta(minutes=10)
 TAIL = timedelta(minutes=2)
 
 
-class TimelineItem(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+class TimelineItem(FrozenModel):
     kind: Literal["packml", "mode", "alarm", "anomaly", "stop"]
     at: AwareDatetime
     until: AwareDatetime | None = None

@@ -1,0 +1,8 @@
+{
+  "tags": "{\"kind\":\"tags\",\"items\":[{\"asset_path\":\"de.sz/cp/stacking/7/M\",\"tag\":\"tag_a\",\"value\":1.5,\"unit\":null,\"quality\":\"good\",\"timestamp\":\"2026-11-19T12:00:00Z\",\"gateway_ts\":\"2026-11-19T12:00:00Z\",\"source\":\"replay\",\"raw_key\":\"tag_a\",\"clock_skew\":false}]}",
+  "alarm": "{\"kind\":\"alarm\",\"asset_path\":\"de.sz/cp/stacking/7/M\",\"stacker\":7,\"station\":\"M\",\"alert_number\":10,\"alert_type\":\"alarm\",\"text\":\"alarm 10\",\"state\":\"active\",\"timestamp\":\"2026-11-19T12:00:00Z\",\"event_id\":\"e1\",\"source\":\"replay\"}",
+  "mode": "{\"kind\":\"mode\",\"asset_path\":\"de.sz/cp/stacking/7/M\",\"stacker\":7,\"mode\":\"manual\",\"state\":\"activated\",\"timestamp\":\"2026-11-19T12:00:00Z\",\"source\":\"replay\"}",
+  "incident": "{\"kind\":\"incident\",\"asset_path\":\"de.sz/cp/stacking/7\",\"item\":{\"id\":\"7807e9c1-d4df-52cf-bd1e-246834d66144\",\"stacker\":7,\"title\":\"Stop on stacker 7\",\"started_at\":\"2026-11-19T12:00:00Z\",\"ended_at\":null,\"downtime_s\":0.0,\"stop_count\":1,\"manual\":false,\"status\":\"open\",\"dismissed_by\":null,\"dismissed_by_sub\":null,\"dismissed_at\":null,\"dismiss_reason\":null,\"source\":\"replay\",\"created_at\":null,\"updated_at\":null}}",
+  "anomaly": "{\"kind\":\"anomaly\",\"item\":{\"id\":\"eea22535-c653-546a-9f13-6247ad45a6f7\",\"stacker\":7,\"asset_path\":\"de.sz/cp/stacking/7/C\",\"tag\":\"c_stacking_separator_tension\",\"detector\":\"zscore\",\"started_at\":\"2026-11-19T12:00:00Z\",\"ended_at\":null,\"peak\":18.5,\"score\":5.2,\"direction\":\"high\",\"source\":\"live\"}}",
+  "heartbeat": "{\"kind\":\"heartbeat\",\"sent_at\":\"2026-11-19T12:00:00Z\",\"live\":true}"
+}

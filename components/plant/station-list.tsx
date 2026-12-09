@@ -9,7 +9,7 @@ import { StatusIcon } from "@/components/plant/status-icon"
 import { StreamStatus } from "@/components/plant/stream-status"
 import { buttonVariants } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { useRcaStream } from "@/hooks/use-rca-stream"
+import { usePlantStream } from "@/components/plant/plant-stream-provider"
 import { useSourceNow } from "@/hooks/use-source-now"
 import type { components } from "@/lib/api/types"
 import { plantCopy, stackerLabel } from "@/lib/rca/copy"
@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils"
 type StationSummary = components["schemas"]["StationSummary"]
 type TagInfo = components["schemas"]["TagInfo"]
 
-function formatValue(value: TagInfo["last_value"], unit: string | null): string {
+function formatValue(value: TagInfo["lastValue"], unit: string | null): string {
   if (value === null) return plantCopy.stacker.noTagValue
   const text = typeof value === "number" ? String(Number(value.toFixed(3))) : String(value)
   return unit ? `${text} ${unit}` : text
@@ -37,30 +37,25 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 /**
- * The stacker's live state and its stations with their tags. One WebSocket (scoped to the stacker's
- * asset path) feeds both; the server-rendered values show until the first message arrives. Needs a `PlantMetaProvider`
- * above it: "Last seen" is measured on the source clock of its meta poll.
+ * The stacker's live state and its stations with their tags. The page's WebSocket (a `PlantStreamProvider` scoped to the
+ * stacker's asset path) feeds both; the server-rendered values show until the first message arrives. Needs a
+ * `PlantMetaProvider` above it: "Last seen" is measured on the source clock of its meta poll.
  */
 export function StationList({
   stacker,
-  stackerPath,
   initialState,
   stations,
-  freshnessS,
 }: {
   stacker: number
-  stackerPath: string
   initialState: StackerState
   stations: StationSummary[]
-  /** `meta.freshness_s`: after the socket has been down this long, the state shows "No data". */
-  freshnessS: number
 }) {
   const { meta: plantMeta } = usePlantMeta()
-  const stream = useRcaStream({ assets: [stackerPath], freshnessS })
+  const stream = usePlantStream()
   const current = stream.states.get(stacker) ?? initialState
   const state = displayStates([current], stream.stale)[0]
   const meta = STATUS_META[state.status]
-  const now = new Date(useSourceNow(plantMeta.now, [current], plantMeta.source_mode))
+  const now = new Date(useSourceNow(plantMeta.now, [current], plantMeta.sourceMode))
 
   return (
     <div className="space-y-6">
@@ -80,12 +75,12 @@ export function StationList({
           </div>
           <dl className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-4">
             <Fact label={plantCopy.stacker.since}>{formatUtcTime(state.since)}</Fact>
-            <Fact label={plantCopy.stacker.lastSeen}>{formatFreshness(state.last_seen, now)}</Fact>
-            <Fact label={plantCopy.stacker.packmlState}>{state.packml_state ?? "—"}</Fact>
-            <Fact label={plantCopy.stacker.packmlMode}>{state.packml_mode ?? "—"}</Fact>
+            <Fact label={plantCopy.stacker.lastSeen}>{formatFreshness(state.lastSeen, now)}</Fact>
+            <Fact label={plantCopy.stacker.packmlState}>{state.packmlState ?? "—"}</Fact>
+            <Fact label={plantCopy.stacker.packmlMode}>{state.packmlMode ?? "—"}</Fact>
           </dl>
           <p className="basis-full text-sm text-muted-foreground">
-            {plantCopy.stacker.alarmsTitle}: {state.active_alarms === 0 ? plantCopy.stacker.noActiveAlarms : `${state.active_alarms}${state.top_alarm ? ` · ${state.top_alarm}` : ""}`}
+            {plantCopy.stacker.alarmsTitle}: {state.activeAlarms === 0 ? plantCopy.stacker.noActiveAlarms : `${state.activeAlarms}${state.topAlarm ? ` · ${state.topAlarm}` : ""}`}
           </p>
         </CardContent>
       </Card>
@@ -115,12 +110,12 @@ export function StationList({
                 ) : (
                   <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
                     {station.tags.map((tag) => {
-                      const live = stream.lastTags.get(tagKey(tag.asset_path, tag.tag))
+                      const live = stream.lastTags.get(tagKey(tag.assetPath, tag.tag))
                       return (
                         <div key={tag.tag} className="flex min-w-0 items-baseline justify-between gap-3 border-b border-dashed py-1">
                           <dt className="truncate text-xs text-muted-foreground">{tag.name ?? tag.tag}</dt>
                           <dd className="shrink-0 text-sm font-medium tabular-nums">
-                            {formatValue(live ? live.value : tag.last_value, live ? live.unit : tag.unit)}
+                            {formatValue(live ? live.value : tag.lastValue, live ? live.unit : tag.unit)}
                           </dd>
                         </div>
                       )

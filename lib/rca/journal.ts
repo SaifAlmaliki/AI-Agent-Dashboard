@@ -14,7 +14,7 @@ export const JOURNAL_STATIONS = STATION_ORDER;
 export type JournalQuery = {
   scope: "pilot" | "all";
   station?: string;
-  type?: JournalAlarm["alert_type"];
+  type?: JournalAlarm["alertType"];
   q?: string;
   showIgnored: boolean;
   hours: (typeof JOURNAL_HOURS)[number];
@@ -45,7 +45,7 @@ export function journalApiParams(query: JournalQuery, pilot: number | undefined,
     type: query.type,
     station: query.station,
     q: query.q,
-    include_ignored: query.showIgnored,
+    includeIgnored: query.showIgnored,
     before,
     limit: JOURNAL_LIMIT,
   };
@@ -62,7 +62,7 @@ export function journalApiQuery(query: JournalQuery, pilot: number | undefined, 
 
 /** Identity of a row: the API has no id, and the same alarm comes back when a page repeats its tied rows. */
 export function alarmKey(a: JournalAlarm): string {
-  return `${a.event_id}|${a.alert_number}|${a.state}|${a.timestamp}`;
+  return `${a.eventId}|${a.alertNumber}|${a.state}|${a.timestamp}`;
 }
 
 /** Negative when `a` is newer than `b` (newest first). Milliseconds from Date, then the microseconds Date drops. */

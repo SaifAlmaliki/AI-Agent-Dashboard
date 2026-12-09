@@ -46,11 +46,16 @@ export type RcaStream = {
  * State changes are applied to the data at once but handed to React every 150 ms at most. A `lagged` notice
  * (the server dropped messages for this client) reconnects at once, which brings a fresh `hello` snapshot; when the
  * notices keep coming the reconnects back off like a failed connection (see `laggedReconnectDelayMs`).
+ *
+ * Pages don't call this once per component: `PlantStreamProvider` calls it once for the page and its components read
+ * the result through `usePlantStream`, so a page opens one socket. `enabled: false` keeps the socket closed (the provider
+ * holds it closed while nobody listens).
  */
 export function useRcaStream({
   assets,
   freshnessS = DEFAULT_FRESHNESS_S,
-}: { assets?: string[]; freshnessS?: number } = {}): RcaStream {
+  enabled = true,
+}: { assets?: string[]; freshnessS?: number; enabled?: boolean } = {}): RcaStream {
   const [data, setData] = React.useState<StreamData>(EMPTY)
   const [connected, setConnected] = React.useState(false)
   const [signedOut, setSignedOut] = React.useState(false)
@@ -99,6 +104,7 @@ export function useRcaStream({
 
     setData(EMPTY)
     setSignedOut(false)
+    if (!enabled) return
 
     const flush = () => {
       flushTimer = undefined
@@ -220,7 +226,7 @@ export function useRcaStream({
       clearTimeout(flushTimer)
       closeSocket()
     }
-  }, [assetsKey])
+  }, [assetsKey, enabled])
 
   return {
     connected,

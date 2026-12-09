@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 from rca.api.deps import RuntimeDep, require
 from rca.api.schemas import AssetOverview, StackerDetail, StackerSummary, StationSummary
+from rca.core.errors import NotFound
 from rca.core.permissions import Permission
 from rca.ingest.store import under_prefix
 
-router = APIRouter(dependencies=[Depends(require(Permission.PLANT_READ))])
+router = APIRouter(tags=["plant"], dependencies=[Depends(require(Permission.PLANT_READ))])
 
 
 @router.get("/assets")
@@ -29,7 +30,7 @@ async def list_assets(runtime: RuntimeDep) -> AssetOverview:
 @router.get("/assets/{stacker}", responses={404: {"description": "Stacker not in RCA scope"}})
 async def get_stacker(stacker: int, runtime: RuntimeDep) -> StackerDetail:
     if stacker not in runtime.stackers_in(runtime.rca_scope):
-        raise HTTPException(404, detail="stacker is not in the RCA scope")
+        raise NotFound("stacker is not in the RCA scope", code="out_of_scope")
     path = runtime.stacker_path(stacker)
     tags = await runtime.plant.store.list_tags(path)
     stations = []

@@ -19,6 +19,7 @@ async def test_twin_disabled_skips_plant_routes_and_bus(disabled: Settings):
         "/v1/auth/sign-in",
         "/v1/auth/sign-out",
         "/v1/auth/session",
+        "/v1/auth/stream-token",
         "/v1/auth/change-password",
         "/v1/auth/setup-status",
         "/v1/users",

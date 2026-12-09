@@ -86,10 +86,10 @@ export function groupByAsset(keys: string[]): { asset: string; tags: string[] }[
   return [...groups].map(([asset, tags]) => ({ asset, tags }));
 }
 
-export function defaultSelection(tags: { asset_path: string; tag: string }[], max: number = MAX_TAGS): string[] {
+export function defaultSelection(tags: { assetPath: string; tag: string }[], max: number = MAX_TAGS): string[] {
   return tags
     .filter((info) => info.tag.endsWith(DEFAULT_TAG_SUFFIX))
-    .map((info) => selectionKey(info.asset_path, info.tag))
+    .map((info) => selectionKey(info.assetPath, info.tag))
     .sort()
     .slice(0, max);
 }
@@ -122,13 +122,13 @@ export function inRcaScope(asset: string, rcaStackers: number[]): boolean {
   return stacker !== null && rcaStackers.includes(stacker);
 }
 
-type TagLike = { asset_path: string; tag: string; value: unknown; timestamp: string };
+type TagLike = { assetPath: string; tag: string; value: unknown; timestamp: string };
 
 /** Numbers (and booleans as 0/1) of the selected keys from a stream `tags` message, one point per 10 s bucket, the last value winning. */
 export function livePoints(items: TagLike[], selected: ReadonlySet<string>): Record<string, Points> {
   const buckets = new Map<string, Map<number, number>>();
   for (const item of items) {
-    const key = selectionKey(item.asset_path, item.tag);
+    const key = selectionKey(item.assetPath, item.tag);
     if (!selected.has(key)) continue;
     const value = typeof item.value === "number" ? item.value : typeof item.value === "boolean" ? Number(item.value) : null;
     const time = Date.parse(item.timestamp);
@@ -245,10 +245,10 @@ export function anomalyBandsFor(anomalies: Anomaly[], keys: string[], startMs: n
   const selected = new Set(keys);
   const bands: AnomalyBand[] = [];
   for (const item of anomalies) {
-    const key = selectionKey(item.asset_path, item.tag);
+    const key = selectionKey(item.assetPath, item.tag);
     if (!selected.has(key)) continue;
-    const from = Date.parse(item.started_at);
-    const to = item.ended_at ? Date.parse(item.ended_at) : endMs;
+    const from = Date.parse(item.startedAt);
+    const to = item.endedAt ? Date.parse(item.endedAt) : endMs;
     if (Number.isNaN(from) || Number.isNaN(to)) continue;
     const start = Math.max(from, startMs);
     const end = Math.min(to, endMs);
@@ -272,7 +272,7 @@ export function upsertAnomaly(list: Anomaly[], item: Anomaly): Anomaly[] {
  * Open anomalies and ones with an unreadable end stay. Returns `list` itself when nothing goes.
  */
 export function pruneAnomalies(list: Anomaly[], startMs: number): Anomaly[] {
-  const kept = list.filter((item) => !item.ended_at || !(Date.parse(item.ended_at) < startMs));
+  const kept = list.filter((item) => !item.endedAt || !(Date.parse(item.endedAt) < startMs));
   return kept.length === list.length ? list : kept;
 }
 

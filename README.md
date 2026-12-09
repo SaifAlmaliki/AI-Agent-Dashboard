@@ -29,7 +29,7 @@ Start the stack (Docker Desktop must be running; it needs the git-ignored CSV ex
 
 ```powershell
 scripts\dev-replay.ps1          # Windows. On Linux/macOS: cd services/rca-service; make replay
-npm run dev                     # RCA_API_URL, RCA_WS_PUBLIC_URL, RCA_SHARED_SECRET in .env (see .env.example)
+npm run dev                     # RCA_API_URL, RCA_WS_PUBLIC_URL in .env (see .env.example)
 ```
 
 Pages (sign in first, then use the sidebar group **Plant**):

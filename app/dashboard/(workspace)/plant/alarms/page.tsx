@@ -21,7 +21,7 @@ import {
   parseJournalParams,
 } from "@/lib/rca/journal";
 import type { SearchParam } from "@/lib/rca/search-params";
-import { requireUser } from "@/lib/session";
+import { requireApiAuth } from "@/lib/session";
 
 export const metadata: Metadata = { title: plantCopy.journal.title };
 
@@ -32,13 +32,13 @@ const FIELD = "flex flex-col gap-1.5";
 const SELECT = "[&_select]:h-11 sm:[&_select]:h-8";
 
 export default async function AlarmJournalPage({ searchParams }: Props) {
-  const [params, user] = await Promise.all([searchParams, requireUser()]);
-  const meta = await getMeta(user);
+  const [params, auth] = await Promise.all([searchParams, requireApiAuth()]);
+  const meta = await getMeta(auth);
   if (!meta.ok) return <PlantUnavailable retryHref={JOURNAL_PATH} />;
 
-  const pilot = meta.data.rca_stackers[0];
+  const pilot = meta.data.rcaStackers[0];
   const query = parseJournalParams(params);
-  const alarms = await getAlarms(user, journalApiParams(query, pilot));
+  const alarms = await getAlarms(auth, journalApiParams(query, pilot));
   if (!alarms.ok) return <PlantUnavailable retryHref={JOURNAL_PATH} />;
 
   return (

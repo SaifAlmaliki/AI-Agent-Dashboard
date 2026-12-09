@@ -18,16 +18,16 @@ import type { JournalAlarm } from "./incidents.ts";
 function alarm(over: Partial<JournalAlarm> = {}): JournalAlarm {
   return {
     kind: "alarm",
-    event_id: "e1",
-    asset_path: "de.sz/cp/stacking/7",
+    eventId: "e1",
+    assetPath: "de.sz/cp/stacking/7",
     stacker: 7,
     station: "M",
-    alert_number: 12,
-    alert_type: "alarm",
+    alertNumber: 12,
+    alertType: "alarm",
     state: "active",
     text: "Door open",
     ignored: false,
-    ignore_reason: null,
+    ignoreReason: null,
     source: "replay",
     timestamp: "2026-11-19T10:00:00.000000Z",
     ...over,
@@ -81,16 +81,16 @@ test("the API query sends stacker only for the pilot scope", () => {
   assert.equal(pilot.get("stacker"), "7");
   assert.equal(pilot.get("hours"), "24");
   assert.equal(pilot.get("limit"), String(JOURNAL_LIMIT));
-  assert.equal(pilot.get("include_ignored"), "true");
+  assert.equal(pilot.get("includeIgnored"), "true");
   const all = new URLSearchParams(journalApiQuery({ ...DEFAULTS, scope: "all" }, 7));
   assert.equal(all.has("stacker"), false);
   assert.equal(new URLSearchParams(journalApiQuery(DEFAULTS, undefined)).has("stacker"), false);
 });
 
-test("ignored=0 gives include_ignored=false; filters and q are passed on (q URL-encoded)", () => {
+test("ignored=0 gives includeIgnored=false; filters and q are passed on (q URL-encoded)", () => {
   const query = journalApiQuery({ ...DEFAULTS, showIgnored: false, station: "K", type: "warning", q: "50%", hours: 168 }, 7);
   const params = new URLSearchParams(query);
-  assert.equal(params.get("include_ignored"), "false");
+  assert.equal(params.get("includeIgnored"), "false");
   assert.equal(params.get("station"), "K");
   assert.equal(params.get("type"), "warning");
   assert.equal(params.get("q"), "50%");
@@ -112,26 +112,26 @@ test("alarmKey joins event, number, state and the timestamp as received", () => 
 
 test("mergeAlarmPages drops the tie rows the server repeats and keeps newest first", () => {
   const tie = "2026-11-19T10:00:00.000500Z";
-  const first = [alarm({ event_id: "a", timestamp: "2026-11-19T10:00:05.000000Z" }), alarm({ event_id: "b", timestamp: tie })];
+  const first = [alarm({ eventId: "a", timestamp: "2026-11-19T10:00:05.000000Z" }), alarm({ eventId: "b", timestamp: tie })];
   const next = [
-    alarm({ event_id: "b", timestamp: tie }),
-    alarm({ event_id: "c", timestamp: tie }),
-    alarm({ event_id: "d", timestamp: "2026-11-19T09:59:59.000000Z" }),
+    alarm({ eventId: "b", timestamp: tie }),
+    alarm({ eventId: "c", timestamp: tie }),
+    alarm({ eventId: "d", timestamp: "2026-11-19T09:59:59.000000Z" }),
   ];
   const merged = mergeAlarmPages(first, next);
   assert.deepEqual(
-    merged.map((a) => a.event_id),
+    merged.map((a) => a.eventId),
     ["a", "b", "c", "d"],
   );
 });
 
 test("mergeAlarmPages keeps rows with equal timestamps in the order received and sorts microseconds, not milliseconds", () => {
-  const a = alarm({ event_id: "a", timestamp: "2026-11-19T10:00:00.000100Z" });
-  const b = alarm({ event_id: "b", timestamp: "2026-11-19T10:00:00.000900Z" });
-  const c = alarm({ event_id: "c", timestamp: "2026-11-19T10:00:00.000100Z" });
+  const a = alarm({ eventId: "a", timestamp: "2026-11-19T10:00:00.000100Z" });
+  const b = alarm({ eventId: "b", timestamp: "2026-11-19T10:00:00.000900Z" });
+  const c = alarm({ eventId: "c", timestamp: "2026-11-19T10:00:00.000100Z" });
   const merged = mergeAlarmPages([a], [b, c]);
   assert.deepEqual(
-    merged.map((x) => x.event_id),
+    merged.map((x) => x.eventId),
     ["b", "a", "c"],
   );
   assert.deepEqual(mergeAlarmPages([], []), []);

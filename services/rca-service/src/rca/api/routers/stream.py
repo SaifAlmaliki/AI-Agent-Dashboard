@@ -4,8 +4,8 @@ import structlog
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
 from rca.api.deps import Runtime
-from rca.core.auth import AuthError, verify_token
-from rca.ingest.hub import ClientQueue, HelloMessage, StreamFilter
+from rca.core.auth import AuthError, verify_stream_token
+from rca.ingest.hub import ClientQueue, HelloMessage, StreamFilter, stream_json
 
 router = APIRouter()
 log = structlog.get_logger()
@@ -16,10 +16,11 @@ async def stream(websocket: WebSocket, token: str = "", assets: str = "") -> Non
     """Live feed: a `hello` with every stacker state, then tag, alarm, mode, state, incident and
     anomaly messages.
 
-    Auth is the `token` query parameter (the Next.js app mints one per connection); a bad token
-    or a disallowed `Origin` is closed with 1008 before the handshake completes. `assets` is a
-    comma-separated list of asset path prefixes whose tag values are forwarded; without it no
-    tag messages are sent. The messages are the `StreamMessage` schemas.
+    Auth is the `token` query parameter (a stream token from `POST /v1/auth/stream-token`, valid
+    for 60 s, one per connection); a bad token or a disallowed `Origin` is closed with 1008 before
+    the handshake completes. `assets` is a comma-separated list of asset path prefixes whose tag
+    values are forwarded; without it no tag messages are sent. The messages are the
+    `StreamMessage` schemas.
     """
     runtime: Runtime = websocket.app.state.runtime
     reason = _reject_reason(websocket, runtime, token)
@@ -36,7 +37,7 @@ async def stream(websocket: WebSocket, token: str = "", assets: str = "") -> Non
         hello = HelloMessage(
             source_mode=runtime.settings.TWIN_SOURCE_MODE, states=runtime.plant.tracker.snapshot()
         )
-        await websocket.send_text(hello.model_dump_json())
+        await websocket.send_text(stream_json(hello))
         await _forward(websocket, queue)
     except WebSocketDisconnect:
         pass
@@ -46,7 +47,7 @@ async def stream(websocket: WebSocket, token: str = "", assets: str = "") -> Non
 
 def _reject_reason(websocket: WebSocket, runtime: Runtime, token: str) -> str | None:
     try:
-        verify_token(token, runtime.settings.RCA_SHARED_SECRET.get_secret_value())
+        verify_stream_token(token, runtime.settings.RCA_SHARED_SECRET.get_secret_value())
     except AuthError:
         return "token"
     origin = websocket.headers.get("origin")
@@ -58,7 +59,7 @@ def _reject_reason(websocket: WebSocket, runtime: Runtime, token: str) -> str | 
 async def _send_loop(websocket: WebSocket, queue: ClientQueue) -> None:
     try:
         while True:
-            await websocket.send_text((await queue.get()).model_dump_json())
+            await websocket.send_text(stream_json(await queue.get()))
     except (WebSocketDisconnect, RuntimeError):
         pass  # the client is gone; the receive loop sees the disconnect and ends the handler
     except Exception as exc:

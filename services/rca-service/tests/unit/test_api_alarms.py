@@ -15,7 +15,7 @@ def worded(number: int, ts, text: str, **kwargs):
 
 def _numbers(response) -> list[int]:
     assert response.status_code == 200
-    return [a["alert_number"] for a in response.json()]
+    return [a["alertNumber"] for a in response.json()]
 
 
 async def test_journal_marks_ignored(running_client, replay_settings, auth, store):
@@ -28,12 +28,12 @@ async def test_journal_marks_ignored(running_client, replay_settings, auth, stor
     )
     async with running_client(replay_settings) as (c, _):
         everything = (await c.get("/v1/alarms", headers=auth)).json()
-        kept = await c.get("/v1/alarms", params={"include_ignored": False}, headers=auth)
-    by_number = {a["alert_number"]: a for a in everything}
-    assert [a["alert_number"] for a in everything] == [60002, 60001, 51176]
+        kept = await c.get("/v1/alarms", params={"includeIgnored": False}, headers=auth)
+    by_number = {a["alertNumber"]: a for a in everything}
+    assert [a["alertNumber"] for a in everything] == [60002, 60001, 51176]
     assert by_number[60001]["ignored"] is True
-    assert by_number[60001]["ignore_reason"] == DUPLEX_REASON
-    assert by_number[51176]["ignored"] is False and by_number[51176]["ignore_reason"] is None
+    assert by_number[60001]["ignoreReason"] == DUPLEX_REASON
+    assert by_number[51176]["ignored"] is False and by_number[51176]["ignoreReason"] is None
     assert _numbers(kept) == [60002, 51176]
 
 
@@ -89,7 +89,7 @@ async def test_journal_cursor_pages_walk_every_alarm_once(
             page = (await c.get("/v1/alarms", params=params, headers=auth)).json()
             if not page:
                 break
-            seen += [a["alert_number"] for a in page]
+            seen += [a["alertNumber"] for a in page]
             params["before"] = page[-1]["timestamp"]
     assert sorted(seen) == list(range(1, len(stamps) + 1))
 
@@ -117,7 +117,7 @@ async def test_top_alarms_exclude_ignored(running_client, replay_settings, auth,
     )
     async with running_client(replay_settings) as (c, _):
         r = await c.get("/v1/alarms/top", params={"stacker": 7}, headers=auth)
-    assert [a["alert_number"] for a in r.json()] == [51176]
+    assert [a["alertNumber"] for a in r.json()] == [51176]
 
 
 async def test_per_stacker_excludes_ignored(running_client, replay_settings, auth, store):

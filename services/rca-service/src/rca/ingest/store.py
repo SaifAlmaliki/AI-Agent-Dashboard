@@ -4,6 +4,7 @@ from typing import Protocol, runtime_checkable
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
+from rca.core.app_model import FrozenModel
 from rca.core.models import AlarmEvent, BusEvent, ModeEvent, TagBatch, TagPoint
 from rca.core.template import IgnoreSpec, StackerTemplate
 
@@ -15,7 +16,7 @@ class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 
-class TagInfo(_Frozen):
+class TagInfo(FrozenModel):
     asset_path: str
     tag: str
     name: str | None
@@ -24,12 +25,12 @@ class TagInfo(_Frozen):
     last_ts: AwareDatetime | None
 
 
-class Series(_Frozen):
+class Series(FrozenModel):
     tag: str
     points: list[tuple[int, float | None]]
 
 
-class TopAlarm(_Frozen):
+class TopAlarm(FrozenModel):
     alert_number: int
     alert_type: str
     text: str

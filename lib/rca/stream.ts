@@ -3,7 +3,7 @@ import type { components } from "@/lib/api/types";
 export type StackerState = components["schemas"]["StackerState"];
 export type TagPoint = components["schemas"]["TagPoint"];
 export type StreamMessage = components["schemas"]["StreamMessage"];
-export type SourceMode = components["schemas"]["Meta"]["source_mode"];
+export type SourceMode = components["schemas"]["Meta"]["sourceMode"];
 
 export type StreamData = {
   states: Map<number, StackerState>;
@@ -29,7 +29,7 @@ export function applyStreamMessage(prev: StreamData, msg: StreamMessage): Stream
       return {
         ...prev,
         states: new Map(msg.states.map((state) => [state.stacker, state])),
-        sourceMode: msg.source_mode,
+        sourceMode: msg.sourceMode,
       };
     case "state": {
       const states = new Map(prev.states);
@@ -39,7 +39,7 @@ export function applyStreamMessage(prev: StreamData, msg: StreamMessage): Stream
     case "tags": {
       if (msg.items.length === 0) return prev;
       const lastTags = new Map(prev.lastTags);
-      for (const point of msg.items) lastTags.set(tagKey(point.asset_path, point.tag), point);
+      for (const point of msg.items) lastTags.set(tagKey(point.assetPath, point.tag), point);
       return { ...prev, lastTags };
     }
     default:
@@ -71,7 +71,7 @@ export function parseStreamMessage(raw: string): StreamMessage | null {
   if (!isRecord(value) || typeof value.type !== "string" || !KNOWN_TYPES.has(value.type)) return null;
   switch (value.type) {
     case "hello":
-      if (!Array.isArray(value.states) || (value.source_mode !== "live" && value.source_mode !== "replay")) return null;
+      if (!Array.isArray(value.states) || (value.sourceMode !== "live" && value.sourceMode !== "replay")) return null;
       break;
     case "tags":
       if (!Array.isArray(value.items)) return null;
@@ -101,7 +101,7 @@ export function streamHealth(input: { connected: boolean; signedOut: boolean }):
 }
 
 /**
- * True once the socket has been down for longer than the freshness window (`meta.freshness_s`).
+ * True once the socket has been down for longer than the freshness window (`meta.freshnessS`).
  * `downSince` is a `Date.now()` value, or null while connected.
  */
 export function isStreamStale(downSince: number | null, now: number, freshnessS: number): boolean {

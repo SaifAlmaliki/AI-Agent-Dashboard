@@ -12,10 +12,11 @@ from rca.core.settings import get_settings
 
 ALGORITHM = "HS256"
 ISSUER = "blyzk"
-AUDIENCE = "rca-api"
+STREAM_AUDIENCE = "blyzk-stream"
+STREAM_USE = "stream"
 LEEWAY_S = 5
-TOKEN_TTL_S = 60
-REQUIRED_CLAIMS = ["exp", "iat", "sub", "role"]
+STREAM_TTL_S = 60
+STREAM_REQUIRED_CLAIMS = ["exp", "iat", "sub", "role", "use"]
 
 
 class AuthError(Exception):
@@ -23,15 +24,14 @@ class AuthError(Exception):
 
 
 class Principal(BaseModel):
-    """Who is calling. `kind` is how they got in: a `session` bearer, a background `run` token,
-    or the legacy `stream` JWT (plant routes only; goes with the legacy path in Task 17)."""
+    """Who is calling. `kind` is how they got in: a `session` bearer or a background `run` token."""
 
     model_config = ConfigDict(frozen=True)
 
     sub: str
     name: str
     role: str
-    kind: Literal["session", "run", "stream"] = "stream"
+    kind: Literal["session", "run"] = "session"
     email: str = ""
     image: str | None = None
     must_change_password: bool = False
@@ -110,8 +110,13 @@ def unverified_audience(token: str) -> str | None:
     return audience if isinstance(audience, str) else None
 
 
-def verify_token(token: str, secret: str, now: float | None = None) -> Principal:
-    claims = decode_token(token, secret, audience=AUDIENCE, required=REQUIRED_CLAIMS, now=now)
+def verify_stream_token(token: str, secret: str, now: float | None = None) -> Principal:
+    """The WebSocket's credential: its own audience and a `use` claim, so it is never a bearer."""
+    claims = decode_token(
+        token, secret, audience=STREAM_AUDIENCE, required=STREAM_REQUIRED_CLAIMS, now=now
+    )
+    if claims["use"] != STREAM_USE:
+        raise AuthError("not a stream token")
     if claims["role"] not in ROLES:
         raise AuthError("unknown role")
     name = claims.get("name", claims["sub"])
@@ -120,15 +125,22 @@ def verify_token(token: str, secret: str, now: float | None = None) -> Principal
     return Principal(sub=claims["sub"], name=name, role=claims["role"])
 
 
-def sign_token(principal: Principal, secret: str, now: float | None = None) -> str:
-    claims = {"sub": principal.sub, "name": principal.name, "role": principal.role}
-    return issue_token(claims, secret, audience=AUDIENCE, ttl_s=TOKEN_TTL_S, now=now)
+def sign_stream_token(principal: Principal, secret: str, now: float | None = None) -> str:
+    claims = {
+        "sub": principal.sub,
+        "name": principal.name,
+        "role": principal.role,
+        "use": STREAM_USE,
+    }
+    return issue_token(claims, secret, audience=STREAM_AUDIENCE, ttl_s=STREAM_TTL_S, now=now)
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m rca.core.auth")
     commands = parser.add_subparsers(dest="command", required=True)
-    dev = commands.add_parser("dev-token", help="print a 60 s token signed with RCA_SHARED_SECRET")
+    dev = commands.add_parser(
+        "dev-token", help="print a 60 s stream token (WebSocket only) signed with RCA_SHARED_SECRET"
+    )
     dev.add_argument("--role", choices=sorted(ROLES), default="engineer")
     dev.add_argument("--name", default="dev")
     dev.add_argument("--sub", default="dev")
@@ -137,7 +149,7 @@ def main(argv: list[str] | None = None) -> None:
     # there is no database password, so Settings must not insist on one.
     os.environ.setdefault("RCA_DATABASE_URL", "postgresql+asyncpg://unused@localhost/unused")
     secret = get_settings().RCA_SHARED_SECRET.get_secret_value()
-    print(sign_token(Principal(sub=args.sub, name=args.name, role=args.role), secret))
+    print(sign_stream_token(Principal(sub=args.sub, name=args.name, role=args.role), secret))
 
 
 if __name__ == "__main__":

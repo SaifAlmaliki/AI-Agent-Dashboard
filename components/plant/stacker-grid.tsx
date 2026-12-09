@@ -8,7 +8,7 @@ import { StatusIcon } from "@/components/plant/status-icon"
 import { StreamStatus } from "@/components/plant/stream-status"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useRcaStream } from "@/hooks/use-rca-stream"
+import { usePlantStream } from "@/components/plant/plant-stream-provider"
 import { useSourceNow } from "@/hooks/use-source-now"
 import { plantCopy, stackerLabel, stackerNumber } from "@/lib/rca/copy"
 import { STATUS_META, STATUS_ORDER, formatFreshness, statusCounts, type StackerState } from "@/lib/rca/status"
@@ -18,37 +18,29 @@ import { cn } from "@/lib/utils"
 const TILE_CLASS =
   "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-sm font-semibold tabular-nums"
 
-/** Newest `last_seen` across all stackers, or null while nothing has been heard. */
+/** Newest `lastSeen` across all stackers, or null while nothing has been heard. */
 function newestSeen(states: StackerState[]): string | null {
   let best: string | null = null
   let bestMs = -Infinity
   for (const state of states) {
-    const ms = state.last_seen === null ? NaN : Date.parse(state.last_seen)
+    const ms = state.lastSeen === null ? NaN : Date.parse(state.lastSeen)
     if (!Number.isNaN(ms) && ms > bestMs) {
       bestMs = ms
-      best = state.last_seen
+      best = state.lastSeen
     }
   }
   return best
 }
 
 /**
- * The 8 x 4 board of stackers. States start from the server's data and then follow the WebSocket
- * (`assets: []`: states only, no tag traffic). Only the pilot stackers link to a page. Needs a `PlantMetaProvider` above it:
- * "5 s ago" is measured on the source clock of its meta poll (in a replay that is the replayed time, not the wall clock).
+ * The 8 x 4 board of stackers. States start from the server's data and then follow the page's WebSocket (states only, no
+ * tag traffic). Only the pilot stackers link to a page. Needs a `PlantMetaProvider` and a `PlantStreamProvider` above it:
+ * "5 s ago" is measured on the source clock of its meta poll (in a replay that is the replayed time, not the wall clock),
+ * and tiles show "No data" once the socket has been down for the provider's `freshnessS`.
  */
-export function StackerGrid({
-  initialStates,
-  pilotStackers,
-  freshnessS,
-}: {
-  initialStates: StackerState[]
-  pilotStackers: number[]
-  /** `meta.freshness_s`: after the socket has been down this long, tiles show "No data". */
-  freshnessS: number
-}) {
+export function StackerGrid({ initialStates, pilotStackers }: { initialStates: StackerState[]; pilotStackers: number[] }) {
   const { meta } = usePlantMeta()
-  const stream = useRcaStream({ assets: [], freshnessS })
+  const stream = usePlantStream()
 
   const states = React.useMemo(() => {
     const merged = new Map(initialStates.map((state) => [state.stacker, state]))
@@ -56,7 +48,7 @@ export function StackerGrid({
     return [...merged.values()].sort((a, b) => a.stacker - b.stacker)
   }, [initialStates, stream.states])
 
-  const now = new Date(useSourceNow(meta.now, states, meta.source_mode))
+  const now = new Date(useSourceNow(meta.now, states, meta.sourceMode))
   const shown = displayStates(states, stream.stale)
   const counts = statusCounts(shown)
   const freshness = formatFreshness(newestSeen(states), now)

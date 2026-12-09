@@ -8,7 +8,7 @@ import { usePlantMeta } from "@/components/plant/plant-meta-provider"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { buttonVariants } from "@/components/ui/button"
 import { useIncidentList } from "@/hooks/use-incident-list"
-import { useRcaStream } from "@/hooks/use-rca-stream"
+import { usePlantStream } from "@/components/plant/plant-stream-provider"
 import { useSourceNow } from "@/hooks/use-source-now"
 import { incidentLinkPrefix, plantCopy, stackerLabel, stopSummary } from "@/lib/rca/copy"
 import {
@@ -33,8 +33,8 @@ import {
  */
 export function PriorityStopBanner({ initial, initialFailed = false }: { initial: Incident[]; initialFailed?: boolean }) {
   const { meta } = usePlantMeta()
-  const stream = useRcaStream({ assets: [] })
-  const now = useSourceNow(meta.now, stream.states.values(), meta.source_mode)
+  const stream = usePlantStream()
+  const now = useSourceNow(meta.now, stream.states.values(), meta.sourceMode)
   const { incidents, loaded } = useIncidentList(initial, OPEN_INCIDENTS_QUERY, stream.subscribe, now)
 
   const running = bannerIncidents(incidents)
@@ -53,7 +53,7 @@ export function PriorityStopBanner({ initial, initialFailed = false }: { initial
           </AlertTitle>
           <AlertDescription className="[&_a]:no-underline">
             <p className="font-medium tabular-nums">
-              {stopSummary(incident.stacker, formatDuration((now - Date.parse(incident.started_at)) / 1000), incident.manual)}
+              {stopSummary(incident.stacker, formatDuration((now - Date.parse(incident.startedAt)) / 1000), incident.manual)}
             </p>
             <p>{incident.title}</p>
             <Link

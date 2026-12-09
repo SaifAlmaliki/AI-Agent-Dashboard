@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, Query
 
 from rca.api.deps import RuntimeDep, require
 from rca.api.windows import Hours, StackerFilter, resolve_window
+from rca.core.app_model import query_alias
 from rca.core.models import Stop
 from rca.core.permissions import Permission
 
-router = APIRouter(dependencies=[Depends(require(Permission.INCIDENTS_READ))])
+router = APIRouter(tags=["plant"], dependencies=[Depends(require(Permission.INCIDENTS_READ))])
 
 
 @router.get("/stops")
@@ -16,7 +17,7 @@ async def list_stops(
     stacker: StackerFilter = None,
     hours: Hours = 24,
     include_short: Annotated[
-        bool, Query(description="Also stops under the minimum length")
+        bool, query_alias("include_short", description="Also stops under the minimum length")
     ] = False,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
 ) -> list[Stop]:

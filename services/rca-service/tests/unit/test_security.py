@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from rca.core import security
-from rca.core.auth import AuthError, Principal, sign_token, verify_token
+from rca.core.auth import AuthError, Principal, sign_stream_token, verify_stream_token
 from rca.core.security import (
     RunClaims,
     dummy_password_hash,
@@ -175,11 +175,11 @@ def test_run_token_with_another_secret_is_rejected():
 
 
 def test_stream_token_is_not_a_run_token():
-    stream = sign_token(Principal(sub="u1", name="n", role="operator"), SECRET, now=1_000)
+    stream = sign_stream_token(Principal(sub="u1", name="n", role="operator"), SECRET, now=1_000)
     with pytest.raises(AuthError):
         verify_run_token(stream, SECRET, now=1_001)
 
 
 def test_run_token_is_not_a_stream_token():
     with pytest.raises(AuthError):
-        verify_token(run_token(), SECRET, now=1_001)
+        verify_stream_token(run_token(), SECRET, now=1_001)
