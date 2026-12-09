@@ -132,7 +132,7 @@ class WidgetAppearance(AppModel):
     @classmethod
     def read(cls, raw: object) -> Self:
         """What a saved column holds, read leniently: anything that no longer validates is the
-        default look. Every field is filled in and marked as set, as `readWidgetAppearance` does."""
+        default look. Every field is filled in and marked as set."""
         try:
             parsed = cls.model_validate(raw or {})
         except ValidationError:
