@@ -226,10 +226,38 @@ Nginx is the only service with published host ports (`80` and `443`). It redirec
 including streamed chat, and forwards only the `/v1/stream` WebSocket to FastAPI. Browser REST requests still go
 through Next.js. The signed job receiver is only reachable inside Compose.
 
+### Test the same Nginx setup on a laptop
+
+Set these in the repo-root `.env` to keep the edge reachable only from this machine:
+
+```dotenv
+BLYZK_HOSTNAME=localhost
+BLYZK_BIND_ADDRESS=127.0.0.1
+COMPOSE_PATH_SEPARATOR=|
+COMPOSE_FILE=docker-compose.yml|docker-compose.nginx.yml
+```
+
+Provide a certificate for `localhost` at the paths below. For example, with `mkcert` installed, run `mkcert -install`
+to trust its local CA, then `mkcert -cert-file infra/nginx/tls/fullchain.pem -key-file infra/nginx/tls/privkey.pem localhost`
+after creating `infra/nginx/tls/`. No public DNS or public CA is needed.
+
+`COMPOSE_FILE` selects the two files automatically. Start the whole stack from one terminal and open
+`https://localhost`:
+
+```sh
+docker compose up -d --build
+```
+
+To play the plant CSV, run `docker compose --profile replay up -d --build replay`. The `dev-replay` script's printed
+URLs assume the plain development stack. To switch back to that stack, remove the two `COMPOSE_*` lines.
+
+### Deploy on a network host
+
 1. Configure the service env files from section 3.1 with production values. Set `BLYZK_HOSTNAME` in the repo-root
    `.env` to the installation's lowercase DNS hostname, e.g. `BLYZK_HOSTNAME=dashboard.example.com`, with no scheme
    or port, and point that DNS name at the host. The override derives `NEXT_PUBLIC_APP_URL` (build-time),
-   `RCA_WS_PUBLIC_URL` and `RCA_ALLOWED_ORIGINS` from it. Leave the host-dev override out.
+   `RCA_WS_PUBLIC_URL` and `RCA_ALLOWED_ORIGINS` from it. Remove the laptop's `BLYZK_BIND_ADDRESS` setting to publish
+   on all host interfaces, or set it to the address of the intended network interface. Leave the host-dev override out.
 2. Obtain a TLS certificate valid for that hostname (public CA or a CA your users' browsers trust). Place the PEM
    certificate chain and matching private key in `infra/nginx/tls/fullchain.pem` and `infra/nginx/tls/privkey.pem`.
    Use actual files, not symlinks to paths outside that directory. The directory is git-ignored and mounted

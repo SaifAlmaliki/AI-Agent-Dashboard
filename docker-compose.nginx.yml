@@ -1,4 +1,4 @@
-# TLS edge for a deployed instance; use with docker-compose.yml, not the host-dev override.
+# TLS edge for Docker; use with docker-compose.yml, not the host-dev override.
 # See PROJECT_SETUP.md §6 for the hostname and certificates.
 services:
   nginx:
@@ -7,8 +7,8 @@ services:
       BLYZK_HOSTNAME: ${BLYZK_HOSTNAME:?Set BLYZK_HOSTNAME to this installation's DNS hostname}
       NGINX_ENVSUBST_FILTER: '^BLYZK_HOSTNAME'
     ports:
-      - "80:80"
-      - "443:443"
+      - "${BLYZK_BIND_ADDRESS:+${BLYZK_BIND_ADDRESS}:}80:80"
+      - "${BLYZK_BIND_ADDRESS:+${BLYZK_BIND_ADDRESS}:}443:443"
     volumes:
       - type: bind
         source: ./infra/nginx/blyzk.conf.template
