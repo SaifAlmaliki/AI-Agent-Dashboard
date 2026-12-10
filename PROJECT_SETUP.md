@@ -221,15 +221,41 @@ Set `OPENROUTER_MODEL` to any OpenRouter slug, for example `openai/gpt-5.4`. Age
 
 ## 6. Deploying to production
 
-1. Run the same Compose services (or equivalent containers) on a host that allows long requests (agent and job routes can
-   run 5 to 60 minutes). `web` needs `rca-api` reachable at `RCA_API_URL`, and `rca-api` and `rca-jobs` need the web
-   app at `JOBS_TARGET_URL`.
-2. Fill in every env file from section 3.1 with real secrets. Set `NEXT_PUBLIC_APP_URL` (build argument) to
-   `https://blyzk.com`.
-3. The `migrate` service applies the Alembic migrations on every start (`alembic upgrade heads`, owner role
-   `blyzk_owner`). The database must be TimescaleDB (the plant tables need it).
-4. Create the first admin once with `python -m rca.cli create-admin` inside the `rca-api` container (section 3.4).
-5. Configure everything through env vars.
+Use the [Nginx Compose override](docker-compose.nginx.yml) on the deployment host (Docker Compose 2.24.4 or newer).
+Nginx is the only service with published host ports (`80` and `443`). It redirects HTTP to HTTPS, proxies Next.js
+including streamed chat, and forwards only the `/v1/stream` WebSocket to FastAPI. Browser REST requests still go
+through Next.js. The signed job receiver is only reachable inside Compose.
+
+1. Configure the service env files from section 3.1 with production values. Set `BLYZK_HOSTNAME` in the repo-root
+   `.env` to the installation's lowercase DNS hostname, e.g. `BLYZK_HOSTNAME=dashboard.example.com`, with no scheme
+   or port, and point that DNS name at the host. The override derives `NEXT_PUBLIC_APP_URL` (build-time),
+   `RCA_WS_PUBLIC_URL` and `RCA_ALLOWED_ORIGINS` from it. Leave the host-dev override out.
+2. Obtain a TLS certificate valid for that hostname (public CA or a CA your users' browsers trust). Place the PEM
+   certificate chain and matching private key in `infra/nginx/tls/fullchain.pem` and `infra/nginx/tls/privkey.pem`.
+   Use actual files, not symlinks to paths outside that directory. The directory is git-ignored and mounted
+   read-only. This stack does not issue or renew certificates.
+3. Validate the edge config and start the stack. The `migrate` service applies both Alembic branches as `blyzk_owner`.
+
+   ```sh
+   docker compose -f docker-compose.yml -f docker-compose.nginx.yml run --rm --no-deps nginx nginx -t
+   docker compose -f docker-compose.yml -f docker-compose.nginx.yml up -d --build
+   ```
+
+4. Create the first admin as in section 3.4, using both Compose files on the `exec` command. Open the dashboard
+   at `https://dashboard.example.com` (substitute your hostname) and verify that the signed-in Plant page opens
+   `wss://dashboard.example.com/v1/stream` with status `101` in the browser's Network tab. An HTTPS request to
+   `/v1/health` or `/api/jobs/agent-tasks` on the same host should return `404`.
+
+For certificate renewal, replace both PEM files in the mounted directory, then run `nginx -t` and reload:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.nginx.yml exec nginx nginx -t
+docker compose -f docker-compose.yml -f docker-compose.nginx.yml exec nginx nginx -s reload
+```
+
+Keep both `-f` flags on subsequent Compose commands for this installation, including after updates; plain
+`docker compose up` reapplies the development ports. If the hostname changes, update DNS and TLS and rerun
+`up -d --build` with both files so the web build uses the new public URL.
 
 ---
 

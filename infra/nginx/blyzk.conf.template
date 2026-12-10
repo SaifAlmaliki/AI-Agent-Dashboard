@@ -1,0 +1,83 @@
+# Resolve Compose service names again when an upstream container is recreated.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+upstream blyzk_web {
+    zone blyzk_web 64k;
+    server web:3000 resolve;
+}
+
+upstream blyzk_stream {
+    zone blyzk_stream 64k;
+    server rca-api:8080 resolve;
+}
+
+# No query strings or Referer: the short-lived WebSocket bearer is in the query.
+log_format blyzk_edge '$remote_addr [$time_local] "$request_method $uri" $status '
+                     '$body_bytes_sent $request_time';
+
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name ${BLYZK_HOSTNAME};
+    access_log /var/log/nginx/access.log blyzk_edge;
+
+    location = /v1/stream {
+        return 404;
+    }
+
+    location / {
+        return 308 https://${BLYZK_HOSTNAME}$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name ${BLYZK_HOSTNAME};
+    ssl_certificate /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    server_tokens off;
+    access_log /var/log/nginx/access.log blyzk_edge;
+
+    if ($host != ${BLYZK_HOSTNAME}) {
+        return 421;
+    }
+
+    location = /v1/stream {
+        # Upstream errors can log the full request line; status still goes to the safe access log.
+        error_log /dev/null;
+        if ($http_upgrade !~* "^websocket$") {
+            return 426;
+        }
+        proxy_pass http://blyzk_stream/v1/stream;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        # The same-origin browser can send its web session cookie, but FastAPI's socket only needs the stream token.
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+
+    location ~* ^/(v1(/|$)|api/jobs(/|$)) {
+        return 404;
+    }
+
+    location / {
+        proxy_pass http://blyzk_web;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Port 443;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        # Chat request attachments and streaming replies.
+        client_max_body_size 4m;
+        proxy_buffering off;
+        proxy_read_timeout 660s;
+    }
+}

@@ -46,7 +46,7 @@ Pages (sign in first, then use the sidebar group **Plant**):
 
 Reset only the plant data with the steps in the service README (stop `rca-detect` and `rca-api`, `TRUNCATE`, start them); never `docker compose down -v`, which also deletes the app data. Raw data, stops, incidents and anomalies older than `RETENTION_DAYS` (30, source time) are removed by `rca-detect` every hour.
 
-If the app is served behind a TLS reverse proxy, the proxy must pass `X-Forwarded-Proto` and `X-Forwarded-Host` (the public scheme and host; without them the origin the browser sends, `https://…`, differs from the one Next.js sees): the Dismiss route compares the browser's `Origin` header with the site's own origin and answers 403 for any other.
+For a deployed instance, the [Nginx Compose setup](PROJECT_SETUP.md#6-deploying-to-production) serves HTTPS and the live WebSocket on one hostname, without publishing database, broker, or FastAPI REST ports. It passes `X-Forwarded-Proto` and `X-Forwarded-Host` so the Dismiss route's origin check sees the public URL.
 
 Setup of the secrets, the replay, the real broker and OPC UA: [services/rca-service/README.md](services/rca-service/README.md).
 Design: [docs/rca/PLAN.md](docs/rca/PLAN.md). Phase 1 results: [docs/rca/phase-1-report.md](docs/rca/phase-1-report.md). Phase 2 results: [docs/rca/phase-2-report.md](docs/rca/phase-2-report.md). Data access: FastAPI is the only database client ([docs/superpowers/plans/2026-12-08-fastapi-data-access.md](docs/superpowers/plans/2026-12-08-fastapi-data-access.md)); Phase 3 is next.

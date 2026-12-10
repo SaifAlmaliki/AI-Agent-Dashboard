@@ -44,3 +44,6 @@ services/rca-service/data/
 # compose secrets (one file per container); the *.example files are committed
 infra/env/*.env
 !infra/env/*.env.example
+
+# TLS certificates and private keys for the Nginx edge
+/infra/nginx/tls/

@@ -1,0 +1,62 @@
+# TLS edge for a deployed instance; use with docker-compose.yml, not the host-dev override.
+# See PROJECT_SETUP.md §6 for the hostname and certificates.
+services:
+  nginx:
+    image: nginx:1.30-alpine
+    environment:
+      BLYZK_HOSTNAME: ${BLYZK_HOSTNAME:?Set BLYZK_HOSTNAME to this installation's DNS hostname}
+      NGINX_ENVSUBST_FILTER: '^BLYZK_HOSTNAME'
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - type: bind
+        source: ./infra/nginx/blyzk.conf.template
+        target: /etc/nginx/templates/default.conf.template
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./infra/nginx/tls
+        target: /etc/nginx/tls
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [edge]
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    ports: !reset []
+    build:
+      args:
+        NEXT_PUBLIC_APP_URL: https://${BLYZK_HOSTNAME}
+    environment:
+      RCA_WS_PUBLIC_URL: wss://${BLYZK_HOSTNAME}/v1/stream
+    networks: [edge, app]
+
+  rca-api:
+    ports: !reset []
+    # Uvicorn access logs would otherwise include the WebSocket query token.
+    command: ["uvicorn", "rca.api.app:app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]
+    environment:
+      RCA_ALLOWED_ORIGINS: https://${BLYZK_HOSTNAME}
+    networks: [edge, app, default]
+
+  rca-jobs:
+    networks: [app, default]
+
+  db:
+    ports: !reset []
+
+  mosquitto:
+    ports: !reset []
+
+  opcua-sim:
+    ports: !reset []
+
+networks:
+  edge:
+  app:
